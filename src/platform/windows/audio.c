@@ -406,7 +406,7 @@ static void follow_apps(cb_win_audio *a)
             to = -1;
         if (to != p->track || !find_app(a->apps, a->n_apps, p->pid))
             LOGI("audio: %s (%s) -> %s", *p->title ? p->title : p->exe, p->exe,
-                 to < 0 ? "not on its own track" : a->cfg->tracks[to].name);
+                 to < 0 ? "only in the mix" : a->cfg->tracks[to].name);
         p->track = to;
     }
     /* Only the watcher changes which sources there are, so it may read them. */

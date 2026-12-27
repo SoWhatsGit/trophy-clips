@@ -344,11 +344,15 @@ QWidget *SettingsDialog::audioPage()
 
     m_tracks = new QWidget;
     auto *t = new QVBoxLayout(m_tracks);
-    t->addWidget(new QLabel(tr("<b>Track 1: game.</b> Whichever of these is running:")));
+    auto *mix = new QLabel(tr("<b>Track 1: mix.</b> Everything you hear and your microphone. This is "
+                              "the one video players play."));
+    mix->setWordWrap(true);
+    t->addWidget(mix);
+    t->addWidget(new QLabel(tr("<b>Track 2: game.</b> Whichever of these is running:")));
     auto *pool = new PoolEditor(CB_GAME_POOL);
     connect(pool, &PoolEditor::changed, this, &SettingsDialog::poolChanged);
     t->addWidget(pool);
-    t->addWidget(new QLabel(tr("<b>Track 2: microphone.</b> The default input device.")));
+    t->addWidget(new QLabel(tr("<b>Track 3: microphone.</b> The default input device.")));
     m_rowsLayout = new QVBoxLayout;
     t->addLayout(m_rowsLayout);
     m_add = new QPushButton(tr("Add a track"));
@@ -394,7 +398,7 @@ void SettingsDialog::addTrack(const cb_track_cfg &t)
 void SettingsDialog::renumber()
 {
     for (int i = 0; i < m_rows.size(); i++)
-        m_rows[i]->setNumber(i + 3);
+        m_rows[i]->setNumber(CB_FIXED_TRACKS + i + 1);
     m_add->setEnabled(m_rows.size() < CB_MAX_EXTRA);
 }
 

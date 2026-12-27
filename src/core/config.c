@@ -181,8 +181,8 @@ int cb_config_add_track(cb_config *c, const char *spec, char *err, size_t errn)
     cb_track_cfg *t = &c->extra[c->n_extra];
     if (!*name || strlen(name) >= sizeof t->name)
         FAIL("track names must be 1 to %zu characters: '%s'", sizeof t->name - 1, name);
-    if (!strcmp(name, "game") || !strcmp(name, "mic"))
-        FAIL("tracks 1 (game) and 2 (mic) are always there; pick another name than '%s'", name);
+    if (!strcmp(name, "mix") || !strcmp(name, "game") || !strcmp(name, "mic"))
+        FAIL("the tracks mix, game and mic are always there; pick another name than '%s'", name);
     for (int i = 0; i < c->n_extra; i++)
         if (!strcmp(c->extra[i].name, name))
             FAIL("track '%s' is defined twice", name);
@@ -310,15 +310,14 @@ int cb_config_resolve(cb_config *c, char *err, size_t errn)
     if (!*c->dir)
         FAIL("dir is empty");
     memset(c->tracks, 0, sizeof c->tracks);
-    if (c->single) {
-        c->tracks[0] = (cb_track_cfg){ "audio", CB_SRC_ALL, "" };
-        c->n_tracks = 1;
+    c->tracks[0] = (cb_track_cfg){ "mix", CB_SRC_ALL, "" };
+    c->n_tracks = 1;
+    if (c->single)
         return 0;
-    }
-    c->tracks[0] = (cb_track_cfg){ "game", CB_SRC_POOL, CB_GAME_POOL };
-    c->tracks[1] = (cb_track_cfg){ "mic", CB_SRC_MIC, "" };
-    memcpy(c->tracks + 2, c->extra, (size_t)c->n_extra * sizeof *c->extra);
-    c->n_tracks = 2 + c->n_extra;
+    c->tracks[1] = (cb_track_cfg){ "game", CB_SRC_POOL, CB_GAME_POOL };
+    c->tracks[2] = (cb_track_cfg){ "mic", CB_SRC_MIC, "" };
+    memcpy(c->tracks + CB_FIXED_TRACKS, c->extra, (size_t)c->n_extra * sizeof *c->extra);
+    c->n_tracks = CB_FIXED_TRACKS + c->n_extra;
     return 0;
 }
 
@@ -365,10 +364,8 @@ int cb_config_route(const cb_config *c, const cb_pool *pools, const char *app, c
     int rest = -1;
     for (int i = 0; i < c->n_tracks; i++) {
         const cb_track_cfg *t = &c->tracks[i];
-        if (t->source == CB_SRC_ALL)
-            return i;
-        if (t->source == CB_SRC_REST ||
-            (i == 0 && t->source == CB_SRC_POOL && !pools[i].n))
+        if (t->source == CB_SRC_ALL || t->source == CB_SRC_REST ||
+            (i == 1 && t->source == CB_SRC_POOL && !pools[i].n))
             rest = i;
         if (t->source == CB_SRC_APP &&
             (matches(t->match, app) || matches(t->match, bin) || matches(t->match, node)))

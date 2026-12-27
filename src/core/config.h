@@ -6,8 +6,9 @@
 
 #include <stddef.h>
 
-#define CB_MAX_TRACKS 8
-#define CB_MAX_EXTRA (CB_MAX_TRACKS - 2)
+#define CB_MAX_TRACKS 9
+#define CB_FIXED_TRACKS 3 /* mix, game, mic */
+#define CB_MAX_EXTRA (CB_MAX_TRACKS - CB_FIXED_TRACKS)
 #define CB_GAME_POOL "games"
 
 typedef enum {
@@ -43,8 +44,9 @@ typedef struct {
 
     char audio_codec[16]; /* aac | opus | flac */
     int audio_kbps;
-    /* The layout is fixed. Single: one track with everything. Otherwise track 1
-     * is the game pool, track 2 the default input, and `extra` follows. */
+    /* The layout is fixed. Track 1 has everything mixed, because video players
+     * play only the first one. With `single` that is all; otherwise track 2 is
+     * the game pool, track 3 the default input, and `extra` follows. */
     int single;
     cb_track_cfg extra[CB_MAX_EXTRA];
     int n_extra;
@@ -78,8 +80,9 @@ int cb_config_resolve(cb_config *c, char *err, size_t errn);
 size_t cb_config_max_bytes(const cb_config *c);
 
 /* Index of the track an application's audio belongs to, or -1. The first
- * matching track wins. While the game pool is empty, track 1 takes whatever no
- * other track claims. pools[i] is the loaded pool of track i. */
+ * matching track wins. While the game pool is empty, the game track takes
+ * whatever no other track claims. What is left is only in the mix, and gets
+ * that track's index. pools[i] is the loaded pool of track i. */
 int cb_config_route(const cb_config *c, const cb_pool *pools, const char *app_name,
                     const char *binary, const char *node_name);
 /* Loads the pool of every POOL track; pools has CB_MAX_TRACKS entries, zeroed

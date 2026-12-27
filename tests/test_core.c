@@ -141,10 +141,10 @@ static void test_pool(void)
     CHECK(cb_config_parse(&c, "track=voice=app:discord", err, sizeof err) == 0);
     CHECK(cb_config_resolve(&c, err, sizeof err) == 0);
     cb_config_load_pools(&c, pools);
-    CHECK(cb_config_route(&c, pools, "SDL Application", "RUST", "x") == 0);
-    CHECK(cb_config_route(&c, pools, "hades ii.exe", "wine64-preloader", "x") == 0);
-    CHECK(cb_config_route(&c, pools, "RustDesk", "rustdesk", "x") == -1); /* whole names only */
-    CHECK(cb_config_route(&c, pools, "x", "Discord", "x") == 2);
+    CHECK(cb_config_route(&c, pools, "SDL Application", "RUST", "x") == 1);
+    CHECK(cb_config_route(&c, pools, "hades ii.exe", "wine64-preloader", "x") == 1);
+    CHECK(cb_config_route(&c, pools, "RustDesk", "rustdesk", "x") == 0); /* whole names only; just the mix */
+    CHECK(cb_config_route(&c, pools, "x", "Discord", "x") == 3);
     CHECK(cb_pool_remove(&p, "RUST") == 1 && cb_pool_remove(&p, "rust") == 0 && p.n == 1);
     CHECK(!strcmp(p.apps[0], "Hades II.exe"));
     CHECK(cb_pool_load(&p, "../evil", err, sizeof err) == -1);
@@ -171,16 +171,17 @@ static void test_config(void)
     CHECK(cb_config_parse(&c, "# comment\n\nseconds = 30\n codec=hevc \ntrack = music = app:spotify\n"
                               "track = voice=app: Discord , mumble\ntrack=others=rest", err, sizeof err) == 0);
     CHECK(c.seconds == 30 && !strcmp(c.codec, "hevc") && c.n_extra == 3);
-    CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 5);
-    CHECK(c.tracks[0].source == CB_SRC_POOL && c.tracks[1].source == CB_SRC_MIC);
-    CHECK(cb_config_route(&c, pools, "WEBRTC VoiceEngine", "Discord", "x") == 3);
-    CHECK(cb_config_route(&c, pools, "Mumble", NULL, NULL) == 3);
-    CHECK(cb_config_route(&c, pools, "SomeGame", "game.exe", "") == 4);
+    CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 6);
+    CHECK(c.tracks[0].source == CB_SRC_ALL && c.tracks[1].source == CB_SRC_POOL &&
+          c.tracks[2].source == CB_SRC_MIC);
+    CHECK(cb_config_route(&c, pools, "WEBRTC VoiceEngine", "Discord", "x") == 4);
+    CHECK(cb_config_route(&c, pools, "Mumble", NULL, NULL) == 4);
+    CHECK(cb_config_route(&c, pools, "SomeGame", "game.exe", "") == 5);
     /* without a `rest` track an empty game pool takes the unclaimed ones */
     c.n_extra = 2;
-    CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 4);
-    CHECK(cb_config_route(&c, pools, "SomeGame", "game.exe", "") == 0);
-    CHECK(cb_config_route(&c, pools, "Discord", "", "") == 3);
+    CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 5);
+    CHECK(cb_config_route(&c, pools, "SomeGame", "game.exe", "") == 1);
+    CHECK(cb_config_route(&c, pools, "Discord", "", "") == 4);
     c.single = 1;
     CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 1);
     CHECK(c.tracks[0].source == CB_SRC_ALL);
@@ -198,7 +199,7 @@ static void test_config(void)
 
     static const char *const bad[] = {
         "seconds=0", "seconds=abc", "seconds", "nonsense=1", "codec=vp8", "track=x",
-        "track=x=app", "track=x=foo", "track==rest", "track=a=rest\ntrack=a=desktop", "track=mic=mic",
+        "track=x=app", "track=x=foo", "track==rest", "track=a=rest\ntrack=a=desktop", "track=mic=mic", "track=mix=desktop",
         "audio=stereo",
         "container=avi", "fps=99999999999999999999",
     };

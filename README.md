@@ -70,10 +70,13 @@ the options in `clipbuf help`.
 
 `audio = multi` (the default) has a fixed layout:
 
-1. **game**: the applications in the pool `games`. While that is empty, every
+1. **mix**: the same as `single`. Video players play only the first track, so
+   this is what you hear when you browse your clips. Mute it when editing with
+   the others.
+2. **game**: the applications in the pool `games`. While that is empty, every
    application no other track claims.
-2. **mic**: the default input device.
-3. and up: whatever you add, one line each: `track = discord = app:discord`
+3. **mic**: the default input device.
+4. and up: whatever you add, one line each: `track = discord = app:discord`
 
 A pool is a saved list of applications that share a track, such as every game
 you play. Start a game, then add it by the name `clipbuf apps` shows, or with

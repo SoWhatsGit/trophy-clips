@@ -218,7 +218,8 @@ static void route(app_node *n)
     n->known = true;
     if (a->rec)
         LOGI("audio: %s (%s) -> %s", *n->app ? n->app : n->node, *n->binary ? n->binary : "?",
-             to < 0 ? "not on its own track" : a->cfg->tracks[to].name);
+             to < 0 || !routed(a->cfg->tracks[to].source) ? "only in the mix"
+                                                          : a->cfg->tracks[to].name);
 }
 
 void cb_pw_audio_reload_pools(cb_pw_audio *a)

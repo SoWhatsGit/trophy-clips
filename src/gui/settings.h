@@ -44,7 +44,7 @@ private:
     QTimer m_timer;
 };
 
-// One of the tracks from 3 on.
+// One of the tracks after the fixed ones.
 class TrackRow : public QWidget {
     Q_OBJECT
 public:
