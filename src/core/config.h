@@ -1,0 +1,88 @@
+#ifndef CB_CONFIG_H
+#define CB_CONFIG_H
+
+#include "core/pool.h"
+
+#include <stddef.h>
+
+#define CB_MAX_TRACKS 8
+#define CB_MAX_EXTRA (CB_MAX_TRACKS - 2)
+#define CB_GAME_POOL "games"
+
+typedef enum {
+    CB_SRC_DESKTOP, /* everything the default output plays */
+    CB_SRC_MIC,     /* default input */
+    CB_SRC_APP,     /* applications matching `match` */
+    CB_SRC_REST,    /* applications no APP or POOL track claims */
+    CB_SRC_ALL,     /* DESKTOP and MIC mixed */
+    CB_SRC_POOL,    /* applications in the saved list `match`, see pool.h */
+} cb_source;
+
+typedef struct {
+    char name[32];
+    cb_source source;
+    /* APP: comma-separated, case-insensitive substrings of the app's name or
+     * binary. POOL: the pool's name. DESKTOP/MIC: optional device node name. */
+    char match[256];
+} cb_track_cfg;
+
+typedef struct {
+    int seconds;
+    int max_mb; /* 0: derive from bitrate and seconds */
+
+    char codec[16];   /* auto | h264 | hevc | av1 */
+    char encoder[32]; /* auto | nvenc | vaapi | software | FFmpeg encoder name */
+    int fps;
+    int bitrate_kbps;
+    int keyint; /* seconds between keyframes: the precision of a clip's start */
+    int cursor;
+    char capture[8];     /* Linux: auto | driver | portal */
+    char monitor[32];    /* with the driver: such as DP-1; empty: the primary one */
+    char pw_target[128]; /* record this PipeWire video node; skips the portal */
+
+    char audio_codec[16]; /* aac | opus | flac */
+    int audio_kbps;
+    /* The layout is fixed. Single: one track with everything. Otherwise track 1
+     * is the game pool, track 2 the default input, and `extra` follows. */
+    int single;
+    cb_track_cfg extra[CB_MAX_EXTRA];
+    int n_extra;
+    cb_track_cfg tracks[CB_MAX_TRACKS]; /* filled in by cb_config_resolve */
+    int n_tracks;
+
+    /* How a clip is stored. Recording favours speed; saving can take its time. */
+    char save_codec[8]; /* av1 | hevc | h264 | copy: keep what was recorded */
+    char save_quality[12]; /* high | balanced | small */
+    int save_mb;        /* upper limit on the file size; 0: none */
+    int discard;        /* forget what was saved, so clips do not overlap */
+
+    char shortcut[48];  /* keys that save a clip, see hotkey.h; empty: none */
+    char dir[512];
+    char container[8]; /* mp4 | mkv */
+} cb_config;
+
+void cb_config_defaults(cb_config *c);
+/* Return 0, or -1 with a message in err. A missing file is not an error for
+ * cb_config_load when `optional` is set. */
+int cb_config_load(cb_config *c, const char *path, int optional, char *err, size_t errn);
+/* Replaces the file. */
+int cb_config_write(const cb_config *c, const char *path, char *err, size_t errn);
+int cb_config_parse(cb_config *c, const char *text, char *err, size_t errn);
+int cb_config_set(cb_config *c, const char *key, const char *value, char *err, size_t errn);
+/* Adds a track after the fixed ones: "name=desktop", "name=mic", "name=rest", "name=app:foo,bar",
+ * "name=pool:games" */
+int cb_config_add_track(cb_config *c, const char *spec, char *err, size_t errn);
+/* Checks the settings as a whole and lays out the tracks. */
+int cb_config_resolve(cb_config *c, char *err, size_t errn);
+size_t cb_config_max_bytes(const cb_config *c);
+
+/* Index of the track an application's audio belongs to, or -1. The first
+ * matching track wins. While the game pool is empty, track 1 takes whatever no
+ * other track claims. pools[i] is the loaded pool of track i. */
+int cb_config_route(const cb_config *c, const cb_pool *pools, const char *app_name,
+                    const char *binary, const char *node_name);
+/* Loads the pool of every POOL track; pools has CB_MAX_TRACKS entries, zeroed
+ * or loaded before. A pool that cannot be read is logged and left empty. */
+void cb_config_load_pools(const cb_config *c, cb_pool *pools);
+
+#endif

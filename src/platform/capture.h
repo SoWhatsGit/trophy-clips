@@ -1,0 +1,23 @@
+/* What a platform backend provides. It delivers media by calling
+ * cb_recorder_video(), cb_recorder_audio() and cb_recorder_fail(). */
+#ifndef CB_CAPTURE_H
+#define CB_CAPTURE_H
+
+#include "core/recorder.h"
+
+typedef struct cb_capture cb_capture;
+
+/* May ask the user what to record, and block until they answer.
+ * Returns NULL with a message in err. */
+cb_capture *cb_capture_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t errn);
+void cb_capture_stop(cb_capture **c);
+/* Reads the pools again and moves running applications between tracks. */
+void cb_capture_reload_pools(cb_capture *c);
+
+/* Applications that currently play audio, and the track each would go to
+ * (-1: none). id is what to put in a pool. */
+int cb_capture_list_apps(const cb_config *cfg,
+                         void (*cb)(const char *id, const char *app, const char *binary, int track),
+                         char *err, size_t errn);
+
+#endif

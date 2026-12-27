@@ -1,0 +1,399 @@
+#include "core/ipc.h"
+#include "core/os.h"
+#include "core/recorder.h"
+#include "core/venc.h"
+#include "platform/capture.h"
+#include "platform/shortcut.h"
+
+#include <getopt.h>
+#include <libavutil/log.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <io.h>
+#include <windows.h>
+#define isatty _isatty
+#define setenv(k, v, o) ((void)((o) || !getenv(k) ? _putenv_s(k, v) : 0))
+#else
+#include <unistd.h>
+#endif
+
+static const char usage[] =
+    "clipbuf " CLIPBUF_VERSION " - keeps the last moments of your screen in memory\n"
+    "\n"
+    "  clipbuf run [options]     start recording into memory\n"
+    "  clipbuf save [seconds]    write the buffer, or its last seconds, to a file\n"
+    "        --size MB           keep the file below this size\n"
+    "        --no-wait           return at once; the clip is finished in the background\n"
+    "  clipbuf status            show what the running recorder is doing\n"
+    "  clipbuf stop              stop the running recorder\n"
+    "  clipbuf apps              list applications playing audio and their tracks\n"
+    "  clipbuf pool NAME         list the applications in a pool\n"
+    "  clipbuf pool NAME add APP...      put applications in it, also while recording\n"
+    "  clipbuf pool NAME remove APP...   take them out\n"
+    "  clipbuf encoders          list video encoders and whether they work here\n"
+    "\n"
+    "Options for run (each is also a setting in the config file):\n"
+    "  --seconds N               length of the buffer (60)\n"
+    "  --max_mb N                cap on its size (derived from the bitrate)\n"
+    "  --codec auto|h264|hevc|av1  video codec in memory (auto)\n"
+    "  --encoder NAME            auto, nvenc, vaapi, software or an FFmpeg name (auto)\n"
+    "  --fps N                   frame rate (60)\n"
+    "  --bitrate KBPS            video bitrate in memory (40000)\n"
+    "  --keyint SECONDS          keyframe interval (2)\n"
+    "  --cursor 0|1              record the mouse cursor (1)\n"
+    "  --audio_codec aac|opus|flac, --audio_bitrate KBPS   (aac, 160)\n"
+    "  --audio multi|single      multi (default): track 1 is your games, from the pool\n"
+    "                            `games`; track 2 is the default microphone.\n"
+    "                            single: one track with all you hear and the microphone\n"
+    "  --track NAME=SOURCE       add track 3, 4, ...; replaces the ones in the config file\n"
+    "        desktop             everything you hear\n"
+    "        app:NAME[,NAME...]  applications whose name contains NAME\n"
+    "        pool:NAME           applications in a saved list, such as all your games\n"
+    "        rest                applications no app: or pool: track claims\n"
+    "  --save_codec av1|hevc|h264|copy   how clips are stored (av1); copy skips compression\n"
+    "  --save_quality high|balanced|small   (balanced)\n"
+    "  --save_mb N               never write a clip larger than this (0: no limit)\n"
+    "  --shortcut KEYS           keys that save a clip, or none (Alt+F10)\n"
+    "  --discard 0|1             empty the buffer after saving it (1)\n"
+    "  --dir PATH                where clips go (~/Videos/Clips)\n"
+    "  --container mp4|mkv       file type (mp4)\n"
+    "  --capture auto|driver|portal   Linux: read the screen from the graphics driver, or\n"
+    "                            ask the desktop (auto: the driver if possible)\n"
+    "  --monitor NAME            with the driver: DP-1, for example (the primary one)\n"
+    "  --pw_target NODE          record this PipeWire node, without asking the desktop\n"
+    "  --config FILE             use this config file\n"
+    "  --verbose                 log more\n"
+    "\n"
+    "Some desktops cannot give programs shortcuts. There, bind a key to `clipbuf save`.\n";
+
+static const struct option options[] = {
+    { "seconds", 1, 0, 's' }, { "max_mb", 1, 0, 's' }, { "codec", 1, 0, 's' },
+    { "encoder", 1, 0, 's' }, { "fps", 1, 0, 's' }, { "bitrate", 1, 0, 's' },
+    { "keyint", 1, 0, 's' }, { "cursor", 1, 0, 's' }, { "audio_codec", 1, 0, 's' },
+    { "audio_bitrate", 1, 0, 's' }, { "dir", 1, 0, 's' }, { "container", 1, 0, 's' },
+    { "save_codec", 1, 0, 's' }, { "save_quality", 1, 0, 's' }, { "save_mb", 1, 0, 's' },
+    { "discard", 1, 0, 's' }, { "pw_target", 1, 0, 's' }, { "shortcut", 1, 0, 's' },
+    { "capture", 1, 0, 's' }, { "monitor", 1, 0, 's' },
+    { "audio", 1, 0, 's' }, { "track", 1, 0, 't' }, { "config", 1, 0, 'c' },
+    { "plain", 0, 0, 'p' }, { "verbose", 0, 0, 'v' }, { "help", 0, 0, 'h' }, { 0 },
+};
+
+static int plain; /* apps: tab-separated, for the GUI */
+
+/* Returns 0, or an exit code + 1. */
+static int load_config(cb_config *cfg, int argc, char **argv)
+{
+    char err[512], path[600], dir[512];
+    const char *file = NULL;
+    int o, idx = 0;
+
+    /* The file comes first so that options override it. */
+    opterr = 0;
+    while ((o = getopt_long(argc, argv, "", options, NULL)) != -1)
+        if (o == 'c')
+            file = optarg;
+    cb_config_dir(dir, sizeof dir);
+    snprintf(path, sizeof path, "%s/config", dir);
+    cb_config_defaults(cfg);
+    if (cb_config_load(cfg, file ? file : path, !file, err, sizeof err))
+        goto bad;
+
+    opterr = 1;
+    optind = 1;
+    int replaced = 0;
+    while ((o = getopt_long(argc, argv, "", options, &idx)) != -1) {
+        int r = 0;
+        switch (o) {
+        case 's':
+            r = cb_config_set(cfg, options[idx].name, optarg, err, sizeof err);
+            break;
+        case 't':
+            if (!replaced++)
+                cfg->n_extra = 0;
+            r = cb_config_add_track(cfg, optarg, err, sizeof err);
+            break;
+        case 'p':
+            plain = 1;
+            break;
+        case 'v':
+            cb_log_level = CB_DEBUG;
+            break;
+        case 'h':
+            fputs(usage, stdout);
+            return 1;
+        case '?':
+            return 3;
+        }
+        if (r)
+            goto bad;
+    }
+    if (optind < argc) {
+        snprintf(err, sizeof err, "unexpected argument '%s'", argv[optind]);
+        goto bad;
+    }
+    if (cb_config_resolve(cfg, err, sizeof err))
+        goto bad;
+    return 0;
+bad:
+    LOGE("%s", err);
+    return 3;
+}
+
+typedef struct {
+    cb_recorder *rec;
+    const cb_config *cfg;
+    cb_capture *cap;
+    cb_shortcut *keys;
+    bool quit;
+} app;
+
+static void on_request(void *ud, const char *req, char *reply, size_t n)
+{
+    app *a = ud;
+    char text[1024];
+    if (!strncmp(req, "save", 4) && (!req[4] || req[4] == ' ')) { /* save [seconds [max_mb]] */
+        cb_save_opts o = { 0 };
+        sscanf(req + 4, "%d %d", &o.seconds, &o.max_mb);
+        int id = cb_recorder_save(a->rec, &o, text, sizeof text);
+        if (id < 0)
+            snprintf(reply, n, "err %s\n", text);
+        else
+            snprintf(reply, n, "ok %d\n", id);
+    } else if (!strncmp(req, "job ", 4)) {
+        int pct;
+        switch (cb_recorder_save_state(a->rec, atoi(req + 4), &pct, text, sizeof text)) {
+        case CB_SAVE_WAITING: snprintf(reply, n, "ok waiting\n"); break;
+        case CB_SAVE_RUNNING: snprintf(reply, n, "ok running %d\n", pct); break;
+        case CB_SAVE_DONE: snprintf(reply, n, "ok done %s\n", text); break;
+        case CB_SAVE_FAILED: snprintf(reply, n, "err %s\n", text); break;
+        default: snprintf(reply, n, "err no such save\n");
+        }
+    } else if (!strcmp(req, "status")) {
+        cb_status s;
+        cb_recorder_status(a->rec, &s);
+        int k = snprintf(reply, n,
+            "ok\nbuffered_seconds=%.1f\nbuffer_seconds=%d\nbuffer_mb=%.1f\nbuffer_max_mb=%zu\n"
+            "encoder=%s\nsize=%dx%d\nfps=%d\nframes=%lld\nrepeated=%lld\ndropped=%lld\ntracks=",
+            s.ring.duration_us / 1e6, a->cfg->seconds, s.ring.bytes / 1048576.0,
+            s.ring.max_bytes >> 20, s.encoder ? s.encoder : "waiting", s.width, s.height,
+            a->cfg->fps, (long long)s.frames, (long long)s.repeated, (long long)s.dropped);
+        for (int i = 0; i < a->cfg->n_tracks && k < (int)n; i++)
+            k += snprintf(reply + k, n - k, "%s%s", i ? "," : "", a->cfg->tracks[i].name);
+        cb_shortcut_keys(a->keys, text, sizeof text);
+        if (k < (int)n)
+            snprintf(reply + k, n - k, "\nsaving=%d\nshortcut=%s\ndir=%s\n",
+                     cb_recorder_saving(a->rec), text, a->cfg->dir);
+    } else if (!strcmp(req, "reload-pools")) {
+        cb_capture_reload_pools(a->cap);
+        snprintf(reply, n, "ok\n");
+    } else if (!strcmp(req, "stop")) {
+        a->quit = true;
+        snprintf(reply, n, "ok\n");
+    } else {
+        snprintf(reply, n, "err unknown request\n");
+    }
+}
+
+static int cmd_run(int argc, char **argv)
+{
+    cb_config cfg;
+    char err[512] = "";
+    int r = load_config(&cfg, argc, argv);
+    if (r)
+        return r - 1;
+    if (cb_log_level < CB_DEBUG)
+        av_log_set_level(AV_LOG_ERROR);
+
+    app a = { .cfg = &cfg };
+    cb_process_recorder();
+    intptr_t lfd = cb_ipc_listen(err, sizeof err);
+    if (lfd < 0) {
+        LOGE("%s", err);
+        return 1;
+    }
+    a.rec = cb_recorder_new(&cfg);
+    cb_capture *cap = a.rec ? cb_capture_start(&cfg, a.rec, err, sizeof err) : NULL;
+    if (!cap) {
+        LOGE("%s", *err ? err : "out of memory");
+        cb_recorder_free(&a.rec);
+        cb_ipc_close(lfd);
+        return 1;
+    }
+    a.cap = cap;
+    cb_events_init();
+    a.keys = cb_shortcut_start(cfg.shortcut);
+    while (!a.quit && !cb_recorder_failed(a.rec)) {
+        char out[1024];
+        int ev = cb_events_wait(lfd, 500);
+        if (ev & CB_EV_CLIENT)
+            cb_ipc_serve(lfd, on_request, &a);
+        if (ev & CB_EV_QUIT)
+            a.quit = true;
+        if ((ev & CB_EV_SAVE) && cb_recorder_save(a.rec, &(cb_save_opts){ 0 }, out, sizeof out) < 0)
+            LOGE("%s", out);
+    }
+    bool failed = cb_recorder_failed(a.rec);
+    cb_shortcut_stop(&a.keys);
+    cb_capture_stop(&cap);
+    if (cb_recorder_saving(a.rec))
+        LOGI("finishing the clip that is being saved");
+    cb_recorder_free(&a.rec);
+    cb_ipc_close(lfd);
+    return failed;
+}
+
+static int cmd_client(const char *req)
+{
+    char reply[4096];
+    int r = cb_ipc_request(req, reply, sizeof reply);
+    if (r < 0) {
+        LOGE("clipbuf is not running; start it with `clipbuf run`");
+        return 1;
+    }
+    if (r)
+        LOGE("%s", reply);
+    else if (*reply)
+        puts(reply);
+    return r;
+}
+
+static int cmd_save(int argc, char **argv)
+{
+    static const struct option opts[] = {
+        { "size", 1, 0, 'm' }, { "no-wait", 0, 0, 'n' }, { 0 },
+    };
+    int o, wait = 1;
+    long mb = 0, secs = 0;
+    char *end = "", req[64], reply[4096];
+    while ((o = getopt_long(argc, argv, "", opts, NULL)) != -1) {
+        if (o == 'n')
+            wait = 0;
+        else if (o != 'm' || (mb = strtol(optarg, &end, 10)) < 1 || mb > 100000 || *end)
+            goto usage;
+    }
+    if (optind < argc && ((secs = strtol(argv[optind++], &end, 10)) < 1 || secs > 3600 || *end))
+        goto usage;
+    if (optind < argc)
+        goto usage;
+    snprintf(req, sizeof req, "save %ld %ld", secs, mb);
+    int r = cb_ipc_request(req, reply, sizeof reply);
+    if (r == 0 && wait) {
+        int id = atoi(reply), tty = isatty(2);
+        snprintf(req, sizeof req, "job %d", id);
+        while ((r = cb_ipc_request(req, reply, sizeof reply)) == 0 && strncmp(reply, "done ", 5)) {
+            if (tty)
+                fprintf(stderr, "\rcompressing %3d%%", strncmp(reply, "running", 7) ? 0 : atoi(reply + 8));
+            cb_sleep_ms(150);
+        }
+        if (tty)
+            fprintf(stderr, "\r                 \r");
+        if (r == 0) {
+            puts(reply + 5);
+            int64_t size = cb_file_size(reply + 5);
+            if (mb && size > mb * 1000000LL)
+                LOGW("%.1f MB is as small as it gets at full resolution; save fewer seconds",
+                     size / 1e6);
+        }
+    }
+    if (r < 0)
+        LOGE("clipbuf is not running; start it with `clipbuf run`");
+    else if (r)
+        LOGE("%s", reply);
+    return r != 0;
+usage:
+    LOGE("usage: clipbuf save [seconds] [--size MB] [--no-wait]");
+    return 2;
+}
+
+static const cb_config *list_cfg;
+
+static void print_app(const char *id, const char *name, const char *binary, int track)
+{
+    const char *t = track < 0 ? "-" : list_cfg->tracks[track].name;
+    if (plain)
+        printf("%s\t%s\t%s\n", id, name, t);
+    else
+        printf("%-30s %-30s %s\n", id, name, t);
+}
+
+static int cmd_pool(int argc, char **argv)
+{
+    char err[768], reply[4096];
+    cb_pool p = { 0 };
+    int changed = 0;
+    bool add = argc > 3 && !strcmp(argv[2], "add"), del = argc > 3 && !strcmp(argv[2], "remove");
+    if (argc < 2 || (argc > 2 && !add && !del)) {
+        LOGE("usage: clipbuf pool NAME [add|remove APP...]");
+        return 2;
+    }
+    if (cb_pool_load(&p, argv[1], err, sizeof err))
+        goto bad;
+    for (int i = 3; i < argc; i++) {
+        int r = add ? cb_pool_add(&p, argv[i], err, sizeof err) : cb_pool_remove(&p, argv[i]);
+        if (r < 0)
+            goto bad;
+        if (!r)
+            LOGW("%s is %s the pool", argv[i], add ? "already in" : "not in");
+        changed += r;
+    }
+    if (changed) {
+        if (cb_pool_save(&p, err, sizeof err))
+            goto bad;
+        cb_ipc_request("reload-pools", reply, sizeof reply); /* if one is running */
+    }
+    if (argc == 2)
+        for (int i = 0; i < p.n; i++)
+            puts(p.apps[i]);
+    cb_pool_free(&p);
+    return 0;
+bad:
+    LOGE("%s", err);
+    cb_pool_free(&p);
+    return 1;
+}
+
+static void print_encoder(const char *codec, const char *name, int ok)
+{
+    printf("%-6s %-14s %s\n", codec, name, ok ? "works" : "-");
+}
+
+int main(int argc, char **argv)
+{
+    const char *cmd = argc > 1 ? argv[1] : "help";
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+    setenv("SVT_LOG", "1", 0); /* SVT-AV1 prints pages of statistics otherwise */
+    if (!strcmp(cmd, "run"))
+        return cmd_run(argc - 1, argv + 1);
+    if (!strcmp(cmd, "save"))
+        return cmd_save(argc - 1, argv + 1);
+    if (!strcmp(cmd, "pool"))
+        return cmd_pool(argc - 1, argv + 1);
+    if (!strcmp(cmd, "status") || !strcmp(cmd, "stop"))
+        return cmd_client(cmd);
+    if (!strcmp(cmd, "apps") || !strcmp(cmd, "encoders")) {
+        cb_config cfg;
+        char err[512];
+        int r = load_config(&cfg, argc - 1, argv + 1);
+        if (r)
+            return r - 1;
+        if (!strcmp(cmd, "encoders")) {
+            cb_venc_list(&cfg, print_encoder);
+            return 0;
+        }
+        list_cfg = &cfg;
+        if (!plain)
+            printf("%-30s %-30s %s\n", "APPLICATION", "CALLS ITSELF", "TRACK");
+        if (cb_capture_list_apps(&cfg, print_app, err, sizeof err)) {
+            LOGE("%s", err);
+            return 1;
+        }
+        return 0;
+    }
+    bool help = !strcmp(cmd, "help") || !strcmp(cmd, "--help") || !strcmp(cmd, "-h");
+    fputs(usage, help ? stdout : stderr);
+    return help ? 0 : 2;
+}

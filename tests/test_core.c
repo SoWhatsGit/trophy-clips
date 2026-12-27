@@ -1,0 +1,243 @@
+/* Unit tests for the parts that need neither a GPU nor a desktop. */
+#include "core/config.h"
+#include "core/hotkey.h"
+#include "core/ring.h"
+
+#include <libavutil/error.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures;
+#define CHECK(x) \
+    do { \
+        if (!(x)) { \
+            fprintf(stderr, "%s:%d: failed: %s\n", __FILE__, __LINE__, #x); \
+            failures++; \
+        } \
+    } while (0)
+
+static void push(cb_ring *r, int stream, int64_t pts, int rate, bool key, int size)
+{
+    AVPacket *p = av_packet_alloc();
+    if (!p || av_new_packet(p, size) < 0)
+        abort();
+    p->stream_index = stream;
+    p->pts = p->dts = pts;
+    p->time_base = (AVRational){ 1, rate };
+    p->flags = key ? AV_PKT_FLAG_KEY : 0;
+    CHECK(cb_ring_push(r, p) == 0);
+    av_packet_free(&p);
+}
+
+/* 10 fps, a keyframe each second, and 20 ms audio packets */
+static void fill(cb_ring *r, int seconds, int size)
+{
+    for (int f = 0; f < seconds * 10; f++) {
+        for (int a = 0; a < 5; a++)
+            push(r, 1, (f * 5 + a) * 960, 48000, true, 10);
+        push(r, 0, f, 10, f % 10 == 0, size);
+    }
+}
+
+static void test_ring(void)
+{
+    cb_snapshot s;
+    cb_ring_stats st;
+    cb_ring *r = cb_ring_new(10 * 1000000, 1 << 30);
+    CHECK(cb_ring_snapshot(r, 1000000, &s) == AVERROR(EAGAIN));
+    push(r, 0, 0, 10, false, 5); /* no keyframe yet: nothing decodable */
+    CHECK(cb_ring_snapshot(r, 1000000, &s) == AVERROR(EAGAIN));
+    cb_ring_free(&r);
+
+    r = cb_ring_new(10 * 1000000, 1 << 30);
+    fill(r, 100, 1000);
+    cb_ring_get_stats(r, &st);
+    CHECK(st.duration_us == 10 * 1000000);
+    CHECK(st.bytes < 14 * 10 * 1050); /* old data really is dropped */
+
+    /* newest frame is 99.9 s, so the last 10 s start at the 89 s keyframe */
+    CHECK(cb_ring_snapshot(r, 10 * 1000000, &s) == 0);
+    CHECK(s.start == 890 && s.start_tb.den == 10);
+    int video = 0, audio = 0;
+    int64_t first_audio = INT64_MAX;
+    for (int i = 0; i < s.n; i++) {
+        if (s.pkts[i]->stream_index == 0) {
+            if (!video++)
+                CHECK(s.pkts[i]->flags & AV_PKT_FLAG_KEY);
+        } else {
+            audio++;
+            if (s.pkts[i]->pts < first_audio)
+                first_audio = s.pkts[i]->pts;
+        }
+    }
+    CHECK(video == 110);
+    /* the audio pushed just before that keyframe belongs to the clip too */
+    CHECK(first_audio == 89 * 48000);
+    CHECK(audio == 550);
+
+    /* a snapshot survives the buffer moving on, and going away */
+    AVPacket *p = s.pkts[0];
+    int size = p->size;
+    fill(r, 1, 1000);
+    cb_ring_free(&r);
+    CHECK(p->size == size && p->data);
+    cb_snapshot_free(&s);
+
+    /* short saves, and asking for more than there is */
+    r = cb_ring_new(60 * 1000000, 1 << 30);
+    fill(r, 5, 100);
+    CHECK(cb_ring_snapshot(r, 1 * 1000000, &s) == 0 && s.start == 30);
+    cb_snapshot_free(&s);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, &s) == 0 && s.start == 0);
+    cb_snapshot_free(&s);
+    cb_ring_free(&r);
+
+    /* discarding keeps the unfinished group of pictures, and recording goes on */
+    r = cb_ring_new(60 * 1000000, 1 << 30);
+    fill(r, 5, 100);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, &s) == 0);
+    push(r, 0, 50, 10, true, 100);
+    cb_ring_discard(r, &s);
+    cb_snapshot_free(&s);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, &s) == 0 && s.start == 40);
+    cb_snapshot_free(&s);
+    cb_ring_free(&r);
+
+    /* the byte limit wins over the duration */
+    r = cb_ring_new(60 * 1000000, 100 * 1000);
+    fill(r, 60, 1000);
+    cb_ring_get_stats(r, &st);
+    CHECK(st.bytes <= 100 * 1000 + 11 * 1050);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, &s) == 0);
+    CHECK(s.pkts[0] != NULL);
+    cb_snapshot_free(&s);
+    cb_ring_free(&r);
+}
+
+static void test_pool(void)
+{
+    char err[768];
+    cb_pool p = { 0 };
+#ifdef _WIN32
+    _putenv_s("CLIPBUF_HOME", "test_pools.tmp/clipbuf");
+#else
+    setenv("XDG_CONFIG_HOME", "/proc/self/cwd/test_pools.tmp", 1);
+#endif
+    CHECK(cb_pool_load(&p, "games", err, sizeof err) == 0 && p.n == 0);
+    CHECK(cb_pool_add(&p, " Rust ", err, sizeof err) == 1);
+    CHECK(cb_pool_add(&p, "rust", err, sizeof err) == 0);
+    CHECK(cb_pool_add(&p, "Hades II.exe", err, sizeof err) == 1);
+    CHECK(cb_pool_add(&p, "", err, sizeof err) == -1);
+    CHECK(cb_pool_add(&p, "a\nb", err, sizeof err) == -1);
+    CHECK(cb_pool_save(&p, err, sizeof err) == 0);
+    CHECK(cb_pool_load(&p, "games", err, sizeof err) == 0 && p.n == 2);
+
+    cb_config c;
+    cb_pool pools[CB_MAX_TRACKS] = { 0 };
+    cb_config_defaults(&c);
+    CHECK(cb_config_parse(&c, "track=voice=app:discord", err, sizeof err) == 0);
+    CHECK(cb_config_resolve(&c, err, sizeof err) == 0);
+    cb_config_load_pools(&c, pools);
+    CHECK(cb_config_route(&c, pools, "SDL Application", "RUST", "x") == 0);
+    CHECK(cb_config_route(&c, pools, "hades ii.exe", "wine64-preloader", "x") == 0);
+    CHECK(cb_config_route(&c, pools, "RustDesk", "rustdesk", "x") == -1); /* whole names only */
+    CHECK(cb_config_route(&c, pools, "x", "Discord", "x") == 2);
+    CHECK(cb_pool_remove(&p, "RUST") == 1 && cb_pool_remove(&p, "rust") == 0 && p.n == 1);
+    CHECK(!strcmp(p.apps[0], "Hades II.exe"));
+    CHECK(cb_pool_load(&p, "../evil", err, sizeof err) == -1);
+    c.n_tracks = 0;
+    CHECK(cb_config_parse(&c, "track=more=pool:../evil", err, sizeof err) == -1);
+    cb_config_load_pools(&c, pools);
+    cb_pool_free(&p);
+
+    CHECK(!strcmp(cb_app_identity("SDL Application", "factorio", "n"), "factorio"));
+    CHECK(!strcmp(cb_app_identity("Hades II.exe", "wine64-preloader", "n"), "Hades II.exe"));
+    CHECK(!strcmp(cb_app_identity("", "", "node"), "node"));
+    remove("test_pools.tmp/clipbuf/pools/games");
+    remove("test_pools.tmp/clipbuf/pools");
+    remove("test_pools.tmp/clipbuf");
+    remove("test_pools.tmp");
+}
+
+static void test_config(void)
+{
+    static const cb_pool pools[CB_MAX_TRACKS];
+    cb_config c;
+    char err[256];
+    cb_config_defaults(&c);
+    CHECK(cb_config_parse(&c, "# comment\n\nseconds = 30\n codec=hevc \ntrack = music = app:spotify\n"
+                              "track = voice=app: Discord , mumble\ntrack=others=rest", err, sizeof err) == 0);
+    CHECK(c.seconds == 30 && !strcmp(c.codec, "hevc") && c.n_extra == 3);
+    CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 5);
+    CHECK(c.tracks[0].source == CB_SRC_POOL && c.tracks[1].source == CB_SRC_MIC);
+    CHECK(cb_config_route(&c, pools, "WEBRTC VoiceEngine", "Discord", "x") == 3);
+    CHECK(cb_config_route(&c, pools, "Mumble", NULL, NULL) == 3);
+    CHECK(cb_config_route(&c, pools, "SomeGame", "game.exe", "") == 4);
+    /* without a `rest` track an empty game pool takes the unclaimed ones */
+    c.n_extra = 2;
+    CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 4);
+    CHECK(cb_config_route(&c, pools, "SomeGame", "game.exe", "") == 0);
+    CHECK(cb_config_route(&c, pools, "Discord", "", "") == 3);
+    c.single = 1;
+    CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 1);
+    CHECK(c.tracks[0].source == CB_SRC_ALL);
+
+    /* what the GUI writes reads back the same */
+    cb_config d;
+    c.n_extra = 3;
+    c.save_mb = 25;
+    CHECK(cb_config_write(&c, "test_config.tmp", err, sizeof err) == 0);
+    cb_config_defaults(&d);
+    CHECK(cb_config_load(&d, "test_config.tmp", 0, err, sizeof err) == 0);
+    CHECK(d.seconds == c.seconds && d.save_mb == 25 && !strcmp(d.dir, c.dir) && d.n_extra == 3 && d.single);
+    CHECK(!memcmp(&d.extra[1], &c.extra[1], sizeof d.extra[1]));
+    remove("test_config.tmp");
+
+    static const char *const bad[] = {
+        "seconds=0", "seconds=abc", "seconds", "nonsense=1", "codec=vp8", "track=x",
+        "track=x=app", "track=x=foo", "track==rest", "track=a=rest\ntrack=a=desktop", "track=mic=mic",
+        "audio=stereo",
+        "container=avi", "fps=99999999999999999999",
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        cb_config_defaults(&c);
+        err[0] = 0;
+        CHECK(cb_config_parse(&c, bad[i], err, sizeof err) == -1 && err[0]);
+    }
+    cb_config_defaults(&c);
+    CHECK(cb_config_parse(&c, "track=a=rest\ntrack=b=rest", err, sizeof err) == 0);
+    CHECK(cb_config_resolve(&c, err, sizeof err) == -1);
+}
+
+static void test_hotkey(void)
+{
+    static const struct { const char *in, *xdg; } good[] = {
+        { "Alt+`", "ALT+grave" }, { "ctrl+shift+f9", "CTRL+SHIFT+F9" }, { "Meta+S", "LOGO+s" },
+        { "F12", "F12" }, { "Ctrl+Alt+PgUp", "CTRL+ALT+Prior" }, { "Alt+-", "ALT+minus" },
+        { "Print", "Print" },
+    };
+    static const char *const bad[] = { "S", "Shift+S", "Alt+", "Alt", "F25", "Ctrl+Foo", "+" };
+    char err[200], out[64];
+    cb_hotkey h;
+    for (size_t i = 0; i < sizeof good / sizeof *good; i++) {
+        CHECK(cb_hotkey_parse(&h, good[i].in, err, sizeof err) == 1);
+        cb_hotkey_xdg(&h, out, sizeof out);
+        CHECK(!strcmp(out, good[i].xdg));
+    }
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+        CHECK(cb_hotkey_parse(&h, bad[i], err, sizeof err) == -1);
+    CHECK(cb_hotkey_parse(&h, "", err, sizeof err) == 0);
+}
+
+int main(void)
+{
+    test_hotkey();
+    test_ring();
+    test_config();
+    test_pool();
+    if (!failures)
+        puts("ok");
+    return failures != 0;
+}

@@ -1,0 +1,172 @@
+#include "core/os.h"
+
+#include <errno.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <poll.h>
+#include <sched.h>
+#include <signal.h>
+#include <sys/resource.h>
+#include <sys/signalfd.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+
+int64_t cb_now_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * CB_NS + ts.tv_nsec;
+}
+
+void cb_mutex_init(cb_mutex *m) { pthread_mutex_init(m, NULL); }
+void cb_mutex_destroy(cb_mutex *m) { pthread_mutex_destroy(m); }
+void cb_lock(cb_mutex *m) { pthread_mutex_lock(m); }
+void cb_unlock(cb_mutex *m) { pthread_mutex_unlock(m); }
+void cb_cond_destroy(cb_cond *c) { pthread_cond_destroy(c); }
+void cb_signal(cb_cond *c) { pthread_cond_signal(c); }
+
+void cb_cond_init(cb_cond *c)
+{
+    pthread_condattr_t a;
+    pthread_condattr_init(&a);
+    pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
+    pthread_cond_init(c, &a);
+    pthread_condattr_destroy(&a);
+}
+
+void cb_wait_until(cb_cond *c, cb_mutex *m, int64_t ns)
+{
+    struct timespec ts = { .tv_sec = ns / CB_NS, .tv_nsec = ns % CB_NS };
+    pthread_cond_timedwait(c, m, &ts);
+}
+
+int cb_thread_start(cb_thread *t, void *(*fn)(void *), void *arg, const char *name)
+{
+    int r = pthread_create(t, NULL, fn, arg);
+    if (r)
+        return -r;
+    pthread_setname_np(*t, name);
+    return 0;
+}
+
+void cb_thread_join(cb_thread t) { pthread_join(t, NULL); }
+
+void cb_process_recorder(void) { signal(SIGPIPE, SIG_IGN); }
+void cb_thread_urgent(void) { } /* the background ones step aside instead */
+
+void cb_sleep_ms(int ms)
+{
+    struct timespec ts = { ms / 1000, ms % 1000 * 1000000L };
+    nanosleep(&ts, NULL);
+}
+
+bool cb_exists(const char *path) { return !access(path, F_OK); }
+bool cb_dir_writable(const char *path) { return !access(path, W_OK); }
+int cb_replace_file(const char *from, const char *to) { return rename(from, to) ? -errno : 0; }
+
+int64_t cb_file_size(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) ? -1 : st.st_size;
+}
+
+static int signal_fd = -1;
+
+/* Threads inherit the mask, so blocking late keeps Ctrl+C working normally
+ * while the desktop's screen picker is open. */
+int cb_events_init(void)
+{
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGINT);
+    sigaddset(&set, SIGTERM);
+    sigaddset(&set, SIGHUP);
+    sigaddset(&set, SIGUSR1); /* save */
+    pthread_sigmask(SIG_BLOCK, &set, NULL);
+    signal_fd = signalfd(-1, &set, SFD_CLOEXEC);
+    return signal_fd < 0 ? -errno : 0;
+}
+
+void cb_events_save(void) { kill(getpid(), SIGUSR1); }
+
+int cb_events_wait(intptr_t listen_socket, int timeout_ms)
+{
+    struct pollfd p[] = { { (int)listen_socket, POLLIN, 0 }, { signal_fd, POLLIN, 0 } };
+    struct signalfd_siginfo si;
+    int ev = 0;
+    if (poll(p, 2, timeout_ms) <= 0)
+        return 0;
+    if (p[0].revents)
+        ev |= CB_EV_CLIENT;
+    if (p[1].revents && read(signal_fd, &si, sizeof si) == sizeof si)
+        ev |= si.ssi_signo == SIGUSR1 ? CB_EV_SAVE : CB_EV_QUIT;
+    return ev;
+}
+
+void cb_thread_background(void)
+{
+    /* On Linux both apply to the thread, not the whole process. */
+    struct sched_param sp = { 0 };
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 19);
+    sched_setscheduler(0, SCHED_BATCH, &sp);
+}
+
+void cb_trim_memory(void)
+{
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+}
+
+int cb_mkdir_p(const char *path)
+{
+    char buf[1024];
+    if (snprintf(buf, sizeof buf, "%s", path) >= (int)sizeof buf)
+        return -ENAMETOOLONG;
+    for (char *p = buf + 1; *p; p++) {
+        if (*p != '/')
+            continue;
+        *p = 0;
+        if (mkdir(buf, 0755) && errno != EEXIST)
+            return -errno;
+        *p = '/';
+    }
+    return mkdir(buf, 0755) && errno != EEXIST ? -errno : 0;
+}
+
+static const char *home(void)
+{
+    const char *h = getenv("HOME");
+    return h && *h ? h : "/tmp";
+}
+
+static void xdg(char *out, size_t n, const char *var, const char *fallback)
+{
+    const char *v = getenv(var);
+    if (v && *v == '/')
+        snprintf(out, n, "%s/clipbuf", v);
+    else
+        snprintf(out, n, "%s/%s/clipbuf", home(), fallback);
+}
+
+void cb_config_dir(char *out, size_t n) { xdg(out, n, "XDG_CONFIG_HOME", ".config"); }
+void cb_state_dir(char *out, size_t n) { xdg(out, n, "XDG_STATE_HOME", ".local/state"); }
+void cb_default_clip_dir(char *out, size_t n) { snprintf(out, n, "%s/Videos/Clips", home()); }
+
+void cb_ipc_path(char *out, size_t n)
+{
+    const char *o = getenv("CLIPBUF_SOCKET"), *r = getenv("XDG_RUNTIME_DIR");
+    if (o && *o)
+        snprintf(out, n, "%s", o);
+    else if (r && *r)
+        snprintf(out, n, "%s/clipbuf.sock", r);
+    else
+        snprintf(out, n, "%s/.clipbuf.sock", home());
+}
+

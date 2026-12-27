@@ -1,0 +1,160 @@
+// Clicks through the GUI off-screen, with its own settings folder and no
+// recorder. Set SHOTS=DIR to keep pictures of it.
+#include "gui/core.h"
+#include "gui/settings.h"
+#include "gui/window.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSpinBox>
+#include <QTabWidget>
+#include <QTemporaryDir>
+#include <QtTest>
+
+static void shot(QWidget *w, const char *name)
+{
+    if (qEnvironmentVariableIsSet("SHOTS"))
+        w->grab().save(qEnvironmentVariable("SHOTS") + "/qt_" + name + ".png");
+}
+
+static cb_config read()
+{
+    cb_config c;
+    char err[768] = "";
+    cb_config_defaults(&c);
+    if (cb_config_load(&c, configPath().toUtf8(), 0, err, sizeof err))
+        qWarning("%s", err);
+    return c;
+}
+
+static QStringList games()
+{
+    cb_pool p = {};
+    char err[768];
+    QStringList l;
+    cb_pool_load(&p, CB_GAME_POOL, err, sizeof err);
+    for (int i = 0; i < p.n; i++)
+        l << QString::fromUtf8(p.apps[i]);
+    cb_pool_free(&p);
+    return l;
+}
+
+static void click(QWidget *w) { QTest::mouseClick(w, Qt::LeftButton); }
+
+class TestGui : public QObject {
+    Q_OBJECT
+    QTemporaryDir m_dir;
+private slots:
+    void initTestCase()
+    {
+#ifdef Q_OS_WIN
+        qputenv("CLIPBUF_HOME", (m_dir.path() + "/clipbuf").toUtf8());
+        qputenv("CLIPBUF_SOCKET", "test-gui");
+#else
+        qputenv("XDG_CONFIG_HOME", m_dir.path().toUtf8());
+        qputenv("XDG_STATE_HOME", m_dir.path().toUtf8());
+        qputenv("CLIPBUF_SOCKET", (m_dir.path() + "/none.sock").toUtf8());
+#endif
+        qputenv("PIPEWIRE_REMOTE", "none"); // do not look at the real desktop
+    }
+
+    void settings()
+    {
+        SettingsDialog d;
+        d.show();
+        d.findChild<QSpinBox *>("seconds")->setValue(90);
+        d.findChild<QSpinBox *>("limit")->setValue(25);
+        auto *codec = d.findChild<QComboBox *>("codec");
+        codec->setCurrentIndex(codec->findData("h264"));
+        auto *tabs = d.findChild<QTabWidget *>("tabs");
+        shot(&d, "video");
+        tabs->setCurrentIndex(1);
+
+        click(d.findChild<QPushButton *>("addTrack"));
+        d.findChild<QLineEdit *>("trackName")->setText("discord");
+        // no application yet: refused, with a reason, and nothing written
+        d.accept();
+        QVERIFY(d.isVisible());
+        QVERIFY(!d.findChild<QLabel *>("error")->text().isEmpty());
+        QVERIFY(!QFile::exists(configPath()));
+        d.findChild<QLineEdit *>("trackMatch")->setText("discord, vesktop");
+        d.accept();
+        QVERIFY(!d.isVisible());
+
+        cb_config c = read();
+        QCOMPARE(c.seconds, 90);
+        QCOMPARE(c.save_mb, 25);
+        QCOMPARE(c.save_codec, "h264");
+        QCOMPARE(c.n_extra, 1);
+        QCOMPARE(c.extra[0].name, "discord");
+        QCOMPARE(c.extra[0].match, "discord, vesktop");
+        QVERIFY(!c.single);
+    }
+
+    void pool()
+    {
+        SettingsDialog d;
+        QSignalSpy changed(&d, &SettingsDialog::poolChanged);
+        d.findChild<QTabWidget *>("tabs")->setCurrentIndex(1);
+        d.show();
+        auto *name = d.findChild<QComboBox *>("poolNew");
+        auto *add = d.findChild<QPushButton *>("poolAdd");
+        for (const char *g : { "factorio", "Hades II.exe", "FACTORIO", "  " }) {
+            name->setEditText(g);
+            click(add);
+        }
+        QCOMPARE(games(), QStringList({ "factorio", "Hades II.exe" }));
+        QCOMPARE(changed.count(), 2);
+
+        // the command line adds one behind our back; it must survive
+        cb_pool p = {};
+        char err[768];
+        cb_pool_load(&p, CB_GAME_POOL, err, sizeof err);
+        cb_pool_add(&p, "celeste", err, sizeof err);
+        cb_pool_save(&p, err, sizeof err);
+        cb_pool_free(&p);
+        d.findChild<QListWidget *>("poolList")->setCurrentRow(0);
+        shot(&d, "audio");
+        click(d.findChild<QPushButton *>("poolRemove"));
+        QCOMPARE(games(), QStringList({ "Hades II.exe", "celeste" }));
+        d.reject(); // pools do not wait for Save
+        QCOMPARE(games().size(), 2);
+    }
+
+    void singleAndRemove()
+    {
+        SettingsDialog d;
+        d.show();
+        d.findChild<QTabWidget *>("tabs")->setCurrentIndex(1);
+        QVERIFY(d.findChild<QRadioButton *>("multi")->isChecked());
+        click(d.findChild<QPushButton *>("trackRemove"));
+        d.findChild<QRadioButton *>("single")->setChecked(true);
+        shot(&d, "single");
+        d.accept();
+        cb_config c = read();
+        QVERIFY(c.single);
+        QCOMPARE(c.n_extra, 0);
+        QCOMPARE(c.seconds, 90); // the rest is left alone
+    }
+
+    void windowWithoutRecorder()
+    {
+        Window w;
+        w.show();
+        QTest::qWait(400);
+        shot(&w, "idle");
+        QVERIFY(!w.findChild<QPushButton *>("save")->isEnabled());
+        QCOMPARE(w.findChild<QSpinBox *>("seconds")->value(), 90);
+        QCOMPARE(w.findChild<QSpinBox *>("mb")->value(), 25);
+        QCOMPARE(w.findChild<QLabel *>("state")->text(), "Not recording");
+    }
+};
+
+QTEST_MAIN(TestGui)
+#include "test_gui.moc"

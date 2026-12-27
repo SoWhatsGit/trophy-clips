@@ -1,0 +1,25 @@
+/* Re-encodes a snapshot, in memory, to take far less space for about the same
+ * picture. This is where the time goes that recording cannot afford. */
+#ifndef CB_COMPRESS_H
+#define CB_COMPRESS_H
+
+#include "core/mux.h"
+
+#include <stdatomic.h>
+
+typedef enum { CB_Q_HIGH, CB_Q_BALANCED, CB_Q_SMALL } cb_quality;
+
+/* What the clip would weigh if it were saved as it is. */
+int64_t cb_snapshot_size(const cb_snapshot *s);
+
+/* Replaces snap's packets, and the streams' encoders, with smaller versions.
+ * If max_bytes is not 0, uses the best quality that fits, up to `quality`. The
+ * resolution and frame rate always stay, so a limit that even the worst quality
+ * cannot meet is exceeded, by as little as possible. The new contexts in streams[] belong to the caller
+ * (free them with avcodec_free_context). `progress` is updated from 0 to 100.
+ * On failure nothing is changed and err says why. */
+int cb_compress(cb_snapshot *snap, cb_mux_stream *streams, int n_streams, const char *codec,
+                cb_quality quality, int64_t max_bytes, atomic_int *progress,
+                char *err, size_t errn);
+
+#endif

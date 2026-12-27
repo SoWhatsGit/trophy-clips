@@ -1,0 +1,239 @@
+#include "core/os.h"
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <avrt.h>
+#include <errno.h>
+#include <malloc.h>
+#include <process.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* The manifest makes UTF-8 the code page, so the A functions take UTF-8. */
+
+int64_t cb_now_ns(void)
+{
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER t;
+    if (!freq.QuadPart)
+        QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t);
+    /* in two steps, as ticks * 1e9 overflows */
+    return t.QuadPart / freq.QuadPart * CB_NS + t.QuadPart % freq.QuadPart * CB_NS / freq.QuadPart;
+}
+
+_Static_assert(sizeof(cb_mutex) == sizeof(SRWLOCK), "cb_mutex");
+_Static_assert(sizeof(cb_cond) == sizeof(CONDITION_VARIABLE), "cb_cond");
+
+void cb_mutex_init(cb_mutex *m) { InitializeSRWLock((SRWLOCK *)m); }
+void cb_mutex_destroy(cb_mutex *m) { }
+void cb_lock(cb_mutex *m) { AcquireSRWLockExclusive((SRWLOCK *)m); }
+void cb_unlock(cb_mutex *m) { ReleaseSRWLockExclusive((SRWLOCK *)m); }
+void cb_cond_init(cb_cond *c) { InitializeConditionVariable((CONDITION_VARIABLE *)c); }
+void cb_cond_destroy(cb_cond *c) { }
+void cb_signal(cb_cond *c) { WakeConditionVariable((CONDITION_VARIABLE *)c); }
+
+void cb_wait_until(cb_cond *c, cb_mutex *m, int64_t deadline)
+{
+    int64_t left = deadline - cb_now_ns();
+    if (left <= 0)
+        return;
+    int64_t ms = left / 1000000 + 1;
+    SleepConditionVariableSRW((CONDITION_VARIABLE *)c, (SRWLOCK *)m,
+                              ms > 60000 ? 60000 : (DWORD)ms, 0);
+}
+
+typedef struct {
+    void *(*fn)(void *);
+    void *arg;
+} start;
+
+static unsigned __stdcall run(void *p)
+{
+    start s = *(start *)p;
+    free(p);
+    s.fn(s.arg);
+    return 0;
+}
+
+int cb_thread_start(cb_thread *t, void *(*fn)(void *), void *arg, const char *name)
+{
+    start *s = malloc(sizeof *s);
+    if (!s)
+        return -ENOMEM;
+    *s = (start){ fn, arg };
+    *t = (HANDLE)_beginthreadex(NULL, 0, run, s, 0, NULL);
+    if (!*t) {
+        free(s);
+        return -EAGAIN;
+    }
+    return 0;
+}
+
+void cb_thread_join(cb_thread t)
+{
+    WaitForSingleObject(t, INFINITE);
+    CloseHandle(t);
+}
+
+/* Windows threads do not inherit priorities, and encoders start their own. So
+ * the process as a whole steps back, and the few urgent threads step up. */
+void cb_process_recorder(void)
+{
+    SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+    /* Windows 11 slows down programs without a visible window. */
+    PROCESS_POWER_THROTTLING_STATE p = {
+        .Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        .ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+    };
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &p, sizeof p);
+}
+
+void cb_thread_urgent(void)
+{
+    DWORD task = 0;
+    if (!AvSetMmThreadCharacteristicsA("Capture", &task))
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+}
+
+void cb_thread_background(void)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+}
+
+void cb_sleep_ms(int ms) { Sleep((DWORD)ms); }
+void cb_trim_memory(void) { _heapmin(); }
+
+static int last_error(void)
+{
+    switch (GetLastError()) {
+    case ERROR_FILE_NOT_FOUND:
+    case ERROR_PATH_NOT_FOUND:
+    case ERROR_INVALID_DRIVE: return -ENOENT;
+    case ERROR_ACCESS_DENIED:
+    case ERROR_SHARING_VIOLATION: return -EACCES;
+    case ERROR_DISK_FULL: return -ENOSPC;
+    default: return -EIO;
+    }
+}
+
+bool cb_exists(const char *path)
+{
+    return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
+}
+
+int cb_mkdir_p(const char *path)
+{
+    char buf[1024];
+    if (snprintf(buf, sizeof buf, "%s", path) >= (int)sizeof buf)
+        return -ENAMETOOLONG;
+    for (char *p = buf + 1;; p++) {
+        if (*p && *p != '/' && *p != '\\')
+            continue;
+        char c = *p;
+        *p = 0;
+        /* "C:" and "\\\\server" are no directories one could create */
+        if (!CreateDirectoryA(buf, NULL) && !c && !cb_exists(buf))
+            return last_error();
+        if (!c)
+            return 0;
+        *p = c;
+    }
+}
+
+bool cb_dir_writable(const char *path)
+{
+    /* Attributes and permissions do not tell reliably; trying does. */
+    char probe[1100];
+    snprintf(probe, sizeof probe, "%s/.clipbuf-%lu", path, GetCurrentProcessId());
+    HANDLE h = CreateFileA(probe, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    CloseHandle(h);
+    return true;
+}
+
+int cb_replace_file(const char *from, const char *to)
+{
+    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) ? 0 : last_error();
+}
+
+int64_t cb_file_size(const char *path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &d))
+        return -1;
+    return (int64_t)d.nFileSizeHigh << 32 | d.nFileSizeLow;
+}
+
+static const char *env(const char *name, const char *fallback)
+{
+    const char *v = getenv(name);
+    return v && *v ? v : fallback;
+}
+
+/* CLIPBUF_HOME moves everything, for tests and portable use. */
+void cb_config_dir(char *out, size_t n)
+{
+    const char *h = getenv("CLIPBUF_HOME");
+    if (h && *h)
+        snprintf(out, n, "%s", h);
+    else
+        snprintf(out, n, "%s/clipbuf", env("APPDATA", "."));
+}
+
+void cb_state_dir(char *out, size_t n)
+{
+    const char *h = getenv("CLIPBUF_HOME");
+    if (h && *h)
+        snprintf(out, n, "%s", h);
+    else
+        snprintf(out, n, "%s/clipbuf", env("LOCALAPPDATA", "."));
+}
+
+void cb_default_clip_dir(char *out, size_t n)
+{
+    snprintf(out, n, "%s\\Videos\\Clips", env("USERPROFILE", "."));
+}
+
+void cb_ipc_path(char *out, size_t n)
+{
+    char user[128] = "user";
+    DWORD len = sizeof user;
+    const char *o = getenv("CLIPBUF_SOCKET");
+    GetUserNameA(user, &len);
+    snprintf(out, n, "\\\\.\\pipe\\%s-%s", o && *o ? o : "clipbuf", user);
+}
+
+static HANDLE quit_event, save_event;
+
+static BOOL WINAPI on_console(DWORD type)
+{
+    SetEvent(quit_event);
+    if (type != CTRL_C_EVENT && type != CTRL_BREAK_EVENT)
+        Sleep(4000); /* we are ended as soon as this returns */
+    return TRUE;
+}
+
+int cb_events_init(void)
+{
+    quit_event = CreateEventA(NULL, TRUE, FALSE, NULL);
+    save_event = CreateEventA(NULL, FALSE, FALSE, NULL);
+    SetConsoleCtrlHandler(on_console, TRUE);
+    return quit_event && save_event ? 0 : -EIO;
+}
+
+void cb_events_save(void) { SetEvent(save_event); }
+
+int cb_events_wait(intptr_t listen, int timeout_ms)
+{
+    HANDLE h[] = { quit_event, save_event, (HANDLE)listen };
+    switch (WaitForMultipleObjects(listen > 0 ? 3 : 2, h, FALSE, (DWORD)timeout_ms)) {
+    case WAIT_OBJECT_0: return CB_EV_QUIT;
+    case WAIT_OBJECT_0 + 1: return CB_EV_SAVE;
+    case WAIT_OBJECT_0 + 2: return CB_EV_CLIENT;
+    default: return 0;
+    }
+}

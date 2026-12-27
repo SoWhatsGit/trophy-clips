@@ -1,0 +1,131 @@
+cmake_minimum_required(VERSION 3.20)
+project(clipbuf VERSION 0.1.0 LANGUAGES C)
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
+endif()
+
+option(CLIPBUF_GUI "Build the GUI (needs Qt 6)" ON)
+option(CLIPBUF_SANITIZE "Build with ASan and UBSan" OFF)
+
+add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+if(CLIPBUF_SANITIZE)
+  add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
+find_package(PkgConfig REQUIRED)
+find_package(Threads REQUIRED)
+pkg_check_modules(AV REQUIRED IMPORTED_TARGET libavcodec libavformat libavfilter libavutil)
+
+if(WIN32)
+  set(OS_SOURCES src/core/os_common.c src/core/os_win32.c src/core/ipc_win32.c)
+  set(OS_LIBS avrt advapi32)
+  set(OS_DEFS _WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A00000B __USE_MINGW_ANSI_STDIO=1)
+  set(PLATFORM_SOURCES src/platform/windows/capture.c src/platform/windows/video.c src/platform/windows/cursor.c
+    src/platform/windows/audio.c src/platform/windows/shortcut.c)
+  set(PLATFORM_LIBS d3d11 dxgi dxguid ole32 uuid mmdevapi user32 gdi32 version)
+else()
+  set(OS_SOURCES src/core/os_common.c src/core/os_posix.c src/core/ipc_posix.c)
+  set(OS_LIBS Threads::Threads)
+  set(OS_DEFS _GNU_SOURCE)
+  set(PLATFORM_SOURCES src/platform/linux/capture.c src/platform/linux/pw_audio.c
+    src/platform/linux/pw_video.c src/platform/linux/portal.c src/platform/linux/shortcut.c
+    src/platform/linux/kms.c)
+  pkg_check_modules(PW REQUIRED IMPORTED_TARGET libpipewire-0.3)
+  pkg_search_module(SDBUS REQUIRED IMPORTED_TARGET libsystemd libelogind basu)
+  pkg_check_modules(GPU REQUIRED IMPORTED_TARGET libdrm gbm egl glesv2 xcb xcb-randr)
+  set(PLATFORM_LIBS PkgConfig::PW PkgConfig::SDBUS PkgConfig::GPU)
+endif()
+
+add_library(clipcore STATIC
+  ${OS_SOURCES} src/core/config.c src/core/hotkey.c src/core/pool.c src/core/ring.c src/core/venc.c
+  src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c
+  ${PLATFORM_SOURCES})
+target_include_directories(clipcore PUBLIC src)
+target_compile_definitions(clipcore PUBLIC ${OS_DEFS} CLIPBUF_VERSION="${PROJECT_VERSION}")
+if(SDBUS_MODULE_NAME STREQUAL "basu")
+  target_compile_definitions(clipcore PRIVATE HAVE_BASU)
+elseif(SDBUS_MODULE_NAME STREQUAL "libelogind")
+  target_compile_definitions(clipcore PRIVATE HAVE_ELOGIND)
+endif()
+target_link_libraries(clipcore PUBLIC PkgConfig::AV ${PLATFORM_LIBS} ${OS_LIBS} m)
+
+if(WIN32)
+  enable_language(RC)
+  set(MANIFEST data/clipbuf.rc) # UTF-8 file names, real pixels
+endif()
+add_executable(clipbuf src/cli/main.c ${MANIFEST})
+target_link_libraries(clipbuf PRIVATE clipcore)
+if(WIN32)
+  # One folder that runs anywhere: the programs with the libraries beside them.
+  set(CMAKE_INSTALL_BINDIR .)
+  foreach(DIR IN LISTS CMAKE_FIND_ROOT_PATH)
+    file(GLOB DLLS "${DIR}/bin/avcodec-*.dll" "${DIR}/bin/avformat-*.dll" "${DIR}/bin/avfilter-*.dll"
+      "${DIR}/bin/avutil-*.dll" "${DIR}/bin/swscale-*.dll" "${DIR}/bin/swresample-*.dll"
+      "${DIR}/bin/Qt6Core.dll" "${DIR}/bin/Qt6Gui.dll" "${DIR}/bin/Qt6Widgets.dll"
+      "${DIR}/bin/libc++.dll" "${DIR}/bin/libunwind.dll" "${DIR}/bin/libwinpthread-1.dll")
+    install(FILES ${DLLS} DESTINATION .)
+    foreach(PLUGIN platforms/qwindows.dll styles/qmodernwindowsstyle.dll)
+      if(EXISTS "${DIR}/plugins/${PLUGIN}")
+        get_filename_component(SUB ${PLUGIN} DIRECTORY)
+        install(FILES "${DIR}/plugins/${PLUGIN}" DESTINATION ${SUB})
+      endif()
+    endforeach()
+  endforeach()
+endif()
+install(TARGETS clipbuf)
+if(NOT WIN32)
+  # Reads the screen for the recorder; needs `setcap cap_sys_admin+ep` for that.
+  pkg_check_modules(DRM REQUIRED IMPORTED_TARGET libdrm)
+  add_executable(clipbuf-kms src/platform/linux/kms_helper.c)
+  target_include_directories(clipbuf-kms PRIVATE src)
+  target_compile_definitions(clipbuf-kms PRIVATE _GNU_SOURCE)
+  target_link_libraries(clipbuf-kms PRIVATE PkgConfig::DRM)
+  install(TARGETS clipbuf-kms)
+endif()
+
+if(CLIPBUF_GUI)
+  enable_language(CXX) # Qt's own CMake files need it
+  find_package(Qt6 6.4 QUIET COMPONENTS Widgets Test)
+  if(Qt6_FOUND)
+    set(CMAKE_CXX_STANDARD 17)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    set(CMAKE_AUTOMOC ON)
+    # Only the small shared C parts; the GUI does not link FFmpeg or PipeWire.
+    add_library(clipgui STATIC
+      src/gui/window.cpp src/gui/window.h src/gui/settings.cpp src/gui/settings.h
+      src/gui/link.cpp src/gui/link.h src/gui/core.h
+      src/core/config.c src/core/hotkey.c src/core/pool.c ${OS_SOURCES})
+    target_include_directories(clipgui PUBLIC src)
+    target_compile_definitions(clipgui PUBLIC ${OS_DEFS})
+    target_link_libraries(clipgui PUBLIC Qt6::Widgets ${OS_LIBS})
+    add_executable(clipbuf-gui WIN32 src/gui/main.cpp ${MANIFEST})
+    target_link_libraries(clipbuf-gui PRIVATE clipgui)
+    install(TARGETS clipbuf-gui)
+    if(NOT WIN32)
+      install(FILES data/clipbuf.desktop DESTINATION share/applications)
+    endif()
+  else()
+    message(STATUS "Qt 6 not found: skipping clipbuf-gui")
+  endif()
+endif()
+
+enable_testing()
+add_executable(test_core tests/test_core.c ${MANIFEST})
+target_link_libraries(test_core PRIVATE clipcore)
+add_test(NAME core COMMAND test_core)
+
+# Drives the recorder with synthetic media and writes a clip to inspect.
+add_executable(test_pipeline tests/test_pipeline.c ${MANIFEST})
+target_link_libraries(test_pipeline PRIVATE clipcore)
+add_test(NAME pipeline COMMAND test_pipeline ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software)
+
+if(TARGET clipgui)
+  add_executable(test_gui tests/test_gui.cpp)
+  target_link_libraries(test_gui PRIVATE clipgui Qt6::Test)
+  add_test(NAME gui COMMAND test_gui)
+  set_tests_properties(gui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()

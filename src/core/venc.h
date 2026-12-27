@@ -1,0 +1,29 @@
+/* Video encoding: picks an encoder that works on this machine and converts
+ * captured frames into what it wants (on the GPU where possible). */
+#ifndef CB_VENC_H
+#define CB_VENC_H
+
+#include "core/config.h"
+#include "core/ring.h"
+
+#include <libavcodec/avcodec.h>
+
+typedef struct cb_venc cb_venc;
+
+/* w and h are the size of the captured frames. NULL if nothing works. */
+cb_venc *cb_venc_open(const cb_config *cfg, int w, int h);
+void cb_venc_free(cb_venc **v);
+const char *cb_venc_name(const cb_venc *v);
+const AVCodecContext *cb_venc_ctx(const cb_venc *v);
+
+/* Turns a captured frame into one the encoder takes. The result does not
+ * refer to the input's memory. Later frames may change size; they are scaled
+ * to the size the encoder was opened with. Call from one thread at a time. */
+int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out);
+/* pts counts frames at cfg->fps. Packets go to the ring as stream 0. */
+int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, cb_ring *ring);
+
+/* Calls cb for every encoder this program knows, with whether it opens. */
+void cb_venc_list(const cb_config *cfg, void (*cb)(const char *codec, const char *encoder, int ok));
+
+#endif

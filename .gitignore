@@ -1,0 +1,4 @@
+/build*/
+*.part
+/.win/
+/clipbuf-windows/

@@ -1,0 +1,24 @@
+// The C parts the GUI shares with the recorder: settings, pools and the socket.
+#pragma once
+
+extern "C" {
+#include "core/config.h"
+#include "core/ipc.h"
+#include "core/os.h"
+#include "core/pool.h"
+}
+
+#include <QString>
+
+// Copies text into a fixed C buffer, cutting it at a whole character.
+template <size_t N> void setText(char (&out)[N], const QString &s)
+{
+    QString t = s.trimmed();
+    while (size_t(t.toUtf8().size()) >= N)
+        t.chop(1);
+    qstrncpy(out, t.toUtf8().constData(), N);
+}
+
+QString configPath();
+QString recorderLogPath();
+QString recorderProgram();

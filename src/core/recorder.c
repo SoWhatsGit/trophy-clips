@@ -1,0 +1,435 @@
+#include "core/recorder.h"
+#include "core/atrack.h"
+#include "core/compress.h"
+#include "core/mux.h"
+#include "core/os.h"
+#include "core/venc.h"
+
+#include <errno.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define QUEUE 6
+/* Screens are only captured when they change. If no frame shows up this long
+ * after one was due, the previous one is encoded again. Being late is
+ * harmless, as nobody watches live. */
+#define REPEAT_AFTER_NS (50 * 1000000LL)
+
+typedef struct {
+    AVFrame *f;
+    int64_t slot;
+} qitem;
+
+#define JOBS 8
+
+typedef struct {
+    int id; /* 0: never used */
+    cb_save_state state;
+    cb_snapshot snap;
+    int64_t max_bytes;
+    char stamp[32];
+    char text[1024];
+} save_job;
+
+struct cb_recorder {
+    const cb_config *cfg;
+    cb_ring *ring;
+
+    cb_mutex job_lock; /* jobs, last_id, job_stop */
+    cb_cond job_wake;
+    cb_thread saver;
+    save_job jobs[JOBS]; /* by id modulo JOBS; old ones stay for reference */
+    int last_id;
+    bool saver_started, job_stop;
+    atomic_int progress; /* of the running job, in percent */
+
+    /* Set up by the first video frame, then constant while `ready`. */
+    atomic_bool ready;
+    cb_venc *venc;
+    cb_atrack *tracks[CB_MAX_TRACKS];
+    int64_t t0;
+    cb_thread thread;
+
+    cb_mutex lock; /* everything below */
+    cb_cond wake;
+    qitem q[QUEUE];
+    int q_n;
+    bool stop;
+
+    atomic_bool failed;
+    atomic_llong frames, repeated, dropped;
+};
+
+cb_recorder *cb_recorder_new(const cb_config *cfg)
+{
+    cb_recorder *r = calloc(1, sizeof *r);
+    if (!r)
+        return NULL;
+    r->cfg = cfg;
+    r->ring = cb_ring_new(cfg->seconds * 1000000LL, cb_config_max_bytes(cfg));
+    if (!r->ring) {
+        free(r);
+        return NULL;
+    }
+    cb_mutex_init(&r->job_lock);
+    cb_cond_init(&r->job_wake);
+    cb_mutex_init(&r->lock);
+    cb_cond_init(&r->wake);
+    return r;
+}
+
+void cb_recorder_free(cb_recorder **pr)
+{
+    cb_recorder *r = *pr;
+    if (!r)
+        return;
+    if (r->saver_started) {
+        cb_lock(&r->job_lock);
+        r->job_stop = true;
+        cb_signal(&r->job_wake);
+        cb_unlock(&r->job_lock);
+        cb_thread_join(r->saver);
+    }
+    if (r->ready) {
+        cb_lock(&r->lock);
+        r->stop = true;
+        cb_signal(&r->wake);
+        cb_unlock(&r->lock);
+        cb_thread_join(r->thread);
+    }
+    for (int i = 0; i < r->q_n; i++)
+        av_frame_free(&r->q[i].f);
+    for (int i = 0; i < CB_MAX_TRACKS; i++)
+        cb_atrack_free(&r->tracks[i]);
+    cb_venc_free(&r->venc);
+    cb_ring_free(&r->ring);
+    cb_mutex_destroy(&r->job_lock);
+    cb_cond_destroy(&r->job_wake);
+    cb_mutex_destroy(&r->lock);
+    cb_cond_destroy(&r->wake);
+    free(r);
+    *pr = NULL;
+}
+
+void cb_recorder_fail(cb_recorder *r, const char *why)
+{
+    if (!atomic_exchange(&r->failed, true))
+        LOGE("%s", why);
+}
+
+bool cb_recorder_failed(cb_recorder *r) { return r->failed; }
+
+static int64_t slot_time(const cb_recorder *r, int64_t slot)
+{
+    return r->t0 + av_rescale(slot, CB_NS, r->cfg->fps);
+}
+
+/* Puts frames on a constant frame rate grid and encodes them. */
+static void *encode_thread(void *arg)
+{
+    cb_recorder *r = arg;
+    AVFrame *cur = NULL; /* what the screen currently shows */
+    int64_t last = -1;   /* last slot encoded */
+    cb_thread_urgent();
+
+    for (;;) {
+        qitem it = { 0 };
+        bool stop;
+        cb_lock(&r->lock);
+        int64_t deadline = cur ? slot_time(r, last + 1) + REPEAT_AFTER_NS : INT64_MAX;
+        while (!r->stop && !r->q_n && cb_now_ns() < deadline)
+            cb_wait_until(&r->wake, &r->lock, deadline);
+        stop = r->stop;
+        if (r->q_n) {
+            it = r->q[0];
+            memmove(r->q, r->q + 1, --r->q_n * sizeof *r->q);
+        }
+        cb_unlock(&r->lock);
+        if (stop) {
+            av_frame_free(&it.f);
+            break;
+        }
+
+        int64_t upto = it.f ? it.slot : last + 1;
+        /* Cannot keep up (or the machine slept): leave a hole, the players
+         * will hold the picture, rather than fall further behind. */
+        int64_t oldest = av_rescale(cb_now_ns() - r->t0, r->cfg->fps, CB_NS) - r->cfg->fps;
+        if (last + 1 < oldest && oldest <= upto) {
+            r->dropped += oldest - last - 1;
+            last = oldest - 1;
+        } else if (!it.f && upto < oldest) {
+            r->dropped += oldest - last - 1;
+            last = oldest - 1;
+            upto = oldest;
+        }
+
+        int e = 0;
+        while (cur && e >= 0 && last + 1 < upto + !it.f) {
+            e = cb_venc_encode(r->venc, cur, ++last, r->ring);
+            r->frames++;
+            r->repeated++;
+        }
+        if (it.f) {
+            av_frame_free(&cur);
+            cur = it.f;
+            /* Two frames in one slot: the newer one may still fill the next. */
+            if (it.slot > last && e >= 0) {
+                last = it.slot;
+                e = cb_venc_encode(r->venc, cur, last, r->ring);
+                r->frames++;
+            }
+        }
+        if (e < 0) {
+            char msg[160];
+            snprintf(msg, sizeof msg, "video encoder failed: %s", av_err2str(e));
+            cb_recorder_fail(r, msg);
+            break;
+        }
+        int64_t now = cb_now_ns();
+        for (int i = 0; i < r->cfg->n_tracks; i++)
+            cb_atrack_tick(r->tracks[i], now);
+    }
+    av_frame_free(&cur);
+    return NULL;
+}
+
+static int begin(cb_recorder *r, const AVFrame *f)
+{
+    r->venc = cb_venc_open(r->cfg, f->width, f->height);
+    if (!r->venc)
+        return cb_recorder_fail(r, "could not start video encoding"), -1;
+    r->t0 = cb_now_ns(); /* opening a GPU encoder can take a while */
+    for (int i = 0; i < r->cfg->n_tracks; i++) {
+        r->tracks[i] = cb_atrack_open(r->cfg, i + 1, r->t0, r->ring);
+        if (!r->tracks[i])
+            return cb_recorder_fail(r, "could not start audio encoding"), -1;
+    }
+    if (cb_thread_start(&r->thread, encode_thread, r, "encode"))
+        return cb_recorder_fail(r, "could not start a thread"), -1;
+    const AVCodecContext *x = cb_venc_ctx(r->venc);
+    LOGI("recording %dx%d at %d fps with %s, keeping the last %d s in memory",
+         x->width, x->height, r->cfg->fps, cb_venc_name(r->venc), r->cfg->seconds);
+    r->ready = true;
+    return 0;
+}
+
+void cb_recorder_video(cb_recorder *r, const AVFrame *in, int64_t ts)
+{
+    if (r->failed || (!r->ready && begin(r, in) < 0))
+        return;
+
+    ts = FFMAX(ts, r->t0);
+    AVFrame *f = av_frame_alloc();
+    int e = f ? cb_venc_convert(r->venc, in, f) : AVERROR(ENOMEM);
+    if (e < 0) {
+        char msg[160];
+        snprintf(msg, sizeof msg, "could not convert a video frame: %s", av_err2str(e));
+        cb_recorder_fail(r, msg);
+        av_frame_free(&f);
+        return;
+    }
+    qitem it = { f, av_rescale(ts - r->t0, r->cfg->fps, CB_NS) };
+    AVFrame *drop = NULL;
+    cb_lock(&r->lock);
+    if (r->q_n == QUEUE) {
+        drop = r->q[0].f;
+        memmove(r->q, r->q + 1, --r->q_n * sizeof *r->q);
+        r->dropped++;
+    }
+    r->q[r->q_n++] = it;
+    cb_signal(&r->wake);
+    cb_unlock(&r->lock);
+    av_frame_free(&drop);
+}
+
+void cb_recorder_audio(cb_recorder *r, int track, const float *s, int n, int64_t ts)
+{
+    if (!r->ready || r->failed)
+        return;
+    int e = cb_atrack_push(r->tracks[track], s, n, ts);
+    if (e < 0) {
+        char msg[160];
+        snprintf(msg, sizeof msg, "audio encoder failed: %s", av_err2str(e));
+        cb_recorder_fail(r, msg);
+    }
+}
+
+static int pick_path(const cb_config *c, const char *stamp, char *out, size_t n)
+{
+    for (int i = 1; i < 100; i++) {
+        char suffix[8] = "";
+        if (i > 1)
+            snprintf(suffix, sizeof suffix, "_%d", i);
+#ifdef _WIN32
+        const char *slash = strchr(c->dir, '\\') ? "\\" : "/";
+#else
+        const char *slash = "/";
+#endif
+        if (snprintf(out, n, "%s%sclip_%s%s.%s", c->dir, slash, stamp, suffix, c->container) >= (int)n)
+            return -1;
+        if (!cb_exists(out))
+            return 0;
+    }
+    return -1;
+}
+
+/* Runs without job_lock; only this thread touches a job that is running. */
+static int run_job(cb_recorder *r, save_job *j)
+{
+    static const char *const names[] = { "high", "balanced", "small" };
+    const cb_config *c = r->cfg;
+    char path[700];
+    int64_t t = cb_now_ns();
+    int n_st = c->n_tracks + 1, e;
+    cb_mux_stream st[CB_MAX_TRACKS + 1] = { { cb_venc_ctx(r->venc), "video" } };
+    for (int i = 0; i < c->n_tracks; i++)
+        st[i + 1] = (cb_mux_stream){ cb_atrack_ctx(r->tracks[i]), c->tracks[i].name };
+    cb_mux_stream orig[CB_MAX_TRACKS + 1];
+    memcpy(orig, st, sizeof st);
+
+    bool copy = !strcmp(c->save_codec, "copy");
+    int64_t before = cb_snapshot_size(&j->snap);
+    if (!copy || (j->max_bytes && before > j->max_bytes)) {
+        int q = 0;
+        while (strcmp(names[q], c->save_quality))
+            q++;
+        const char *codec = !copy ? c->save_codec
+                          : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_AV1 ? "av1"
+                          : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_HEVC ? "hevc" : "h264";
+        e = cb_compress(&j->snap, st, n_st, codec, q, j->max_bytes, &r->progress, j->text,
+                        sizeof j->text);
+        /* The footage has left the buffer: a large clip beats none at all. */
+        if (e < 0)
+            LOGW("%s; saving the clip as it was recorded", j->text);
+    }
+
+    if ((e = pick_path(c, j->stamp, path, sizeof path)) < 0)
+        snprintf(j->text, sizeof j->text, "no usable file name in %s", c->dir);
+    else if ((e = cb_mux_write(path, c->container, st, n_st, &j->snap)) < 0)
+        snprintf(j->text, sizeof j->text, "cannot write %s: %s", path, av_err2str(e));
+    else
+        snprintf(j->text, sizeof j->text, "%s", path);
+    if (e < 0)
+        LOGE("%s", j->text);
+    else
+        LOGI("saved %s: %.1f MB, from %.1f MB in memory, in %.1f s", path,
+             cb_snapshot_size(&j->snap) / 1e6, before / 1e6, (cb_now_ns() - t) / 1e9);
+    for (int i = 0; i < n_st; i++)
+        if (st[i].enc != orig[i].enc)
+            avcodec_free_context((AVCodecContext **)&st[i].enc);
+    cb_snapshot_free(&j->snap);
+    return e;
+}
+
+static void *save_thread(void *arg)
+{
+    cb_recorder *r = arg;
+    cb_thread_background();
+    cb_lock(&r->job_lock);
+    for (int next = 1;;) {
+        if (next > r->last_id) {
+            if (r->job_stop)
+                break;
+            cb_wait_until(&r->job_wake, &r->job_lock, cb_now_ns() + 60 * CB_NS);
+            continue;
+        }
+        save_job *j = &r->jobs[next++ % JOBS];
+        j->state = CB_SAVE_RUNNING;
+        r->progress = 0;
+        cb_unlock(&r->job_lock);
+        int e = run_job(r, j);
+        cb_trim_memory();
+        cb_lock(&r->job_lock);
+        j->state = e < 0 ? CB_SAVE_FAILED : CB_SAVE_DONE;
+    }
+    cb_unlock(&r->job_lock);
+    return NULL;
+}
+
+int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
+{
+    int id = -1, e;
+    if (!r->ready) {
+        snprintf(err, errn, "nothing recorded yet");
+        return -1;
+    }
+    /* Find out about an unusable directory while the footage is still safe. */
+    if ((e = cb_mkdir_p(r->cfg->dir)) < 0 || !cb_dir_writable(r->cfg->dir)) {
+        snprintf(err, errn, "cannot write to %s: %s", r->cfg->dir, strerror(e < 0 ? -e : EACCES));
+        return -1;
+    }
+    cb_lock(&r->job_lock);
+    save_job *j = &r->jobs[(r->last_id + 1) % JOBS];
+    if (j->state == CB_SAVE_WAITING || j->state == CB_SAVE_RUNNING) {
+        snprintf(err, errn, "%d saves are already waiting", JOBS);
+        goto out;
+    }
+    if (!r->saver_started && cb_thread_start(&r->saver, save_thread, r, "save")) {
+        snprintf(err, errn, "could not start a thread");
+        goto out;
+    }
+    r->saver_started = true;
+
+    int secs = o->seconds > 0 && o->seconds < r->cfg->seconds ? o->seconds : r->cfg->seconds;
+    int mb = o->max_mb ? o->max_mb : r->cfg->save_mb;
+    memset(j, 0, sizeof *j);
+    e = cb_ring_snapshot(r->ring, secs * 1000000LL, &j->snap);
+    if (e < 0) {
+        snprintf(err, errn, e == AVERROR(EAGAIN) ? "nothing recorded yet" : "out of memory");
+        goto out;
+    }
+    if (r->cfg->discard)
+        cb_ring_discard(r->ring, &j->snap);
+    cb_timestamp(j->stamp, sizeof j->stamp);
+    j->max_bytes = mb > 0 ? mb * 1000000LL : 0;
+    j->state = CB_SAVE_WAITING;
+    id = j->id = ++r->last_id;
+    cb_signal(&r->job_wake);
+out:
+    cb_unlock(&r->job_lock);
+    return id;
+}
+
+cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char *text, size_t n)
+{
+    cb_save_state s = CB_SAVE_UNKNOWN;
+    *progress = 0;
+    text[0] = 0;
+    cb_lock(&r->job_lock);
+    save_job *j = id > 0 ? &r->jobs[id % JOBS] : NULL;
+    if (j && j->id == id) {
+        s = j->state;
+        if (s == CB_SAVE_RUNNING)
+            *progress = r->progress;
+        else
+            snprintf(text, n, "%s", j->text);
+    }
+    cb_unlock(&r->job_lock);
+    return s;
+}
+
+int cb_recorder_saving(cb_recorder *r)
+{
+    int n = 0;
+    cb_lock(&r->job_lock);
+    for (int i = 0; i < JOBS; i++)
+        n += r->jobs[i].state == CB_SAVE_WAITING || r->jobs[i].state == CB_SAVE_RUNNING;
+    cb_unlock(&r->job_lock);
+    return n;
+}
+
+void cb_recorder_status(cb_recorder *r, cb_status *s)
+{
+    memset(s, 0, sizeof *s);
+    cb_ring_get_stats(r->ring, &s->ring);
+    if (r->ready) {
+        s->encoder = cb_venc_name(r->venc);
+        s->width = cb_venc_ctx(r->venc)->width;
+        s->height = cb_venc_ctx(r->venc)->height;
+    }
+    s->frames = r->frames;
+    s->repeated = r->repeated;
+    s->dropped = r->dropped;
+}

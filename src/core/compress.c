@@ -1,0 +1,433 @@
+#include "core/compress.h"
+#include "core/os.h"
+
+#include <libavfilter/avfilter.h>
+#include <libavfilter/buffersink.h>
+#include <libavfilter/buffersrc.h>
+#include <libavutil/opt.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_STREAMS 16
+#define ATTEMPTS 9
+
+typedef struct {
+    AVPacket **p;
+    int n, cap;
+    int64_t bytes;
+} plist;
+
+static void plist_free(plist *l)
+{
+    for (int i = 0; i < l->n; i++)
+        av_packet_free(&l->p[i]);
+    free(l->p);
+    memset(l, 0, sizeof *l);
+}
+
+static int plist_add(plist *l, AVPacket *src)
+{
+    if (l->n == l->cap) {
+        int cap = l->cap ? l->cap * 2 : 1024;
+        AVPacket **p = realloc(l->p, cap * sizeof *p);
+        if (!p)
+            return AVERROR(ENOMEM);
+        l->p = p;
+        l->cap = cap;
+    }
+    AVPacket *k = av_packet_alloc();
+    if (!k)
+        return AVERROR(ENOMEM);
+    av_packet_move_ref(k, src);
+    l->p[l->n++] = k;
+    l->bytes += k->size;
+    return 0;
+}
+
+/* Container bookkeeping: generous for MP4 and Matroska alike. */
+static int64_t overhead(int packets) { return 4096 + packets * 16LL; }
+
+int64_t cb_snapshot_size(const cb_snapshot *s)
+{
+    int64_t n = overhead(s->n);
+    for (int i = 0; i < s->n; i++)
+        n += s->pkts[i]->size;
+    return n;
+}
+
+typedef struct {
+    const AVCodecContext *from; /* what encoded the recording */
+    AVCodecContext *dec, *enc;
+    AVFilterGraph *graph;
+    AVFilterContext *src, *sink;
+    AVFrame *f;
+    AVPacket *pkt;
+    int stream;
+    plist *out;
+    int64_t limit; /* give up once the output is larger; 0: never */
+    atomic_int *progress;
+} job;
+
+static void job_free(job *j)
+{
+    avcodec_free_context(&j->dec);
+    avcodec_free_context(&j->enc);
+    avfilter_graph_free(&j->graph);
+    av_frame_free(&j->f);
+    av_packet_free(&j->pkt);
+}
+
+static int open_decoder(job *j, const AVCodecContext *from)
+{
+    AVCodecParameters *par = avcodec_parameters_alloc();
+    j->from = from;
+    j->f = av_frame_alloc();
+    j->pkt = av_packet_alloc();
+    j->dec = avcodec_alloc_context3(avcodec_find_decoder(from->codec_id));
+    int r = par && j->f && j->pkt && j->dec ? 0 : AVERROR(ENOMEM);
+    if (r >= 0)
+        r = avcodec_parameters_from_context(par, from);
+    if (r >= 0)
+        r = avcodec_parameters_to_context(j->dec, par);
+    avcodec_parameters_free(&par);
+    if (r >= 0) {
+        j->dec->pkt_timebase = from->time_base;
+        j->dec->thread_count = 4; /* each holds on to frames */
+        r = avcodec_open2(j->dec, NULL, NULL);
+    }
+    return r;
+}
+
+static int drain_encoder(job *j)
+{
+    int r;
+    while ((r = avcodec_receive_packet(j->enc, j->pkt)) >= 0) {
+        j->pkt->stream_index = j->stream;
+        j->pkt->time_base = j->enc->time_base;
+        if ((r = plist_add(j->out, j->pkt)) < 0)
+            return r;
+        if (j->limit && j->out->bytes > j->limit)
+            return AVERROR(EFBIG);
+    }
+    return r == AVERROR(EAGAIN) || r == AVERROR_EOF ? 0 : r;
+}
+
+static int drain_filter(job *j)
+{
+    int r;
+    while ((r = av_buffersink_get_frame(j->sink, j->f)) >= 0) {
+        j->f->pict_type = AV_PICTURE_TYPE_NONE;
+        r = avcodec_send_frame(j->enc, j->f);
+        av_frame_unref(j->f);
+        if (r < 0 || (r = drain_encoder(j)) < 0)
+            return r;
+    }
+    return r == AVERROR(EAGAIN) || r == AVERROR_EOF ? 0 : r;
+}
+
+static int drain_decoder(job *j)
+{
+    int r;
+    while ((r = avcodec_receive_frame(j->dec, j->f)) >= 0) {
+        j->f->pts = j->f->best_effort_timestamp;
+        if (j->dec->codec_type == AVMEDIA_TYPE_VIDEO) {
+            /* BT.601 goes by two names; the graph wants the one it was told. */
+            j->f->colorspace = j->from->colorspace;
+            j->f->color_range = j->from->color_range;
+            j->f->chroma_location = AVCHROMA_LOC_UNSPECIFIED;
+        }
+        if ((r = av_buffersrc_add_frame(j->src, j->f)) < 0 || (r = drain_filter(j)) < 0)
+            return r;
+    }
+    return r == AVERROR(EAGAIN) || r == AVERROR_EOF ? 0 : r;
+}
+
+static int run(job *j, const cb_snapshot *in)
+{
+    int r = 0;
+    for (int i = 0; i < in->n && r >= 0; i++) {
+        if (in->pkts[i]->stream_index != j->stream)
+            continue;
+        if ((r = avcodec_send_packet(j->dec, in->pkts[i])) >= 0)
+            r = drain_decoder(j);
+        if (j->progress)
+            atomic_store(j->progress, (int)(i * 100LL / in->n));
+    }
+    if (r >= 0 && (r = avcodec_send_packet(j->dec, NULL)) >= 0)
+        r = drain_decoder(j);
+    if (r >= 0 && (r = av_buffersrc_add_frame(j->src, NULL)) >= 0)
+        r = drain_filter(j);
+    if (r >= 0 && (r = avcodec_send_frame(j->enc, NULL)) >= 0)
+        r = drain_encoder(j);
+    return r;
+}
+
+static int open_graph(job *j, const char *src, const char *args, const char *sink, const char *desc)
+{
+    AVFilterInOut *in = NULL, *out = NULL;
+    if (!(j->graph = avfilter_graph_alloc()))
+        return AVERROR(ENOMEM);
+    int r = avfilter_graph_create_filter(&j->src, avfilter_get_by_name(src), "in", args, NULL,
+                                         j->graph);
+    if (r >= 0)
+        r = avfilter_graph_create_filter(&j->sink, avfilter_get_by_name(sink), "out", NULL, NULL,
+                                         j->graph);
+    if (r >= 0)
+        r = avfilter_graph_parse2(j->graph, desc, &in, &out);
+    if (r >= 0)
+        r = avfilter_link(j->src, 0, in->filter_ctx, in->pad_idx);
+    if (r >= 0)
+        r = avfilter_link(out->filter_ctx, out->pad_idx, j->sink, 0);
+    avfilter_inout_free(&in);
+    avfilter_inout_free(&out);
+    return r < 0 ? r : avfilter_graph_config(j->graph, NULL);
+}
+
+/* ---- audio ---- */
+
+static int compress_audio(const cb_snapshot *in, const AVCodecContext *from, int stream,
+                          int64_t bps, plist *out, AVCodecContext **enc)
+{
+    job j = { .stream = stream, .out = out };
+    char args[160], desc[160];
+    /* FLAC cannot be made small, so it becomes AAC. */
+    const AVCodec *codec = avcodec_find_encoder_by_name(
+        from->codec_id == AV_CODEC_ID_OPUS ? "libopus" : "aac");
+    int r = open_decoder(&j, from);
+    if (r >= 0 && !(j.enc = avcodec_alloc_context3(codec)))
+        r = AVERROR(ENOMEM);
+    if (r < 0)
+        goto done;
+    bool opus = from->codec_id == AV_CODEC_ID_OPUS;
+    j.enc->sample_rate = from->sample_rate;
+    j.enc->sample_fmt = opus ? AV_SAMPLE_FMT_FLT : AV_SAMPLE_FMT_FLTP;
+    j.enc->time_base = (AVRational){ 1, from->sample_rate };
+    j.enc->bit_rate = bps;
+    j.enc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    if ((r = av_channel_layout_copy(&j.enc->ch_layout, &from->ch_layout)) < 0 ||
+        (r = avcodec_open2(j.enc, codec, NULL)) < 0)
+        goto done;
+    snprintf(args, sizeof args, "time_base=1/%d:sample_rate=%d:sample_fmt=%s:channel_layout=stereo",
+             from->sample_rate, from->sample_rate, av_get_sample_fmt_name(j.dec->sample_fmt));
+    snprintf(desc, sizeof desc, "aformat=sample_fmts=%s,asetnsamples=n=%d:p=1",
+             av_get_sample_fmt_name(j.enc->sample_fmt), j.enc->frame_size);
+    if ((r = open_graph(&j, "abuffer", args, "abuffersink", desc)) >= 0)
+        r = run(&j, in);
+    if (r >= 0) {
+        *enc = j.enc;
+        j.enc = NULL;
+    }
+done:
+    job_free(&j);
+    return r;
+}
+
+/* ---- video ---- */
+
+/* Slow, efficient encoders. Software ones on purpose: per megabyte they look
+ * clearly better than the GPU's. */
+typedef struct {
+    const char *codec, *name, *opts;
+    int crf[3];  /* per cb_quality */
+    int crf_max; /* worst the search may use */
+    double halving; /* a CRF step that roughly halves the size */
+} vcodec;
+
+static const vcodec vcodecs[] = {
+    { "av1", "libsvtav1", "preset=6:svtav1-params=lp=4", { 24, 32, 40 }, 63, 10 },
+    { "hevc", "libx265", "preset=medium:x265-params=log-level=error", { 19, 23, 28 }, 51, 6 },
+    { "h264", "libx264", "preset=slow", { 18, 21, 26 }, 51, 6 },
+};
+
+static int open_video_encoder(job *j, const AVCodecContext *from, const vcodec *vc, int crf)
+{
+    const AVCodec *codec = avcodec_find_encoder_by_name(vc->name);
+    if (!codec)
+        return AVERROR_ENCODER_NOT_FOUND;
+    AVCodecContext *x = j->enc = avcodec_alloc_context3(codec);
+    if (!x)
+        return AVERROR(ENOMEM);
+    x->width = from->width;
+    x->height = from->height;
+    x->pix_fmt = AV_PIX_FMT_YUV420P;
+    x->sample_aspect_ratio = (AVRational){ 1, 1 };
+    x->time_base = from->time_base;
+    x->framerate = from->framerate;
+    x->gop_size = (int)(av_q2d(x->framerate) * 5);
+    x->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    x->colorspace = AVCOL_SPC_BT709;
+    x->color_primaries = AVCOL_PRI_BT709;
+    x->color_trc = AVCOL_TRC_BT709;
+    x->color_range = AVCOL_RANGE_MPEG;
+    AVDictionary *opts = NULL;
+    av_dict_parse_string(&opts, vc->opts, "=", ":", 0);
+    av_dict_set_int(&opts, "crf", crf, 0);
+    int r = avcodec_open2(x, codec, &opts);
+    av_dict_free(&opts);
+    return r;
+}
+
+static int compress_video(const cb_snapshot *in, const AVCodecContext *from, const vcodec *vc,
+                          int crf, int64_t limit, atomic_int *progress, plist *out,
+                          AVCodecContext **enc)
+{
+    job j = { .out = out, .limit = limit, .progress = progress };
+    char args[256];
+    int r = open_decoder(&j, from);
+    if (r < 0 || (r = open_video_encoder(&j, from, vc, crf)) < 0)
+        goto done;
+    /* The decoder knows its pixel format only after a frame; all of ours
+     * produce 4:2:0, and `scale` adapts if that ever changes. */
+    snprintf(args, sizeof args, "video_size=%dx%d:pix_fmt=%d:time_base=%d/%d:pixel_aspect=1/1:"
+             "colorspace=%d:range=%d", from->width, from->height, AV_PIX_FMT_YUV420P,
+             from->time_base.num, from->time_base.den, from->colorspace, from->color_range);
+    if ((r = open_graph(&j, "buffer", args, "buffersink",
+                        "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p")) >= 0)
+        r = run(&j, in);
+    if (r >= 0) {
+        *enc = j.enc;
+        j.enc = NULL;
+    }
+done:
+    job_free(&j);
+    return r;
+}
+
+/* ---- */
+
+int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const char *codec,
+                cb_quality quality, int64_t max_bytes, atomic_int *progress, char *err,
+                size_t errn)
+{
+    const vcodec *vc = vcodecs;
+    while (strcmp(vc->codec, codec))
+        vc++;
+    AVCodecContext *enc[MAX_STREAMS] = { 0 }, *best = NULL;
+    plist audio = { 0 }, video = { 0 };
+    int64_t abytes = 0, vbytes = 0, last = snap->start;
+    int apkts = 0, vpkts = 0, r = 0;
+
+    for (int i = 0; i < snap->n; i++) {
+        AVPacket *p = snap->pkts[i];
+        if (p->stream_index) {
+            abytes += p->size;
+            apkts++;
+        } else {
+            vbytes += p->size;
+            vpkts++;
+            last = FFMAX(last, p->pts);
+        }
+    }
+    double secs = FFMAX((last - snap->start + 1) * av_q2d(snap->start_tb), 0.1);
+    int n_audio = n_st - 1;
+
+    /* Sound may take a fifth of the file before it has to shrink too. */
+    bool shrink_audio = max_bytes && n_audio && abytes > max_bytes / 5;
+    if (shrink_audio) {
+        int64_t bps = (int64_t)(max_bytes / 5 * 8 / secs / n_audio);
+        bps = FFMIN(FFMAX(bps, 32000), 128000);
+        for (int i = 1; i < n_st && r >= 0; i++)
+            r = compress_audio(snap, st[i].enc, i, bps, &audio, &enc[i]);
+        if (r < 0) {
+            snprintf(err, errn, "could not compress the audio: %s", av_err2str(r));
+            goto fail;
+        }
+        abytes = audio.bytes;
+        apkts = audio.n;
+    }
+
+    /* Never 0, which would mean no limit. */
+    int64_t room = max_bytes ? FFMAX(max_bytes - abytes - overhead(apkts + vpkts), 1) : 0;
+
+    /* Constant quality spends bits where the picture needs them. To meet a
+     * size, look for the lowest CRF (best quality) that fits. The resolution
+     * and frame rate are never touched. */
+    int crf = vc->crf[quality], too_big = crf - 1, fits = vc->crf_max + 1;
+    for (int i = 0; i < ATTEMPTS && too_big + 1 < fits; i++) {
+        plist l = { 0 };
+        AVCodecContext *x = NULL;
+        int64_t t = cb_now_ns();
+        /* The worst quality is the last resort: take it even if it is over.
+         * Always stop if this would only make the recording larger. */
+        bool last_resort = crf == vc->crf_max;
+        int64_t limit = room && !last_resort ? FFMIN(room, vbytes) : vbytes;
+        r = compress_video(snap, st[0].enc, vc, crf, limit, progress, &l, &x);
+        double took = (cb_now_ns() - t) / 1e9;
+        if (r == AVERROR(EFBIG)) {
+            /* It stopped part way, so how far it got says how far off it is. */
+            double done = (double)FFMAX(l.n, 1) / vpkts;
+            plist_free(&l);
+            if (limit == vbytes) {
+                LOGI("the recording is already as small as %s would make it", vc->name);
+                r = 0;
+                goto fail; /* keep everything as it is */
+            }
+            LOGI("crf %d does not fit (%.1f s)", crf, took);
+            too_big = crf;
+            crf += FFMAX(1, (int)ceil(vc->halving * log2(1 / done)));
+            crf = FFMIN(crf, fits - 1);
+            continue;
+        }
+        if (r < 0) {
+            plist_free(&l);
+            snprintf(err, errn, "could not compress the video: %s", av_err2str(r));
+            goto fail;
+        }
+        LOGI("compressed %.1f MB of video to %.1f MB with %s, crf %d (%.1f s)", vbytes / 1e6,
+             l.bytes / 1e6, vc->name, crf, took);
+        plist_free(&video);
+        avcodec_free_context(&best);
+        video = l;
+        best = x;
+        fits = crf;
+        if (!room || l.bytes > room * 0.9)
+            break;
+        crf = FFMAX(too_big + 1, crf - (int)(vc->halving * log2((double)room / l.bytes)));
+        if (crf == fits)
+            break;
+    }
+    r = 0;
+    if (!best) {
+        snprintf(err, errn, "could not get the clip down to %.1f MB", max_bytes / 1e6);
+        r = AVERROR(ENOSPC);
+        goto fail;
+    }
+
+    /* Swap the packets in. Audio that was left alone moves over. */
+    int total = video.n + (shrink_audio ? audio.n : apkts), n = 0;
+    AVPacket **pkts = calloc(total, sizeof *pkts);
+    if (!pkts) {
+        snprintf(err, errn, "out of memory");
+        r = AVERROR(ENOMEM);
+        goto fail;
+    }
+    for (int i = 0; i < video.n; i++)
+        pkts[n++] = video.p[i];
+    for (int i = 0; i < audio.n; i++)
+        pkts[n++] = audio.p[i];
+    for (int i = 0; i < snap->n; i++) {
+        if (!shrink_audio && snap->pkts[i]->stream_index)
+            pkts[n++] = snap->pkts[i];
+        else
+            av_packet_free(&snap->pkts[i]);
+    }
+    free(video.p);
+    free(audio.p);
+    free(snap->pkts);
+    snap->pkts = pkts;
+    snap->n = n;
+    st[0].enc = best;
+    for (int i = 1; i < n_st; i++)
+        if (enc[i])
+            st[i].enc = enc[i];
+    return 0;
+fail:
+    plist_free(&audio);
+    plist_free(&video);
+    avcodec_free_context(&best);
+    for (int i = 0; i < n_st; i++)
+        avcodec_free_context(&enc[i]);
+    return r;
+}

@@ -1,0 +1,61 @@
+#pragma once
+
+#include "gui/link.h"
+
+#include <QElapsedTimer>
+#include <QMainWindow>
+#include <QSystemTrayIcon>
+#include <QThread>
+#include <QTimer>
+
+class QAction;
+class QCheckBox;
+class QLabel;
+class QProgressBar;
+class QPushButton;
+class QSpinBox;
+
+class Window : public QMainWindow {
+    Q_OBJECT
+public:
+    Window();
+    ~Window() override;
+    void openSettings();
+signals:
+    void requestSave(int seconds, int maxMb);
+    void requestStop();
+    void requestReloadPools();
+
+protected:
+    void closeEvent(QCloseEvent *e) override;
+    void showEvent(QShowEvent *e) override;
+    void hideEvent(QHideEvent *e) override;
+
+private:
+    void onStatus(const Status &s);
+    void startOrStop();
+    void save();
+    void quit();
+    void reveal();
+    void readDefaults();
+    void say(const QString &text, bool file = false);
+    QString lastError() const;
+
+    QThread m_thread;
+    Link *m_link;
+    QTimer m_poll;
+    Status m_status;
+    bool m_known = false;    // the first status has arrived
+    bool m_started = false;  // we started the recorder that should be running
+    QElapsedTimer m_since;   // when
+    QString m_clip;          // last one saved
+    int m_asked = 0;         // its size limit, in MB
+
+    QLabel *m_state, *m_amount, *m_message;
+    QProgressBar *m_buffer, *m_progress;
+    QSpinBox *m_seconds, *m_mb;
+    QCheckBox *m_limit;
+    QPushButton *m_save, *m_toggle, *m_show;
+    QSystemTrayIcon m_tray;
+    QAction *m_traySave, *m_trayToggle;
+};

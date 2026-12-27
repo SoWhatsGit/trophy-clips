@@ -1,0 +1,380 @@
+#include "gui/window.h"
+#include "gui/core.h"
+#include "gui/settings.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QCloseEvent>
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPainter>
+#include <QProcess>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QUrl>
+#include <QVBoxLayout>
+
+QString configPath()
+{
+    char dir[512];
+    cb_config_dir(dir, sizeof dir);
+    return QString::fromUtf8(dir) + "/config";
+}
+
+QString recorderLogPath()
+{
+    char dir[512];
+    cb_state_dir(dir, sizeof dir);
+    return QString::fromUtf8(dir) + "/recorder.log";
+}
+
+QString recorderProgram()
+{
+    QString beside = QCoreApplication::applicationDirPath() + "/clipbuf";
+#ifdef Q_OS_WIN
+    beside += ".exe";
+#endif
+    return QFileInfo::exists(beside) ? beside : QStringLiteral("clipbuf");
+}
+
+static QIcon dot(bool recording)
+{
+    QIcon icon;
+    for (int size : { 16, 22, 32, 64, 128 }) {
+        QPixmap p(size, size);
+        p.fill(Qt::transparent);
+        QPainter g(&p);
+        g.setRenderHint(QPainter::Antialiasing);
+        g.setPen(Qt::NoPen);
+        g.setBrush(recording ? QColor(220, 50, 47) : QColor(140, 140, 140));
+        g.drawEllipse(QRectF(size * .14, size * .14, size * .72, size * .72));
+        g.end();
+        icon.addPixmap(p);
+    }
+    return icon;
+}
+
+Window::Window()
+{
+    qRegisterMetaType<Status>();
+    setWindowTitle("clipbuf");
+    auto *w = new QWidget;
+    auto *box = new QVBoxLayout(w);
+
+    m_state = new QLabel;
+    m_state->setObjectName("state");
+    m_amount = new QLabel;
+    m_buffer = new QProgressBar;
+    m_buffer->setTextVisible(false);
+    m_toggle = new QPushButton;
+    m_toggle->setObjectName("toggle");
+    auto *settings = new QPushButton(tr("Settings…"));
+    settings->setObjectName("settings");
+    auto *top = new QHBoxLayout;
+    top->addWidget(m_state, 1);
+    top->addWidget(m_toggle);
+    top->addWidget(settings);
+    box->addLayout(top);
+    box->addWidget(m_buffer);
+    box->addWidget(m_amount);
+    box->addSpacing(8);
+
+    m_seconds = new QSpinBox;
+    m_seconds->setObjectName("seconds");
+    m_seconds->setRange(1, 3600);
+    m_seconds->setSuffix(tr(" seconds"));
+    m_limit = new QCheckBox(tr("Under"));
+    m_limit->setObjectName("limit");
+    m_mb = new QSpinBox;
+    m_mb->setObjectName("mb");
+    m_mb->setRange(1, 100000);
+    m_mb->setSuffix(tr(" MB"));
+    m_save = new QPushButton(tr("Save clip"));
+    m_save->setObjectName("save");
+    m_save->setDefault(true);
+    auto *row = new QHBoxLayout;
+    row->addWidget(new QLabel(tr("The last")));
+    row->addWidget(m_seconds);
+    row->addWidget(m_limit);
+    row->addWidget(m_mb);
+    row->addStretch(1);
+    row->addWidget(m_save);
+    box->addLayout(row);
+
+    m_progress = new QProgressBar;
+    m_progress->setFormat(tr("Compressing, %p%"));
+    m_progress->hide();
+    box->addWidget(m_progress);
+    m_message = new QLabel;
+    m_message->setObjectName("message");
+    m_message->setWordWrap(true);
+    m_message->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_show = new QPushButton(tr("Open folder"));
+    m_show->hide();
+    auto *last = new QHBoxLayout;
+    last->addWidget(m_message, 1);
+    last->addWidget(m_show);
+    box->addLayout(last);
+    box->addStretch(1);
+    setCentralWidget(w);
+    resize(480, 230);
+
+    connect(m_limit, &QCheckBox::toggled, m_mb, &QWidget::setEnabled);
+    connect(m_save, &QPushButton::clicked, this, &Window::save);
+    connect(m_toggle, &QPushButton::clicked, this, &Window::startOrStop);
+    connect(settings, &QPushButton::clicked, this, &Window::openSettings);
+    connect(m_show, &QPushButton::clicked, this, [this] {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(m_clip).path()));
+    });
+
+    // The icon never shows pop-ups: nothing may cover the screen.
+    auto *menu = new QMenu(this);
+    m_traySave = menu->addAction(tr("Save clip"), this, &Window::save);
+    m_trayToggle = menu->addAction(QString(), this, &Window::startOrStop);
+    menu->addSeparator();
+    menu->addAction(tr("Open clipbuf"), this, &Window::reveal);
+    menu->addAction(tr("Settings…"), this, &Window::openSettings);
+    menu->addAction(tr("Quit"), this, &Window::quit);
+    m_tray.setContextMenu(menu);
+    connect(&m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
+        if (r != QSystemTrayIcon::Trigger)
+            return;
+        if (isVisible() && !isMinimized())
+            hide();
+        else
+            reveal();
+    });
+
+    m_link = new Link;
+    m_link->moveToThread(&m_thread);
+    connect(&m_thread, &QThread::finished, m_link, &QObject::deleteLater);
+    connect(&m_poll, &QTimer::timeout, m_link, &Link::poll);
+    connect(this, &Window::requestSave, m_link, &Link::save);
+    connect(this, &Window::requestStop, m_link, &Link::stop);
+    connect(this, &Window::requestReloadPools, m_link, &Link::reloadPools);
+    connect(m_link, &Link::status, this, &Window::onStatus);
+    connect(m_link, &Link::saveProgress, this, [this](int percent) {
+        say(QString());
+        m_progress->setValue(percent);
+        m_progress->show();
+    });
+    connect(m_link, &Link::saveDone, this, [this](const QString &path) {
+        m_progress->hide();
+        m_clip = path;
+        QFileInfo f(path);
+        QString text = tr("Saved %1 (%2 MB)").arg(f.fileName()).arg(f.size() / 1e6, 0, 'f', 1);
+        if (m_asked > 0 && f.size() > m_asked * 1000000LL)
+            text += tr(". That is as small as it gets at full resolution; try fewer seconds.");
+        say(text, true);
+    });
+    connect(m_link, &Link::saveFailed, this, [this](const QString &why) {
+        m_progress->hide();
+        say(why);
+    });
+    m_thread.start();
+    m_poll.start(250);
+
+    readDefaults();
+    onStatus(Status());
+    m_known = false;
+    m_tray.show();
+}
+
+Window::~Window()
+{
+    m_poll.stop();
+    m_thread.quit();
+    m_thread.wait();
+}
+
+void Window::readDefaults()
+{
+    cb_config c;
+    char err[768];
+    cb_config_defaults(&c);
+    if (cb_config_load(&c, configPath().toUtf8(), 1, err, sizeof err))
+        say(QString::fromUtf8(err));
+    m_seconds->setMaximum(c.seconds);
+    m_seconds->setValue(c.seconds);
+    m_limit->setChecked(c.save_mb > 0);
+    m_mb->setEnabled(c.save_mb > 0);
+    m_mb->setValue(c.save_mb > 0 ? c.save_mb : 250);
+}
+
+void Window::say(const QString &text, bool file)
+{
+    m_message->setText(text);
+    m_show->setVisible(file);
+}
+
+// The recorder's log ends with the reason if it gave up.
+QString Window::lastError() const
+{
+    QFile f(recorderLogPath());
+    QString last;
+    if (f.open(QIODevice::ReadOnly))
+        for (const QByteArray &line : f.readAll().split('\n'))
+            if (line.startsWith("error: "))
+                last = QString::fromUtf8(line.mid(7));
+    // A long path would push the actual problem out of sight.
+    return last.replace(configPath() + ": ", tr("Problem in the settings file, "));
+}
+
+void Window::onStatus(const Status &s)
+{
+    bool was = m_status.running;
+    // Gone, although nobody asked for it; or it never came up.
+    if (m_started && !s.running && (was || m_since.elapsed() > 3000)) {
+        m_started = false;
+        QString why = lastError();
+        say(why.isEmpty() ? tr("The recorder stopped unexpectedly.") : why);
+    }
+    if (s.recording && s.seconds != m_seconds->maximum()) {
+        bool all = m_seconds->value() == m_seconds->maximum();
+        m_seconds->setMaximum(s.seconds);
+        if (all)
+            m_seconds->setValue(s.seconds);
+    }
+    bool same = m_known && s.running == was && s.recording == m_status.recording;
+    m_status = s;
+    m_known = true;
+
+    QString state = s.recording ? tr("Recording %1×%2 (%3)").arg(s.width).arg(s.height).arg(s.encoder)
+#ifndef Q_OS_WIN // which does not ask
+                  : s.running   ? tr("Waiting for you to choose a screen")
+#endif
+                  : m_started || s.running ? tr("Starting")
+                                : tr("Not recording");
+    m_state->setText(state);
+    m_buffer->setRange(0, qMax(1, s.seconds * 10));
+    m_buffer->setValue(int(s.buffered * 10));
+    QString amount = tr("Nothing in memory");
+    if (s.recording) {
+        amount = tr("%1 of %2 seconds in memory, %3 MB").arg(int(s.buffered)).arg(s.seconds)
+                     .arg(qRound(s.megabytes));
+        if (!s.shortcut.isEmpty())
+            amount += tr(". Press %1 to save a clip.").arg(s.shortcut);
+    }
+    m_amount->setText(amount);
+    m_save->setEnabled(s.recording);
+    m_traySave->setEnabled(s.recording);
+    QString toggle = s.running || m_started ? tr("Stop recording") : tr("Start recording");
+    m_toggle->setText(toggle);
+    m_trayToggle->setText(toggle);
+    m_toggle->setEnabled(s.running || !m_started);
+    m_trayToggle->setEnabled(m_toggle->isEnabled());
+    if (!same) {
+        QIcon icon = dot(s.recording);
+        m_tray.setIcon(icon);
+        setWindowIcon(icon);
+        m_tray.setToolTip("clipbuf: " + state);
+    }
+}
+
+void Window::startOrStop()
+{
+    if (m_status.running) {
+        m_started = false;
+        emit requestStop();
+        return;
+    }
+    if (m_started)
+        return;
+    QString log = recorderLogPath();
+    QDir().mkpath(QFileInfo(log).path());
+    QProcess p;
+    p.setProgram(recorderProgram());
+    p.setArguments({ "run" });
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.setStandardErrorFile(log);
+    // Detached, because the recorder outlives this program.
+    if (!p.startDetached()) {
+        say(tr("Cannot start %1: %2").arg(recorderProgram(), p.errorString()));
+        return;
+    }
+    say(QString());
+    m_started = true;
+    m_since.start();
+    onStatus(m_status);
+}
+
+void Window::save()
+{
+    if (!m_status.recording)
+        return;
+    m_asked = m_limit->isChecked() ? m_mb->value() : -1;
+    emit requestSave(m_seconds->value(), m_asked);
+}
+
+void Window::openSettings()
+{
+    if (auto *open = findChild<SettingsDialog *>()) {
+        open->raise();
+        open->activateWindow();
+        return;
+    }
+    auto *d = new SettingsDialog(this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    connect(d, &SettingsDialog::poolChanged, this, &Window::requestReloadPools);
+    connect(d, &QDialog::accepted, this, &Window::readDefaults);
+    d->show();
+}
+
+void Window::reveal()
+{
+    showNormal();
+    raise();
+    activateWindow();
+}
+
+// Never leave the screen being recorded without anyone knowing.
+void Window::quit()
+{
+    if (m_status.running) {
+        QMessageBox q(QMessageBox::Question, "clipbuf", tr("Keep recording in the background?"),
+                      QMessageBox::NoButton, isVisible() ? this : nullptr);
+        q.setInformativeText(tr("`clipbuf save` and your shortcut keep working. Stopping discards "
+                                "what is in memory."));
+        auto *keep = q.addButton(tr("Keep recording"), QMessageBox::AcceptRole);
+        auto *stop = q.addButton(tr("Stop recording"), QMessageBox::DestructiveRole);
+        q.addButton(QMessageBox::Cancel);
+        q.setDefaultButton(keep);
+        q.exec();
+        if (q.clickedButton() == stop) {
+            char reply[64];
+            cb_ipc_request("stop", reply, sizeof reply);
+        } else if (q.clickedButton() != keep) {
+            return;
+        }
+    }
+    QCoreApplication::quit();
+}
+
+void Window::closeEvent(QCloseEvent *e)
+{
+    e->ignore();
+    if (QSystemTrayIcon::isSystemTrayAvailable())
+        hide();
+    else
+        quit();
+}
+
+void Window::showEvent(QShowEvent *e)
+{
+    m_poll.setInterval(250);
+    QMainWindow::showEvent(e);
+}
+
+void Window::hideEvent(QHideEvent *e)
+{
+    m_poll.setInterval(2000); // only the icon needs it now
+    QMainWindow::hideEvent(e);
+}

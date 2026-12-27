@@ -1,0 +1,48 @@
+/* Ties it together: capture -> encoders -> ring -> clips. */
+#ifndef CB_RECORDER_H
+#define CB_RECORDER_H
+
+#include "core/config.h"
+#include "core/ring.h"
+
+#include <libavutil/frame.h>
+#include <stdbool.h>
+
+typedef struct cb_recorder cb_recorder;
+
+typedef struct {
+    cb_ring_stats ring;
+    const char *encoder; /* NULL until the first frame arrived */
+    int width, height;
+    int64_t frames, repeated, dropped;
+} cb_status;
+
+/* cfg must outlive the recorder. */
+cb_recorder *cb_recorder_new(const cb_config *cfg);
+void cb_recorder_free(cb_recorder **r); /* stop capture first */
+typedef struct {
+    int seconds; /* 0: the whole buffer */
+    int max_mb;  /* 0: as configured; -1: no limit */
+} cb_save_opts;
+
+typedef enum { CB_SAVE_UNKNOWN, CB_SAVE_WAITING, CB_SAVE_RUNNING, CB_SAVE_DONE,
+               CB_SAVE_FAILED } cb_save_state;
+
+/* Takes the footage out of the buffer at once and writes the clip in the
+ * background. Returns the save's id, or -1 with a message in err. */
+int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn);
+/* text: the clip's path once done, or what went wrong. */
+cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char *text, size_t n);
+/* Saves not finished yet. cb_recorder_free waits for them. */
+int cb_recorder_saving(cb_recorder *r);
+void cb_recorder_status(cb_recorder *r, cb_status *s);
+/* True once recording cannot go on; the reason has been logged. */
+bool cb_recorder_failed(cb_recorder *r);
+
+/* For capture backends. Video calls must come from one thread. `frame` may
+ * wrap memory that is only valid during the call. */
+void cb_recorder_video(cb_recorder *r, const AVFrame *frame, int64_t ts_ns);
+void cb_recorder_audio(cb_recorder *r, int track, const float *samples, int n, int64_t ts_ns);
+void cb_recorder_fail(cb_recorder *r, const char *why);
+
+#endif
