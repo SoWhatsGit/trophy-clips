@@ -594,3 +594,16 @@ void cb_pw_audio_each_app(cb_pw_audio *a, void (*cb)(const char *, const char *,
         cb(cb_app_identity(n->app, n->binary, n->node), *n->app ? n->app : n->node, n->binary,
            n->track);
 }
+
+void cb_pw_audio_game(cb_pw_audio *a, const cb_pool *games, cb_focus *f)
+{
+    app_node *n;
+    spa_list_for_each(n, &a->apps, link) {
+        const char *names[] = { cb_app_identity(n->app, n->binary, n->node), n->app, n->binary,
+                                n->node };
+        cb_focus_set(f, games, names, 4, "", false);
+        if (*f->game)
+            return;
+    }
+    memset(f, 0, sizeof *f);
+}

@@ -3,6 +3,7 @@
 #include "core/config.h"
 #include "core/gpu.h"
 #include "core/hotkey.h"
+#include "core/name.h"
 #include "core/os.h"
 #include "core/ring.h"
 
@@ -194,10 +195,13 @@ static void test_config(void)
     c.save_mb = 25;
     c.save_passes = 3;
     strcpy(c.save_effort, "slow");
+    strcpy(c.name, "{app} {day}");
+    strcpy(c.game_folders, "app");
     CHECK(cb_config_write(&c, "test_config.tmp", err, sizeof err) == 0);
     cb_config_defaults(&d);
     CHECK(cb_config_load(&d, "test_config.tmp", 0, err, sizeof err) == 0);
     CHECK(d.seconds == c.seconds && d.save_mb == 25 && d.save_passes == 3 && !strcmp(d.save_effort, "slow") && !strcmp(d.dir, c.dir) && d.n_extra == 3 && d.single);
+    CHECK(!strcmp(d.name, "{app} {day}") && !strcmp(d.game_folders, "app"));
     CHECK(!memcmp(&d.extra[1], &c.extra[1], sizeof d.extra[1]));
     remove("test_config.tmp");
 
@@ -205,7 +209,7 @@ static void test_config(void)
         "seconds=0", "seconds=abc", "seconds", "nonsense=1", "codec=vp8", "track=x",
         "track=x=app", "track=x=foo", "track==rest", "track=a=rest\ntrack=a=desktop", "track=mic=mic", "track=mix=desktop",
         "audio=stereo",
-        "container=avi", "save_effort=huge", "save_passes=10", "fps=99999999999999999999",
+        "container=avi", "name=", "name=a/b", "name={foo}", "game_folders=1", "save_effort=huge", "save_passes=10", "fps=99999999999999999999",
     };
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
         cb_config_defaults(&c);
@@ -259,6 +263,75 @@ static void test_hotkey(void)
     CHECK(cb_hotkey_parse(&h, "", err, sizeof err) == 0);
 }
 
+static void check_name(const char *pattern, const cb_focus *f, const char *want)
+{
+    struct tm t = { .tm_year = 126, .tm_mon = 11, .tm_mday = 7, .tm_hour = 8, .tm_min = 24,
+                    .tm_sec = 3, .tm_isdst = -1 };
+    char out[121];
+    cb_name_expand(pattern, &t, f, out, sizeof out);
+    if (strcmp(out, want))
+        fprintf(stderr, "'%s' became '%s', not '%s'\n", pattern, out, want);
+    CHECK(!strcmp(out, want));
+}
+
+static void check_game(const char *exe, const char *title, bool full, const char *want)
+{
+    char pooled[][CB_APP_NAME] = { "cs2", "hl2.exe", "javaw.exe" };
+    cb_pool games = { "games", pooled, 3 };
+    cb_focus f;
+    cb_focus_set(&f, &games, &exe, 1, title, full);
+    if (strcmp(f.game, want))
+        fprintf(stderr, "'%s' of %s is '%s', not '%s'\n", title, exe, f.game, want);
+    CHECK(!strcmp(f.game, want));
+}
+
+static void test_name(void)
+{
+    static const char *const bad[] = { "", "a/b", "a\\b", "{}", "{titel}", "{date", "x{" };
+    char err[256], out[121], small[8];
+    cb_focus none = { "", "" }, tf = { "hl2", "Team Fortress 2" };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+        CHECK(cb_name_check(bad[i], err, sizeof err) == -1);
+    CHECK(cb_name_check("{title}_{date}_{time}", err, sizeof err) == 0);
+    CHECK(!cb_name_wants_focus("clip {date}") && cb_name_wants_focus("{app}"));
+
+    check_name("{title}_{date}_{time}", &tf, "Team Fortress 2_2026-12-07_08-24-03");
+    check_name("{title}_{date}_{time}", &none, "clip_2026-12-07_08-24-03");
+    check_name("{app} {year}{month}{day}-{hour}{minute}{second}", &tf, "hl2 20261207-082403");
+    check_name("...", &none, "clip");
+    check_name("50% {day}", &none, "50% 07");
+
+    static const char *const clean[][2] = {
+        { "Counter-Strike: Global Offensive", "Counter-Strike Global Offensive" },
+        { "../../etc/passwd", "etc passwd" }, { "..", "" }, { " a.\n", "a" }, { "nul", "_nul" },
+        { "COM1.x", "_COM1.x" }, { "Console", "Console" }, { "a\xff\xc3(b", "a (b" },
+        { "\xc3\x89t\xc3\xa9", "\xc3\x89t\xc3\xa9" },
+    };
+    for (size_t i = 0; i < sizeof clean / sizeof *clean; i++) {
+        cb_name_clean(clean[i][0], out, sizeof out);
+        CHECK(!strcmp(out, clean[i][1]));
+    }
+    cb_name_clean("aaaaaa\xc3\xa9", small, sizeof small); /* no half characters */
+    CHECK(!strcmp(small, "aaaaaa"));
+
+    /* one program, many games */
+    check_game("hl2.exe", "Team Fortress 2 - Direct3D 9 - 64 Bit", false, "Team Fortress 2");
+    check_game("hl2.exe", "Counter-Strike Source", true, "Counter-Strike Source");
+    check_game("hl2.exe", "", true, "hl2");
+    check_game("hl.exe", "Counter-Strike", true, "Counter-Strike");
+    check_game("hl.exe", "Half-Life", true, "Half-Life");
+    check_game("hl.exe", "Counter-Strike 1.6", true, "Counter-Strike 1.6");
+    check_game("hl.exe", "Half-Life", false, ""); /* neither in the pool nor full screen */
+    check_game("javaw.exe", "Minecraft* 1.21.4 - Singleplayer", false, "Minecraft");
+    check_game("javaw.exe", "Minecraft Dungeons", false, "Minecraft Dungeons");
+    check_game("x.exe", "Some Game v0.9.1", true, "Some Game");
+    check_game("firefox", "Video - Mozilla Firefox", true, "");
+    check_game("firefox-bin", "Video", true, "");
+    check_game("obs64.exe", "OBS", true, "");
+    check_game("mpvenom.exe", "Venom", true, "Venom");
+    check_game("", "Something", true, "");
+}
+
 static void gpu_file(int node, const char *name, const void *data, size_t n)
 {
     char path[256];
@@ -307,6 +380,7 @@ int main(void)
     test_gpus();
     test_bitrate();
     test_hotkey();
+    test_name();
     test_ring();
     test_config();
     test_pool();

@@ -159,6 +159,16 @@ void cb_capture_reload_pools(cb_capture *c)
     pw_thread_loop_unlock(c->loop);
 }
 
+void cb_capture_focus(cb_capture *c, const cb_config *cfg, const cb_pool *games, cb_focus *f)
+{
+    memset(f, 0, sizeof *f);
+    if (cb_desktop_focus(cfg, games, f) || !c->audio)
+        return;
+    pw_thread_loop_lock(c->loop);
+    cb_pw_audio_game(c->audio, games, f);
+    pw_thread_loop_unlock(c->loop);
+}
+
 int cb_capture_list_apps(const cb_config *cfg, void (*cb)(const char *, const char *, const char *, int),
                          char *err, size_t errn)
 {

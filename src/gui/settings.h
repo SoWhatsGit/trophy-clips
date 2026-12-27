@@ -131,12 +131,15 @@ private:
     QWidget *audioPage();
     void addTrack(const cb_track_cfg &t);
     void renumber();
+    void showExample();
 
     cb_config m_cfg;
     RunningApps *m_running;
     QLabel *m_error;
     QComboBox *m_how, *m_codec, *m_quality, *m_effort;
-    QLineEdit *m_dir;
+    QLineEdit *m_dir, *m_name;
+    QComboBox *m_folders;
+    QLabel *m_example;
     ShortcutEdit *m_keys;
     QCheckBox *m_login;
     QSpinBox *m_seconds, *m_fps, *m_limit, *m_passes;

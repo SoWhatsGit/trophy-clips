@@ -66,6 +66,13 @@ static const char usage[] =
     "  --shortcut KEYS           keys that save a clip, or none (Alt+F10)\n"
     "  --discard 0|1             empty the buffer after saving it (1)\n"
     "  --dir PATH                where clips go (~/Videos/Clips)\n"
+    "  --name PATTERN            file names ({title}_{date}_{time}); also {year} {month} {day}\n"
+    "                            {hour} {minute} {second} and {app}. {title} is the name of\n"
+    "                            the game in front on the recorded monitor, from its window,\n"
+    "                            and {app} its program; \"clip\" if none. A game is what is in\n"
+    "                            the pool `games`, or fills the screen and is no browser,\n"
+    "                            player or the like\n"
+    "  --game_folders title|app|off   a folder for each game, called so (title)\n"
     "  --container mp4|mkv       file type (mp4)\n"
     "  --capture auto|driver|portal   Linux: read the screen from the graphics driver, or\n"
     "                            ask the desktop (auto: the driver if possible)\n"
@@ -83,7 +90,8 @@ static const struct option options[] = {
     { "audio_bitrate", 1, 0, 's' }, { "dir", 1, 0, 's' }, { "container", 1, 0, 's' },
     { "save_codec", 1, 0, 's' }, { "save_quality", 1, 0, 's' },
     { "save_effort", 1, 0, 's' }, { "save_passes", 1, 0, 's' }, { "save_mb", 1, 0, 's' },
-    { "discard", 1, 0, 's' }, { "pw_target", 1, 0, 's' }, { "shortcut", 1, 0, 's' },
+    { "discard", 1, 0, 's' }, { "name", 1, 0, 's' }, { "game_folders", 1, 0, 's' },
+    { "pw_target", 1, 0, 's' }, { "shortcut", 1, 0, 's' },
     { "capture", 1, 0, 's' }, { "monitor", 1, 0, 's' },
     { "audio", 1, 0, 's' }, { "track", 1, 0, 't' }, { "config", 1, 0, 'c' },
     { "plain", 0, 0, 'p' }, { "verbose", 0, 0, 'v' }, { "help", 0, 0, 'h' }, { 0 },
@@ -158,6 +166,18 @@ typedef struct {
     bool quit;
 } app;
 
+static int save(app *a, cb_save_opts *o, char *err, size_t n)
+{
+    char why[768];
+    cb_pool games = { 0 };
+    if (cb_pool_load(&games, CB_GAME_POOL, why, sizeof why))
+        LOGW("%s", why);
+    if (strcmp(a->cfg->game_folders, "off") || cb_name_wants_focus(a->cfg->name))
+        cb_capture_focus(a->cap, a->cfg, &games, &o->focus);
+    cb_pool_free(&games);
+    return cb_recorder_save(a->rec, o, err, n);
+}
+
 static void on_request(void *ud, const char *req, char *reply, size_t n)
 {
     app *a = ud;
@@ -165,7 +185,7 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
     if (!strncmp(req, "save", 4) && (!req[4] || req[4] == ' ')) { /* save [seconds [max_mb]] */
         cb_save_opts o = { 0 };
         sscanf(req + 4, "%d %d", &o.seconds, &o.max_mb);
-        int id = cb_recorder_save(a->rec, &o, text, sizeof text);
+        int id = save(a, &o, text, sizeof text);
         if (id < 0)
             snprintf(reply, n, "err %s\n", text);
         else
@@ -240,7 +260,7 @@ static int cmd_run(int argc, char **argv)
             cb_ipc_serve(lfd, on_request, &a);
         if (ev & CB_EV_QUIT)
             a.quit = true;
-        if ((ev & CB_EV_SAVE) && cb_recorder_save(a.rec, &(cb_save_opts){ 0 }, out, sizeof out) < 0)
+        if ((ev & CB_EV_SAVE) && save(&a, &(cb_save_opts){ 0 }, out, sizeof out) < 0)
             LOGE("%s", out);
     }
     bool failed = cb_recorder_failed(a.rec);

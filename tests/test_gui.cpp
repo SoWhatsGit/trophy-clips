@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -181,6 +182,34 @@ private slots:
         QTest::keyClick(keys, Qt::Key_Return); // Save, as anywhere else
         QCOMPARE(d.result(), int(QDialog::Accepted));
         QCOMPARE(read().shortcut, "Ctrl+F9");
+    }
+
+    void names()
+    {
+        SettingsDialog d;
+        d.show();
+        auto *name = d.findChild<QLineEdit *>("name");
+        auto *example = d.findChild<QLabel *>("example");
+        QCOMPARE(name->text(), "{title}_{date}_{time}");
+        QVERIFY(example->text().startsWith("Team Fortress 2/Team Fortress 2_20"));
+        QVERIFY(example->text().contains("\nclip_20"));
+        shot(&d, "names");
+        name->setText("{titel}");
+        QVERIFY(example->text().contains("'{titel}' is not one of"));
+        d.accept();
+        QVERIFY(d.isVisible() && d.findChild<QLabel *>("error")->text().contains("{titel}"));
+        name->setText("Clip ");
+        d.findChild<QMenu *>("tokens")->actions().at(4)->trigger();
+        QCOMPARE(name->text(), "Clip {year}");
+        auto *folders = d.findChild<QComboBox *>("folders");
+        folders->setCurrentIndex(folders->findData("app"));
+        QVERIFY(example->text().startsWith("hl2/Clip 20"));
+        folders->setCurrentIndex(folders->findData("off"));
+        QCOMPARE(example->text(), QDate::currentDate().toString("'Clip 'yyyy'.mp4'"));
+        d.accept();
+        QCOMPARE(d.result(), int(QDialog::Accepted));
+        QCOMPARE(read().name, "Clip {year}");
+        QCOMPARE(read().game_folders, "off");
     }
 
     void instant()

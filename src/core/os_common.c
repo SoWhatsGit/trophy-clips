@@ -24,16 +24,14 @@ void cb_log(int level, const char *fmt, ...)
     fprintf(stderr, "%s%s\n", tag[level], line);
 }
 
-void cb_timestamp(char *out, size_t n)
+void cb_local_time(struct tm *t)
 {
     time_t now = time(NULL);
-    struct tm tm;
 #ifdef _WIN32
-    localtime_s(&tm, &now);
+    localtime_s(t, &now);
 #else
-    localtime_r(&now, &tm);
+    localtime_r(&now, t);
 #endif
-    strftime(out, n, "%Y-%m-%d_%H-%M-%S", &tm);
 }
 
 const char *cb_strcasestr(const char *hay, const char *needle)

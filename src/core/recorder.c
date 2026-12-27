@@ -30,7 +30,7 @@ typedef struct {
     cb_save_state state;
     cb_snapshot snap;
     int64_t max_bytes;
-    char stamp[32];
+    char name[121], folder[65]; /* short enough for Windows, which counts whole paths */
     char text[1024];
 } save_job;
 
@@ -259,18 +259,28 @@ void cb_recorder_audio(cb_recorder *r, int track, const float *s, int n, int64_t
     }
 }
 
-static int pick_path(const cb_config *c, const char *stamp, char *out, size_t n)
+static int pick_path(const cb_config *c, const save_job *j, char *out, size_t n)
 {
-    for (int i = 1; i < 100; i++) {
+#ifdef _WIN32
+    const char *slash = strchr(c->dir, '\\') ? "\\" : "/";
+#else
+    const char *slash = "/";
+#endif
+    char dir[600];
+    snprintf(dir, sizeof dir, "%s", c->dir);
+    if (*j->folder) {
+        snprintf(dir, sizeof dir, "%s%s%s", c->dir, slash, j->folder);
+        if (cb_mkdir_p(dir) < 0 || !cb_dir_writable(dir)) {
+            LOGW("cannot write to %s; using the folder above", dir);
+            snprintf(dir, sizeof dir, "%s", c->dir);
+        }
+    }
+    /* A name without the time is taken often, and the footage is only here. */
+    for (int i = 1; i < 100000; i++) {
         char suffix[8] = "";
         if (i > 1)
             snprintf(suffix, sizeof suffix, "_%d", i);
-#ifdef _WIN32
-        const char *slash = strchr(c->dir, '\\') ? "\\" : "/";
-#else
-        const char *slash = "/";
-#endif
-        if (snprintf(out, n, "%s%sclip_%s%s.%s", c->dir, slash, stamp, suffix, c->container) >= (int)n)
+        if (snprintf(out, n, "%s%s%s%s.%s", dir, slash, j->name, suffix, c->container) >= (int)n)
             return -1;
         if (!cb_exists(out))
             return 0;
@@ -282,7 +292,7 @@ static int pick_path(const cb_config *c, const char *stamp, char *out, size_t n)
 static int run_job(cb_recorder *r, save_job *j)
 {
     const cb_config *c = r->cfg;
-    char path[700];
+    char path[800];
     int64_t t = cb_now_ns();
     int n_st = c->n_tracks + 1, e;
     cb_mux_stream st[CB_MAX_TRACKS + 1] = { { cb_venc_ctx(r->venc), "video" } };
@@ -304,7 +314,7 @@ static int run_job(cb_recorder *r, save_job *j)
             LOGW("%s; saving the clip as it was recorded", j->text);
     }
 
-    if ((e = pick_path(c, j->stamp, path, sizeof path)) < 0)
+    if ((e = pick_path(c, j, path, sizeof path)) < 0)
         snprintf(j->text, sizeof j->text, "no usable file name in %s", c->dir);
     else if ((e = cb_mux_write(path, c->container, st, n_st, &j->snap)) < 0)
         snprintf(j->text, sizeof j->text, "cannot write %s: %s", path, av_err2str(e));
@@ -381,7 +391,12 @@ int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t er
     }
     if (r->cfg->discard)
         cb_ring_discard(r->ring, &j->snap);
-    cb_timestamp(j->stamp, sizeof j->stamp);
+    struct tm now;
+    cb_local_time(&now);
+    cb_name_expand(r->cfg->name, &now, &o->focus, j->name, sizeof j->name);
+    if (strcmp(r->cfg->game_folders, "off"))
+        cb_name_clean(!strcmp(r->cfg->game_folders, "app") ? o->focus.app : o->focus.game,
+                      j->folder, sizeof j->folder);
     j->max_bytes = mb > 0 ? mb * 1000000LL : 0;
     j->state = CB_SAVE_WAITING;
     id = j->id = ++r->last_id;

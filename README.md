@@ -69,6 +69,23 @@ separate program and keeps going without it.
 Settings live in `~/.config/trophy-clips/config`, or `%APPDATA%\trophy-clips\config`, as `key = value`, with the names of
 the options in `trophy-clips help`.
 
+### File names
+
+Clips are called `{title}_{date}_{time}` and each game gets a folder:
+`Clips/Team Fortress 2/Team Fortress 2_2026-12-27_08-24-31.mp4`. Change that in the
+settings, or with `name` and `game_folders` (`title`, `app` or `off`). There are also
+`{app}` for the game's program (`hl2`), `{year}`, `{month}`, `{day}`, `{hour}`,
+`{minute}` and `{second}`.
+
+The game is what is in front on the recorded monitor when you save. Something is a
+game if it is in the pool `games` (see below), or fills the screen and is not a
+browser, a player or the like. With anything else in front, the clip is called
+`clip_…` and stays out of the folders.
+
+Windows, KDE and X11 tell which window is in front. On other Wayland desktops that
+works for games that use X11, as most do; for the rest, a game of the pool is found
+by its sound, and goes by its program's name.
+
 ### Trimming and sharing
 
 `trophy-clips-share clip.mp4`, or "Trim and share" in the window, plays a clip,

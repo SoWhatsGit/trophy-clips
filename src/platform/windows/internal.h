@@ -33,4 +33,7 @@ int cb_win_audio_each_app(const cb_config *cfg,
                           void (*cb)(const char *id, const char *app, const char *binary, int track),
                           char *err, size_t errn);
 
+/* What a running program's file is called, and what it calls itself. */
+bool cb_win_app_names(unsigned long pid, char exe[CB_APP_NAME], char title[CB_APP_NAME]);
+
 #endif

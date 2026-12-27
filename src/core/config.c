@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "core/config.h"
 #include "core/hotkey.h"
+#include "core/name.h"
 #include "core/os.h"
 
 #include <ctype.h>
@@ -31,6 +32,8 @@ void cb_config_defaults(cb_config *c)
     strcpy(c->container, "mp4");
     strcpy(c->shortcut, "Alt+F10"); /* as in ShadowPlay */
     cb_default_clip_dir(c->dir, sizeof c->dir);
+    strcpy(c->name, "{title}_{date}_{time}");
+    strcpy(c->game_folders, "title");
 }
 
 static char *trim(char *s)
@@ -154,6 +157,16 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
         if (!one_of(v, containers))
             FAIL("container must be mp4 or mkv, not '%s'", v);
         return set_str(c->container, sizeof c->container, key, v, err, errn);
+    }
+    if (!strcmp(key, "name")) {
+        if (cb_name_check(v, err, errn))
+            return -1;
+        return set_str(c->name, sizeof c->name, key, v, err, errn);
+    }
+    if (!strcmp(key, "game_folders")) {
+        if (strcmp(v, "title") && strcmp(v, "app") && strcmp(v, "off"))
+            FAIL("game_folders must be title, app or off, not '%s'", v);
+        return set_str(c->game_folders, sizeof c->game_folders, key, v, err, errn);
     }
     if (!strcmp(key, "dir")) {
         const char *home = getenv("HOME");
@@ -291,6 +304,7 @@ int cb_config_write(const cb_config *c, const char *path, char *err, size_t errn
             "save_mb = %d\ndiscard = %d\n"
             "shortcut = %s\ndir = %s\ncontainer = %s\n", c->save_codec, c->save_quality,
             c->save_effort, c->save_passes, c->save_mb, c->discard, *c->shortcut ? c->shortcut : "none", c->dir, c->container);
+    fprintf(f, "name = %s\ngame_folders = %s\n", c->name, c->game_folders);
     fprintf(f, "capture = %s\n", c->capture);
     if (*c->monitor)
         fprintf(f, "monitor = %s\n", c->monitor);

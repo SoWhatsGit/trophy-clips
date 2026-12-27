@@ -21,6 +21,10 @@ typedef struct cb_kms cb_kms;
 cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t errn);
 void cb_kms_stop(cb_kms **k);
 
+/* --- focus.c --- */
+/* Asks the desktop, or the X server; false if neither can tell. */
+bool cb_desktop_focus(const cb_config *cfg, const cb_pool *games, cb_focus *f);
+
 /* --- pw_video.c --- call with the loop locked */
 typedef struct cb_pw_video cb_pw_video;
 /* Records `node`, or the node called `target` if that is not empty. */
@@ -36,5 +40,7 @@ void cb_pw_audio_stop(cb_pw_audio **a);
 void cb_pw_audio_each_app(cb_pw_audio *a, void (*cb)(const char *id, const char *app,
                                                      const char *binary, int track));
 void cb_pw_audio_reload_pools(cb_pw_audio *a);
+/* A game of the pool that is running, going by its sound. */
+void cb_pw_audio_game(cb_pw_audio *a, const cb_pool *games, cb_focus *f);
 
 #endif

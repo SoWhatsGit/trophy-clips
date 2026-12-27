@@ -63,6 +63,8 @@ typedef struct {
 
     char shortcut[48];  /* keys that save a clip, see hotkey.h; empty: none */
     char dir[512];
+    char name[128];     /* of the file, see name.h */
+    char game_folders[8]; /* one for each game, called by its title or app, or off */
     char container[8]; /* mp4 | mkv */
 } cb_config;
 

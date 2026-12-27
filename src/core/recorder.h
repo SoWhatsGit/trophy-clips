@@ -4,6 +4,7 @@
 #define CB_RECORDER_H
 
 #include "core/config.h"
+#include "core/name.h"
 #include "core/ring.h"
 
 #include <libavutil/frame.h>
@@ -24,6 +25,7 @@ void cb_recorder_free(cb_recorder **r); /* stop capture first */
 typedef struct {
     int seconds; /* 0: the whole buffer */
     int max_mb;  /* 0: as configured; -1: no limit */
+    cb_focus focus; /* for the file's name and folder */
 } cb_save_opts;
 
 typedef enum { CB_SAVE_UNKNOWN, CB_SAVE_WAITING, CB_SAVE_RUNNING, CB_SAVE_DONE,

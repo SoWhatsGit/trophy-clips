@@ -26,15 +26,15 @@ if(WIN32)
   set(OS_LIBS avrt advapi32)
   set(OS_DEFS _WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A00000B __USE_MINGW_ANSI_STDIO=1)
   set(PLATFORM_SOURCES src/platform/windows/capture.c src/platform/windows/video.c src/platform/windows/cursor.c
-    src/platform/windows/audio.c src/platform/windows/shortcut.c)
-  set(PLATFORM_LIBS d3d11 dxgi dxguid ole32 uuid mmdevapi user32 gdi32 version)
+    src/platform/windows/audio.c src/platform/windows/shortcut.c src/platform/windows/focus.c)
+  set(PLATFORM_LIBS d3d11 dxgi dxguid ole32 uuid mmdevapi user32 gdi32 version dwmapi)
 else()
   set(OS_SOURCES src/core/os_common.c src/core/os_posix.c src/core/ipc_posix.c)
   set(OS_LIBS Threads::Threads)
   set(OS_DEFS _GNU_SOURCE)
   set(PLATFORM_SOURCES src/platform/linux/capture.c src/platform/linux/pw_audio.c
     src/platform/linux/pw_video.c src/platform/linux/portal.c src/platform/linux/shortcut.c
-    src/platform/linux/kms.c)
+    src/platform/linux/kms.c src/platform/linux/focus.c)
   pkg_check_modules(PW REQUIRED IMPORTED_TARGET libpipewire-0.3)
   pkg_search_module(SDBUS REQUIRED IMPORTED_TARGET libsystemd libelogind basu)
   pkg_check_modules(GPU REQUIRED IMPORTED_TARGET libdrm gbm egl glesv2 xcb xcb-randr)
@@ -42,7 +42,7 @@ else()
 endif()
 
 add_library(clipcore STATIC
-  ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/pool.c src/core/ring.c src/core/venc.c
+  ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/name.c src/core/pool.c src/core/ring.c src/core/venc.c
   src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c
   ${PLATFORM_SOURCES})
 target_include_directories(clipcore PUBLIC src)
@@ -109,7 +109,7 @@ if(TROPHY_GUI)
     add_library(clipgui STATIC
       src/gui/window.cpp src/gui/window.h src/gui/settings.cpp src/gui/settings.h
       src/gui/link.cpp src/gui/link.h src/gui/login.cpp src/gui/core.h
-      src/core/config.c src/core/hotkey.c src/core/pool.c ${OS_SOURCES})
+      src/core/config.c src/core/hotkey.c src/core/name.c src/core/pool.c ${OS_SOURCES})
     target_include_directories(clipgui PUBLIC src)
     target_compile_definitions(clipgui PUBLIC ${OS_DEFS})
     target_link_libraries(clipgui PUBLIC Qt6::Widgets ${OS_LIBS})

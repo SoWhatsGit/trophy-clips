@@ -13,6 +13,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
@@ -446,7 +447,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
     box->addWidget(m_error);
     box->addWidget(note);
     box->addWidget(buttons);
-    resize(620, 540);
+    resize(620, 620);
 }
 
 // Only what people choose. The resolution is the monitor's; everything else has
@@ -521,6 +522,46 @@ QWidget *SettingsDialog::videoPage()
         problem->setVisible(!text.isEmpty());
     });
     f->addRow(tr("Folder:"), row);
+
+    m_name = new QLineEdit(QString::fromUtf8(m_cfg.name));
+    m_name->setObjectName("name");
+    m_name->setMaxLength(int(sizeof m_cfg.name) - 1);
+    auto *insert = new QPushButton(tr("Insert"));
+    insert->setAutoDefault(false);
+    auto *menu = new QMenu(insert);
+    menu->setObjectName("tokens");
+    const QList<QPair<QString, QString>> tokens = {
+        { "{title}", tr("Game") }, { "{app}", tr("Program of the game") },
+        { "{date}", tr("Date") }, { "{time}", tr("Time") }, { "{year}", tr("Year") },
+        { "{month}", tr("Month") }, { "{day}", tr("Day") }, { "{hour}", tr("Hour") },
+        { "{minute}", tr("Minute") }, { "{second}", tr("Second") } };
+    for (const auto &t : tokens)
+        menu->addAction(t.second, this, [this, t] {
+            m_name->insert(t.first);
+            m_name->setFocus();
+        });
+    insert->setMenu(menu);
+    auto *names = new QHBoxLayout;
+    names->addWidget(m_name, 1);
+    names->addWidget(insert);
+    f->addRow(tr("File names:"), names);
+    m_example = new QLabel;
+    m_example->setObjectName("example");
+    m_example->setWordWrap(true);
+    m_example->setTextFormat(Qt::PlainText);
+    f->addRow(QString(), m_example);
+    m_folders = new QComboBox;
+    m_folders->setObjectName("folders");
+    m_folders->addItem(tr("One for each game, by its title"), "title");
+    m_folders->addItem(tr("One for each game, by its program"), "app");
+    m_folders->addItem(tr("None"), "off");
+    m_folders->setCurrentIndex(m_folders->findData(QString::fromUtf8(m_cfg.game_folders)));
+    m_folders->setToolTip(tr("A game is any program on the list of track 2, or one that fills the "
+                             "screen and is not a browser, a player or the like."));
+    f->addRow(tr("Subfolders:"), m_folders);
+    connect(m_name, &QLineEdit::textChanged, this, &SettingsDialog::showExample);
+    connect(m_folders, &QComboBox::currentIndexChanged, this, &SettingsDialog::showExample);
+    showExample();
     f->addRow(tr("Save with:"), m_keys);
     f->addRow(QString(), problem);
 #ifndef Q_OS_WIN
@@ -534,6 +575,27 @@ QWidget *SettingsDialog::videoPage()
     m_login->setChecked(startsAtLogin());
     f->addRow(QString(), m_login);
     return w;
+}
+
+void SettingsDialog::showExample()
+{
+    const QByteArray pattern = m_name->text().trimmed().toUtf8();
+    char err[256], game[128], other[128];
+    if (cb_name_check(pattern, err, sizeof err)) {
+        m_example->setText(QString::fromUtf8(err));
+        return;
+    }
+    cb_focus f = { "hl2", "Team Fortress 2" }, none = {};
+    tm now;
+    cb_local_time(&now);
+    cb_name_expand(pattern, &now, &f, game, sizeof game);
+    cb_name_expand(pattern, &now, &none, other, sizeof other);
+    const QString folder = m_folders->currentData().toString();
+    QString text = folder == "title" ? "Team Fortress 2/" : folder == "app" ? "hl2/" : "";
+    text += QString::fromUtf8(game) + ".mp4";
+    if (strcmp(game, other) || folder != "off")
+        text += "\n" + tr("%1.mp4 if no game is in front").arg(QString::fromUtf8(other));
+    m_example->setText(text);
 }
 
 QWidget *SettingsDialog::audioPage()
@@ -622,6 +684,8 @@ void SettingsDialog::accept()
     c.save_passes = m_passes->value();
     c.save_mb = m_limit->value();
     setText(c.dir, m_dir->text());
+    setText(c.name, m_name->text());
+    setText(c.game_folders, m_folders->currentData().toString());
     QKeySequence keys = m_keys->keySequence(); // only the first of several strokes
     setText(c.shortcut, keys.isEmpty() ? QString()
                                        : QKeySequence(keys[0]).toString(QKeySequence::PortableText));

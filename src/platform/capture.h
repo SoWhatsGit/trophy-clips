@@ -15,6 +15,10 @@ void cb_capture_stop(cb_capture **c);
 /* Reads the pools again and moves running applications between tracks. */
 void cb_capture_reload_pools(cb_capture *c);
 
+/* What is in front on the recorded monitor. Takes a moment, never long; what
+ * cannot be found out stays empty. Games are looked up in the pool. */
+void cb_capture_focus(cb_capture *c, const cb_config *cfg, const cb_pool *games, cb_focus *f);
+
 /* Applications that currently play audio, and the track each would go to
  * (-1: none). id is what to put in a pool. */
 int cb_capture_list_apps(const cb_config *cfg,

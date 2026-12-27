@@ -3,6 +3,10 @@
 Replay buffer for Windows and Linux: keeps the screen in memory, saves a clip on
 demand. README.md explains use and design; this is what else to know.
 
+The philosophy comes from years of making videos: a clip must be good material in
+an editor later. A song or a call in the background must not ruin it, and clips
+saved in a row must fit together. Decide open questions by that.
+
 ## Decided
 
 * C17 for the core and the CLI; C++ only for Qt (Widgets) and where an API needs it.
@@ -14,6 +18,9 @@ demand. README.md explains use and design; this is what else to know.
   (`trophy` is taken on the AUR). The C prefix `cb_` is internal and stays.
 * "Efficient" (processor) is the default way to save, "Instant" (GPU) the other.
   A size limit always holds, whichever is used.
+* Clips are named after games only, never a browser or other programs. A game is what
+  is in the pool `games` or fills the screen and is not in `no_game` (`name.c`). Its
+  name is the window's title: `hl.exe` and `hl2.exe` are many games.
 * Sharing: Catbox up to 200 MB, Litterbox above, no account, no choice of host.
   The real file name is never sent. Shared copies are temporary; the trim and
   its link are remembered.
@@ -56,6 +63,10 @@ People may be using the computer meanwhile:
 * With several GPUs take the graphics card, not the processor's (`gpu.c`).
 * The GUI does not link FFmpeg or PipeWire. Sharing is a separate program.
 * `trophy-clips-kms` needs `cap_sys_admin` again after every build.
+* Never look into other programs' memory or modules on Windows, for instance to see
+  which graphics API they use: anti-cheat software takes it badly.
+* To test `focus.c`, run `kwin_wayland --virtual --xwayland` in a sandbox with its own
+  D-Bus without services to start, or the desktop's portals crash in there.
 * D-Bus tokens allow no hyphens: `trophy`, not `trophy-clips`.
 * A new config key goes into `config.c` (set, write, defaults), the CLI's help
   and option list, and `test_core.c`. The GUI shows only what people choose.

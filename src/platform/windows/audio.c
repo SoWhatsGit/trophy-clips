@@ -289,6 +289,15 @@ static bool describe(app_info *p)
     return true;
 }
 
+bool cb_win_app_names(unsigned long pid, char exe[CB_APP_NAME], char title[CB_APP_NAME])
+{
+    app_info i = { .pid = pid };
+    bool ok = describe(&i);
+    strcpy(exe, i.exe);
+    strcpy(title, i.title);
+    return ok;
+}
+
 static const app_info *find_app(const app_info *apps, int n, DWORD pid)
 {
     for (int i = 0; i < n; i++)

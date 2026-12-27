@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <time.h>
 
 #ifdef _WIN32
 /* Same size and layout as SRWLOCK and CONDITION_VARIABLE, so that windows.h
@@ -54,7 +55,7 @@ bool cb_exists(const char *path);
 bool cb_dir_writable(const char *path);
 int cb_replace_file(const char *from, const char *to); /* `to` may exist */
 int64_t cb_file_size(const char *path);                /* or -1 */
-void cb_timestamp(char *out, size_t n);                /* local time, for file names */
+void cb_local_time(struct tm *t);
 const char *cb_strcasestr(const char *hay, const char *needle);
 /* Directories are returned without a trailing slash. */
 void cb_config_dir(char *out, size_t n);
