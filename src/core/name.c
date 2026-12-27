@@ -211,5 +211,5 @@ void cb_focus_set(cb_focus *f, const cb_pool *games, const char *const *names, i
     steady_title(whole);
     cb_name_clean(whole, f->game, sizeof f->game);
     if (!*f->game)
-        strcpy(f->game, f->app);
+        cb_name_clean(f->app, f->game, sizeof f->game);
 }
