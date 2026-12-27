@@ -3,9 +3,13 @@
 Keeps the last moments of your screen in memory and writes a clip when you ask.
 Nothing touches the disk until then, and nothing is ever drawn on the screen.
 
-**Status:** Linux works (PipeWire, any desktop with a ScreenCast portal). The
-Windows version (10 version 2004 or later) is new: it has only run under Wine,
-which has neither Desktop Duplication nor sound capture of single applications.
+**Status:** early. What has and has not been tried:
+
+* Linux works with an NVIDIA GPU (PipeWire, any desktop with a ScreenCast portal).
+* AMD and Intel GPUs: decoding clips, and "Instant" saving as AV1, are untested.
+* Windows (10 version 2004 or later) has only run under Wine, which has neither
+  Desktop Duplication nor sound capture of single applications.
+* Uploading has only been tested against a stand-in for the real services.
 
 ## Build
 
@@ -76,7 +80,8 @@ Links come from [Catbox](https://catbox.moe/faq.php), which takes up to 200 MB
 and keeps a file until nobody has opened it for two years. Larger copies go to
 [Litterbox](https://litterbox.catbox.moe/faq.php) for 3 days, compressed to fit its
 limit of 1 GB if they have to be. Neither needs an account, so anyone with the
-link can watch, and you cannot take an upload back yourself. Nothing is sent before you press "Get a link".
+link can watch, and you cannot take an upload back yourself. Nothing is sent
+before you press "Get a link".
 
 Trophy remembers what you shared, not the copy itself: the part, its tracks, the
 link and when it expires. Share the same part again and you get the same link
@@ -108,12 +113,12 @@ one click in the GUI. That also works while recording:
     capture -> fast GPU encode -> packets in memory -> slow, efficient encode -> file
 
 * Recording uses a high bitrate and a cheap encoder, because it only costs RAM.
-* "Efficient" saving re-encodes with a slow software encoder (AV1 by default) at constant
-  quality and the lowest priority. With a size limit it searches for the best
-  quality that fits. Clips always keep the monitor's resolution.
-  `save_effort` and `save_passes` decide how long it may look for one.
-* "Instant" saving (`save_codec = copy`) skips all this: the recording
-  is the clip. It then uses the best codec your GPU has, at a bitrate that keeps
+* "Efficient" saving re-encodes with a slow software encoder (AV1 by default) at
+  constant quality and the lowest priority. With a size limit it searches for
+  the best quality that fits; `save_effort` and `save_passes` decide how long it
+  may take. Clips always keep the monitor's resolution.
+* "Instant" saving (`save_codec = copy`) skips all this: the recording is the
+  clip. It then uses the best codec your GPU has, at a bitrate that keeps
   a full clip under `save_mb`. Files are larger or look less good than the
   processor's.
 * Clips are decoded on the GPU where that works, for saving and for trimming.

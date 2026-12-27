@@ -1,0 +1,61 @@
+# Trophy
+
+Replay buffer for Windows and Linux: keeps the screen in memory, saves a clip on
+demand. README.md explains use and design; this is what else to know.
+
+## Decided
+
+* C17 for the core and the CLI; C++ only for Qt (Widgets) and where an API needs it.
+* No overlays: never draw anything on the screen being recorded.
+* Whole desktop, primary monitor, its own resolution. Never scale.
+* Track 1 is the mix, because players only play the first track. Then game, mic,
+  and what the user adds.
+* The app is "Trophy"; programs, package and folders are `trophy-clips`
+  (`trophy` is taken on the AUR). The C prefix `cb_` is internal and stays.
+* "Efficient" (processor) is the default way to save, "Instant" (GPU) the other.
+  A size limit always holds, whichever is used.
+* Sharing: Catbox up to 200 MB, Litterbox above, no account, no choice of host.
+  The real file name is never sent. Shared copies are temporary; the trim and
+  its link are remembered.
+
+## Build and test
+
+    cmake -B build-rel -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build-rel -j2
+    ctest --test-dir build-rel
+    cmake -B build -DTROPHY_SANITIZE=ON     # the same tests, memory-checked
+
+* `core`, `compress`, `pipeline`, `share` and `gui`; about a minute in all.
+  `pipeline` runs in real time: a busy machine makes it fail.
+* With the sanitizer set `LSAN_OPTIONS=exitcode=0`: drivers and Qt leak.
+* `share` needs the `ffmpeg` program. `SHOTS=DIR` makes `share` and `gui` keep
+  pictures of the windows. Look at them after changing a window.
+* Windows is cross-built, see README.md. In Wine, `test_gui` needs a display (a
+  virtual one will do), or closed dialogs count as visible.
+
+People may be using the computer meanwhile:
+
+* Run one job at a time, with low priority and a limit on CPU and memory.
+  SVT-AV1 with `lp=6` needs many gigabytes.
+* Tests make no sound and do not record other programs. For audio work, start a
+  separate PipeWire with its own `XDG_RUNTIME_DIR`.
+* No VAAPI encoding or decoding tests on a GPU that drives the screen: a small
+  clip hung an AMD encoder and reset the desktop. Tests set
+  `TROPHY_DECODER=cuda` for this reason; keep that.
+* Never upload to the real hosts in tests. `TROPHY_UPLOAD_URL` points elsewhere.
+
+## Easy to get wrong
+
+* `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte.
+* A GPU decoder may fail at any picture; every use must be able to go on with
+  the processor without losing or repeating one (`src/core/decoder.h`).
+* With several GPUs take the graphics card, not the processor's (`gpu.c`).
+* The GUI does not link FFmpeg or PipeWire. Sharing is a separate program.
+* `trophy-clips-kms` needs `cap_sys_admin` again after every build.
+* D-Bus tokens allow no hyphens: `trophy`, not `trophy-clips`.
+* A new config key goes into `config.c` (set, write, defaults), the CLI's help
+  and option list, and `test_core.c`. The GUI shows only what people choose.
+
+## Git
+
+Use the identity in the repository's git config; no personal e-mail addresses in
+commits or packages. Commit when asked, and push only when asked.
