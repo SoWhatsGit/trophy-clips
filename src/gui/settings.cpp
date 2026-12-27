@@ -290,11 +290,38 @@ QWidget *SettingsDialog::videoPage()
     auto *f = new QFormLayout(w);
     m_seconds = number("seconds", 5, 3600, 5, m_cfg.seconds, tr(" seconds"));
     m_fps = number("fps", 10, 240, 5, m_cfg.fps, tr(" fps"));
+    const bool instant = !strcmp(m_cfg.save_codec, "copy");
+    m_how = choice("how", { { tr("Efficient"), "compress" },
+                            { tr("Instant"), "copy" } }, instant ? "copy" : "compress");
+    m_how->setToolTip(tr("Efficient: the processor compresses the clip again after you save. Smaller "
+                         "files, but it takes a while.\n"
+                         "Instant: kept as the graphics card recorded it, at a bitrate that suits "
+                         "the size limit."));
     m_codec = choice("codec", { { tr("AV1 (best quality for its size)"), "av1" },
                                 { tr("HEVC"), "hevc" },
-                                { tr("H.264 (plays everywhere)"), "h264" } }, m_cfg.save_codec);
+                                { tr("H.264 (plays everywhere)"), "h264" } }, instant ? "av1" : m_cfg.save_codec);
+    m_quality = choice("quality", { { tr("High"), "high" }, { tr("Balanced"), "balanced" },
+                                    { tr("Small files"), "small" } }, m_cfg.save_quality);
+    m_quality->setToolTip(tr("The most a clip gets. It gets less if it would not fit the size limit."));
+    m_effort = choice("effort", { { tr("Fast"), "fast" }, { tr("Normal"), "normal" },
+                                  { tr("Slow (smallest files)"), "slow" } }, m_cfg.save_effort);
+    m_effort->setToolTip(tr("How long the processor searches for ways to make the file smaller."));
+    m_passes = number("passes", 0, 9, 1, m_cfg.save_passes, QString());
+    m_passes->setSpecialValueText(tr("Automatic"));
+    m_passes->setToolTip(tr("How often to try again to get close to the size limit with the best "
+                            "quality. It takes more only if the clip does not fit yet."));
     m_limit = number("limit", 0, 100000, 25, m_cfg.save_mb, tr(" MB"));
     m_limit->setSpecialValueText(tr("No limit"));
+    auto fit = [this] {
+        const bool again = m_how->currentData() != "copy";
+        for (QWidget *x : { static_cast<QWidget *>(m_codec), static_cast<QWidget *>(m_quality),
+                            static_cast<QWidget *>(m_effort) })
+            x->setEnabled(again);
+        m_passes->setEnabled(again && m_limit->value());
+    };
+    connect(m_how, &QComboBox::currentIndexChanged, this, fit);
+    connect(m_limit, &QSpinBox::valueChanged, this, fit);
+    fit();
     m_dir = new QLineEdit(QString::fromUtf8(m_cfg.dir));
     m_dir->setObjectName("dir");
     auto *browse = new QPushButton(tr("Browse…"));
@@ -309,8 +336,12 @@ QWidget *SettingsDialog::videoPage()
     row->addWidget(browse);
     f->addRow(tr("Clip length:"), m_seconds);
     f->addRow(tr("Frame rate:"), m_fps);
-    f->addRow(tr("Codec:"), m_codec);
     f->addRow(tr("Keep files under:"), m_limit);
+    f->addRow(tr("Saving:"), m_how);
+    f->addRow(tr("Codec:"), m_codec);
+    f->addRow(tr("Quality:"), m_quality);
+    f->addRow(tr("Effort:"), m_effort);
+    f->addRow(tr("Passes:"), m_passes);
     m_keys = new QKeySequenceEdit(QKeySequence(QString::fromUtf8(m_cfg.shortcut),
                                                QKeySequence::PortableText));
     m_keys->setObjectName("keys");
@@ -406,9 +437,14 @@ void SettingsDialog::accept()
 {
     char err[768] = "";
     cb_config c = m_cfg, check;
+    m_error->hide();
     c.seconds = m_seconds->value();
     c.fps = m_fps->value();
-    setText(c.save_codec, m_codec->currentData().toString());
+    const bool instant = m_how->currentData() == "copy";
+    setText(c.save_codec, (instant ? m_how : m_codec)->currentData().toString());
+    setText(c.save_quality, m_quality->currentData().toString());
+    setText(c.save_effort, m_effort->currentData().toString());
+    c.save_passes = m_passes->value();
     c.save_mb = m_limit->value();
     setText(c.dir, m_dir->text());
     QKeySequence keys = m_keys->keySequence(); // only the first of several strokes

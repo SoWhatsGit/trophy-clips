@@ -159,9 +159,11 @@ static void *encode_thread(void *arg)
         int64_t oldest = av_rescale(cb_now_ns() - r->t0, r->cfg->fps, CB_NS) - r->cfg->fps;
         if (last + 1 < oldest && oldest <= upto) {
             r->dropped += oldest - last - 1;
+            LOGD("fell behind; skipped %d frames", (int)(oldest - last - 1));
             last = oldest - 1;
         } else if (!it.f && upto < oldest) {
             r->dropped += oldest - last - 1;
+            LOGD("fell behind; skipped %d frames", (int)(oldest - last - 1));
             last = oldest - 1;
             upto = oldest;
         }
@@ -279,7 +281,6 @@ static int pick_path(const cb_config *c, const char *stamp, char *out, size_t n)
 /* Runs without job_lock; only this thread touches a job that is running. */
 static int run_job(cb_recorder *r, save_job *j)
 {
-    static const char *const names[] = { "high", "balanced", "small" };
     const cb_config *c = r->cfg;
     char path[700];
     int64_t t = cb_now_ns();
@@ -293,14 +294,11 @@ static int run_job(cb_recorder *r, save_job *j)
     bool copy = !strcmp(c->save_codec, "copy");
     int64_t before = cb_snapshot_size(&j->snap);
     if (!copy || (j->max_bytes && before > j->max_bytes)) {
-        int q = 0;
-        while (strcmp(names[q], c->save_quality))
-            q++;
         const char *codec = !copy ? c->save_codec
                           : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_AV1 ? "av1"
                           : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_HEVC ? "hevc" : "h264";
-        e = cb_compress(&j->snap, st, n_st, codec, q, j->max_bytes, &r->progress, j->text,
-                        sizeof j->text);
+        cb_compress_opts o = { codec, c->save_quality, c->save_effort, c->save_passes, j->max_bytes };
+        e = cb_compress(&j->snap, st, n_st, &o, &r->progress, j->text, sizeof j->text);
         /* The footage has left the buffer: a large clip beats none at all. */
         if (e < 0)
             LOGW("%s; saving the clip as it was recorded", j->text);

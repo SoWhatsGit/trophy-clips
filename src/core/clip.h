@@ -24,6 +24,7 @@ typedef struct cb_clip cb_clip;
 cb_clip *cb_clip_open(const char *path, char *err, size_t errn);
 void cb_clip_close(cb_clip **c);
 const cb_clip_info *cb_clip_get_info(const cb_clip *c);
+int cb_clip_on_gpu(const cb_clip *c); /* whether that decodes it */
 
 /* Continue at the last keyframe before t. */
 int cb_clip_seek(cb_clip *c, double t);

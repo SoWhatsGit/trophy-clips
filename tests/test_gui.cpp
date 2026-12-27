@@ -73,6 +73,20 @@ private slots:
         d.findChild<QSpinBox *>("limit")->setValue(25);
         auto *codec = d.findChild<QComboBox *>("codec");
         codec->setCurrentIndex(codec->findData("h264"));
+        auto *how = d.findChild<QComboBox *>("how"), *effort = d.findChild<QComboBox *>("effort");
+        auto *passes = d.findChild<QSpinBox *>("passes");
+        QCOMPARE(how->currentData().toString(), "compress"); // the default
+        effort->setCurrentIndex(effort->findData("slow"));
+        passes->setValue(4);
+        QVERIFY(passes->isEnabled());
+        d.findChild<QSpinBox *>("limit")->setValue(0);
+        QVERIFY(!passes->isEnabled());
+        d.findChild<QSpinBox *>("limit")->setValue(25);
+        how->setCurrentIndex(how->findData("copy"));
+        QVERIFY(!passes->isEnabled() && !codec->isEnabled() && !effort->isEnabled());
+        shot(&d, "instant");
+        how->setCurrentIndex(how->findData("compress"));
+        QVERIFY(passes->isEnabled() && codec->isEnabled() && effort->isEnabled());
         auto *tabs = d.findChild<QTabWidget *>("tabs");
         shot(&d, "video");
         tabs->setCurrentIndex(1);
@@ -86,16 +100,32 @@ private slots:
         QVERIFY(!QFile::exists(configPath()));
         d.findChild<QLineEdit *>("trackMatch")->setText("discord, vesktop");
         d.accept();
-        QVERIFY(!d.isVisible());
+        QCOMPARE(d.result(), int(QDialog::Accepted));
+        QVERIFY(!d.isVisible()); // in Wine, only with a display
 
         cb_config c = read();
         QCOMPARE(c.seconds, 90);
         QCOMPARE(c.save_mb, 25);
         QCOMPARE(c.save_codec, "h264");
+        QCOMPARE(c.save_effort, "slow");
+        QCOMPARE(c.save_passes, 4);
         QCOMPARE(c.n_extra, 1);
         QCOMPARE(c.extra[0].name, "discord");
         QCOMPARE(c.extra[0].match, "discord, vesktop");
         QVERIFY(!c.single);
+    }
+
+    void instant()
+    {
+        for (const char *how : { "copy", "compress" }) {
+            SettingsDialog d;
+            auto *box = d.findChild<QComboBox *>("how");
+            box->setCurrentIndex(box->findData(how));
+            d.accept();
+            QCOMPARE(read().save_codec, QString(how) == "copy" ? "copy" : "av1");
+            SettingsDialog again;
+            QCOMPARE(again.findChild<QComboBox *>("how")->currentData().toString(), how);
+        }
     }
 
 #ifndef Q_OS_WIN // there it is the registry, which a test should leave alone

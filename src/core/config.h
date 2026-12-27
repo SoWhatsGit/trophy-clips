@@ -56,6 +56,8 @@ typedef struct {
     /* How a clip is stored. Recording favours speed; saving can take its time. */
     char save_codec[8]; /* av1 | hevc | h264 | copy: keep what was recorded */
     char save_quality[12]; /* high | balanced | small */
+    char save_effort[8];   /* fast | normal | slow: smaller for the same quality */
+    int save_passes;    /* tries at meeting save_mb, more only if none fits; 0: automatic */
     int save_mb;        /* upper limit on the file size; 0: none */
     int discard;        /* forget what was saved, so clips do not overlap */
 
@@ -77,6 +79,10 @@ int cb_config_set(cb_config *c, const char *key, const char *value, char *err, s
 int cb_config_add_track(cb_config *c, const char *spec, char *err, size_t errn);
 /* Checks the settings as a whole and lays out the tracks. */
 int cb_config_resolve(cb_config *c, char *err, size_t errn);
+/* The recording's video bitrate. With `save_codec = copy` the recording is the
+ * clip, so it is no higher than what keeps a full one under save_mb. Both need
+ * a resolved configuration. */
+int cb_config_video_kbps(const cb_config *c);
 size_t cb_config_max_bytes(const cb_config *c);
 
 /* Index of the track an application's audio belongs to, or -1. The first

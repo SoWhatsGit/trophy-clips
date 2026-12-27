@@ -20,6 +20,7 @@
 #include <QPushButton>
 #include <QShortcut>
 #include <QStandardPaths>
+#include <QStorageInfo>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -65,18 +66,32 @@ void View::paintEvent(QPaintEvent *)
 
 // ---- ShareWindow
 
-static QString cacheTemplate()
+// Copies go when the window closes. If the computer went first, they go now.
+static void sweep(const QString &dir)
 {
-    QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    // Copies go when the window closes. If the computer went first, they go now.
-    for (const QFileInfo &d : QDir(dir).entryInfoList({ "share-??????" }, QDir::Dirs))
+    for (const QFileInfo &d : QDir(dir).entryInfoList({ "trophy-share-??????" }, QDir::Dirs | QDir::NoSymLinks))
         if (d.lastModified() < QDateTime::currentDateTime().addDays(-1)) {
             QFile::remove(d.filePath() + "/clip.mp4");
             QFile::remove(d.filePath() + "/clip.mp4.part");
             QDir().rmdir(d.filePath());
         }
-    return dir + "/share-XXXXXX"; // on disk: copies can be large, and /tmp is often memory
+}
+
+// Where copies are made: the system's temporary folder, or on disk if that is
+// too full, which /tmp can be where it is kept in memory.
+static QString copyTemplate()
+{
+    QString temp = QDir::tempPath();
+    QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+#ifdef Q_OS_WIN
+    sweep(temp); // nobody else does. /tmp empties itself, and others can write there
+#endif
+    sweep(cache);
+    if (QStorageInfo(temp).bytesAvailable() < 2 * largestUpload()) {
+        QDir().mkpath(cache);
+        temp = cache;
+    }
+    return temp + "/trophy-share-XXXXXX";
 }
 
 static QString clock(double t)
@@ -86,7 +101,7 @@ static QString clock(double t)
         .arg(tenths % 10);
 }
 
-ShareWindow::ShareWindow() : m_dir(cacheTemplate())
+ShareWindow::ShareWindow() : m_dir(copyTemplate())
 {
     setWindowTitle(tr("Trim and share"));
     auto *box = new QVBoxLayout(this);

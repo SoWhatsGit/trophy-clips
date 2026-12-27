@@ -108,10 +108,15 @@ one click in the GUI. That also works while recording:
     capture -> fast GPU encode -> packets in memory -> slow, efficient encode -> file
 
 * Recording uses a high bitrate and a cheap encoder, because it only costs RAM.
-* Saving re-encodes with a slow software encoder (AV1 by default) at constant
+* "Efficient" saving re-encodes with a slow software encoder (AV1 by default) at constant
   quality and the lowest priority. With a size limit it searches for the best
   quality that fits. Clips always keep the monitor's resolution.
-  `save_codec = copy` skips all this and saves instantly.
+  `save_effort` and `save_passes` decide how long it may look for one.
+* "Instant" saving (`save_codec = copy`) skips all this: the recording
+  is the clip. It then uses the best codec your GPU has, at a bitrate that keeps
+  a full clip under `save_mb`. Files are larger or look less good than the
+  processor's.
+* Clips are decoded on the GPU where that works, for saving and for trimming.
 * The screen comes from the graphics driver (KMS) on Linux, or from the desktop's
   ScreenCast portal, and from Desktop Duplication on Windows.
 * Application tracks are PipeWire links from each matching application to that

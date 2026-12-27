@@ -1,0 +1,134 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Records a busy made-up picture and saves it under a size limit, with
+ * different numbers of passes, and at the bitrate that instant saving picks. */
+#include "core/compress.h"
+#include "core/config.h"
+#include "core/os.h"
+#include "core/venc.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { W = 640, H = 360, FPS = 30, SECONDS = 3 };
+
+static int failures;
+#define CHECK(x) \
+    do { \
+        if (!(x)) { \
+            fprintf(stderr, "%s:%d: failed: %s\n", __FILE__, __LINE__, #x); \
+            failures++; \
+        } \
+    } while (0)
+
+/* A coarse pattern that slides, under noise that is new in every picture and
+ * gets stronger to the right, so that less quality is always less data. */
+static void draw(AVFrame *f, int n)
+{
+    static unsigned seed = 1;
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            uint8_t *p = f->data[0] + y * f->linesize[0] + x * 4;
+            seed = seed * 1664525 + 1013904223;
+            int noise = ((int)(seed >> 24) - 128) * x / (W * 2);
+            int v = 110 + (((x + n * 5) / 24 * 37 + (y + n * 2) / 24 * 91) & 63) + noise;
+            p[0] = (uint8_t)v;
+            p[1] = (uint8_t)(v + (x >> 4));
+            p[2] = (uint8_t)(v + (y >> 3));
+            p[3] = 255;
+        }
+}
+
+static int record(const cb_config *c, cb_venc **v, cb_snapshot *s)
+{
+    cb_ring *ring = cb_ring_new((c->seconds + 5) * 1000000LL, (size_t)1 << 28);
+    AVFrame *in = av_frame_alloc();
+    in->format = AV_PIX_FMT_BGR0;
+    in->width = W;
+    in->height = H;
+    in->colorspace = AVCOL_SPC_RGB;
+    in->color_range = AVCOL_RANGE_JPEG;
+    int e = av_frame_get_buffer(in, 0);
+    if (!(*v = cb_venc_open(c, W, H)))
+        e = -1;
+    for (int n = 0; e >= 0 && n < c->fps * c->seconds; n++) {
+        AVFrame *f = av_frame_alloc();
+        draw(in, n);
+        if ((e = cb_venc_convert(*v, in, f)) >= 0)
+            e = cb_venc_encode(*v, f, n, ring);
+        av_frame_free(&f);
+    }
+    if (e >= 0)
+        e = cb_ring_snapshot(ring, 60 * 1000000LL, s);
+    av_frame_free(&in);
+    cb_ring_free(&ring);
+    return e;
+}
+
+int main(void)
+{
+    cb_config c;
+    char err[256] = "";
+    cb_log_level = CB_INFO;
+    av_log_set_level(AV_LOG_ERROR);
+    cb_config_defaults(&c);
+    c.fps = FPS;
+    c.seconds = SECONDS;
+    c.single = 1;
+    c.bitrate_kbps = 20000;
+    strcpy(c.encoder, "software");
+    CHECK(cb_config_resolve(&c, err, sizeof err) == 0);
+
+    /* Compressing: always under the limit, and closer to it with more passes. */
+    static const struct { int passes; const char *effort; } how[] = {
+        { 0, "fast" }, { 1, "fast" }, { 5, "fast" }, { 1, "slow" },
+    };
+    int64_t size[4] = { 0 }, limit = 0;
+    for (int i = 0; i < 4; i++) {
+        cb_venc *v = NULL;
+        cb_snapshot s = { 0 };
+        if (record(&c, &v, &s) < 0) {
+            fprintf(stderr, "cannot record\n");
+            return 1;
+        }
+        int64_t before = cb_snapshot_size(&s);
+        limit = before / 6;
+        cb_mux_stream st = { cb_venc_ctx(v), "video" };
+        atomic_int progress = 0;
+        cb_compress_opts o = { "av1", "high", how[i].effort, how[i].passes, limit };
+        CHECK(cb_compress(&s, &st, 1, &o, &progress, err, sizeof err) >= 0);
+        size[i] = cb_snapshot_size(&s);
+        printf("passes %d, %s: %lld of %lld bytes, from %lld\n", how[i].passes, how[i].effort,
+               (long long)size[i], (long long)limit, (long long)before);
+        CHECK(size[i] <= limit && size[i] > limit / 4);
+        if (st.enc != cb_venc_ctx(v))
+            avcodec_free_context((AVCodecContext **)&st.enc);
+        cb_snapshot_free(&s);
+        cb_venc_free(&v);
+    }
+    CHECK(size[0] > limit * 0.7 && size[2] > limit * 0.8 && size[2] >= size[1]);
+
+    /* Instant: what the GPU, if there is one to try, or x264 records fits. */
+    strcpy(c.save_codec, "copy");
+    c.save_mb = 2;
+    static const char *const encoders[] = { "nvenc", "software" };
+    for (int i = 0; i < 2; i++) {
+        cb_venc *v = NULL;
+        cb_snapshot s = { 0 };
+        strcpy(c.encoder, encoders[i]);
+        int e = record(&c, &v, &s);
+        if (e < 0) {
+            CHECK(!strcmp(encoders[i], "nvenc"));
+            puts("no NVIDIA encoder here");
+        } else {
+            printf("instant with %s: %lld bytes at %d kbps\n", cb_venc_name(v),
+                   (long long)cb_snapshot_size(&s), cb_config_video_kbps(&c));
+            CHECK(cb_snapshot_size(&s) < 2000000 && cb_snapshot_size(&s) > 500000);
+        }
+        cb_snapshot_free(&s);
+        cb_venc_free(&v);
+    }
+    if (!failures)
+        puts("ok");
+    return failures != 0;
+}

@@ -209,7 +209,7 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     x->sample_aspect_ratio = (AVRational){ 1, 1 };
     x->gop_size = cfg->fps * cfg->keyint;
     x->max_b_frames = 0;
-    x->bit_rate = cfg->bitrate_kbps * 1000LL;
+    x->bit_rate = cb_config_video_kbps(cfg) * 1000LL;
     if (strcmp(c->name, "libsvtav1")) { /* which only takes a maximum in CRF mode */
         x->rc_max_rate = x->bit_rate * 3 / 2;
         x->rc_buffer_size = (int)FFMIN(x->bit_rate * 2, INT32_MAX);
@@ -291,6 +291,18 @@ cb_venc *cb_venc_open(const cb_config *cfg, int w, int h)
     if (!v || !(v->pkt = av_packet_alloc())) {
         free(v);
         return NULL;
+    }
+    /* If the recording is the clip, the format that looks best at its size. */
+    if (!strcmp(cfg->save_codec, "copy") && !strcmp(cfg->codec, "auto")) {
+        static const char *const best[] = { "av1", "hevc", "h264" };
+        for (int k = 0; k < 3; k++) {
+            cb_config one = *cfg;
+            strcpy(one.codec, best[k]);
+            for (int i = 0; i < N_CAND; i++)
+                if (wanted(&one, &candidates[i]) && strcmp(candidates[i].family, "software") &&
+                    open_candidate(v, cfg, &candidates[i], w, h) >= 0)
+                    return v;
+        }
     }
     for (int software = 0; software < 2; software++) /* any GPU first */
         for (int i = 0; i < N_CAND; i++)

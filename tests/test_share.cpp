@@ -2,6 +2,9 @@
 // Cuts a made-up clip whose pictures are numbered by brightness and whose tracks
 // are tones, and shares it with a server of our own. Makes no sound.
 #include "gui/core.h"
+extern "C" {
+#include "core/decoder.h"
+}
 #include "share/timeline.h"
 #include "share/window.h"
 
@@ -98,9 +101,47 @@ class TestShare : public QObject {
         }
     };
 
+    // Every picture from `start` on: its time and what it looks like.
+    static QList<QPair<double, QImage>> pictures(cb_clip *c, double start)
+    {
+        QList<QPair<double, QImage>> l;
+        double t;
+        cb_clip_seek(c, start);
+        while (cb_clip_next(c, &t) > 0) {
+            QImage i(160, 90, QImage::Format_RGB32);
+            if (cb_clip_draw(c, i.bits(), 160, 90, int(i.bytesPerLine())) < 0)
+                break;
+            l << qMakePair(t, i);
+        }
+        return l;
+    }
+
+    static int difference(const QImage &a, const QImage &b)
+    {
+        int d = 0;
+        for (int y = 0; y < a.height(); y++)
+            for (int x = 0; x < a.width(); x++) {
+                QColor p = a.pixelColor(x, y), q = b.pixelColor(x, y);
+                d = qMax(d, qMax(qAbs(p.red() - q.red()), qMax(qAbs(p.green() - q.green()),
+                                                              qAbs(p.blue() - q.blue()))));
+            }
+        return d;
+    }
+
+    int copies() const
+    {
+        int n = 0;
+        for (const char *dir : { "temp", "." })
+            n += int(QDir(m_dir.filePath(dir)).entryList({ "trophy-share-*" }, QDir::Dirs).size());
+        return n;
+    }
+
 private slots:
     void initTestCase()
     {
+        // Not every GPU there is: one that hangs takes the desktop with it.
+        if (qEnvironmentVariableIsEmpty("TROPHY_DECODER"))
+            qputenv("TROPHY_DECODER", "cuda");
 #ifdef Q_OS_WIN
         qputenv("TROPHY_HOME", (m_dir.path() + "/home").toUtf8());
 #else
@@ -108,6 +149,9 @@ private slots:
         qputenv("XDG_CACHE_HOME", m_dir.path().toUtf8());
         qputenv("XDG_STATE_HOME", m_dir.path().toUtf8());
 #endif
+        QDir(m_dir.path()).mkdir("temp");
+        for (const char *name : { "TMPDIR", "TEMP", "TMP" })
+            qputenv(name, m_dir.filePath("temp").toUtf8());
         if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
             QSKIP("needs the ffmpeg program to make a clip");
         m_clip = m_dir.filePath("clip ü.mp4");
@@ -122,6 +166,56 @@ private slots:
         for (int i = 0; i < 3; i++)
             a << QString("-metadata:s:a:%1").arg(i) << QString("handler_name=%1").arg(names[i]);
         QVERIFY(run(a << m_clip));
+    }
+
+    void gpu_data()
+    {
+        QTest::addColumn<QStringList>("codec");
+        QTest::newRow("h264") << QStringList{ "libx264", "-preset", "veryfast", "-bf", "2" };
+        QTest::newRow("hevc") << QStringList{ "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none" };
+        QTest::newRow("av1") << QStringList{ "libsvtav1", "-preset", "12", "-svtav1-params", "lp=2" };
+    }
+
+    // The GPU's pictures are the processor's, also if it gives up on the way.
+    void gpu()
+    {
+        QFETCH(QStringList, codec);
+        QString file = m_dir.filePath("large.mp4");
+        QVERIFY(run(QStringList{ "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2,format=yuv420p", "-g", "30",
+                                 "-color_range", "tv", "-colorspace", "bt709", "-c:v" } + codec << file));
+        char err[768];
+        QByteArray path = file.toUtf8(), before = qgetenv("TROPHY_DECODER");
+        qputenv("TROPHY_DECODER", "software");
+        cb_clip *c = cb_clip_open(path, err, sizeof err);
+        qputenv("TROPHY_DECODER", before);
+        QVERIFY2(c, err);
+        QVERIFY(!cb_clip_on_gpu(c));
+        auto right = pictures(c, 0), late = pictures(c, 1.5);
+        cb_clip_close(&c);
+        QCOMPARE(right.size(), 60);
+
+        bool used = false;
+        for (int broken : { 0, 1, 40 }) {
+            cb_decoder_break_after = broken;
+            c = cb_clip_open(path, err, sizeof err);
+            QVERIFY2(c, err);
+            bool gpu = cb_clip_on_gpu(c);
+            auto got = pictures(c, 0);
+            used |= gpu && (broken || cb_clip_on_gpu(c));
+            bool left = !broken || !cb_clip_on_gpu(c);
+            auto end = pictures(c, 1.5);
+            cb_clip_close(&c);
+            cb_decoder_break_after = 0;
+            QVERIFY(left);
+            QCOMPARE(got.size(), right.size());
+            QCOMPARE(end.size(), late.size());
+            for (int i = 0; i < got.size(); i++) {
+                QCOMPARE(got[i].first, right[i].first);
+                QVERIFY2(difference(got[i].second, right[i].second) <= 3, qPrintable(QString::number(i)));
+            }
+        }
+        if (!used)
+            QSKIP("no GPU to decode this with here");
     }
 
     void cut_data()
@@ -394,7 +488,11 @@ private slots:
         box(1)->click();
         w.findChild<QPushButton *>("share")->click();
         w.close();
+        QCOMPARE(copies(), 1);
     }
+
+    // The copies that were shared are gone with their windows.
+    void leftovers() { QCOMPARE(copies(), 0); }
 };
 
 QTEST_MAIN(TestShare)

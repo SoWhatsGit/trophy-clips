@@ -42,7 +42,7 @@ else()
 endif()
 
 add_library(clipcore STATIC
-  ${OS_SOURCES} src/core/config.c src/core/gpu.c src/core/hotkey.c src/core/pool.c src/core/ring.c src/core/venc.c
+  ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/pool.c src/core/ring.c src/core/venc.c
   src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c
   ${PLATFORM_SOURCES})
 target_include_directories(clipcore PUBLIC src)
@@ -125,7 +125,7 @@ if(TROPHY_GUI)
         src/share/window.cpp src/share/window.h src/share/player.cpp src/share/player.h
         src/share/timeline.cpp src/share/timeline.h src/share/upload.cpp src/share/upload.h
         src/share/history.cpp src/share/history.h
-        src/core/clip.c)
+        src/core/clip.c src/core/decoder.c src/core/gpu.c)
       target_compile_definitions(clipshare PUBLIC TROPHY_VERSION="${PROJECT_VERSION}")
       target_link_libraries(clipshare PUBLIC clipgui Qt6::Multimedia Qt6::Network PkgConfig::AVPLAY)
       add_executable(trophy-clips-share WIN32 src/share/main.cpp ${MANIFEST})
@@ -147,10 +147,18 @@ add_executable(test_core tests/test_core.c ${MANIFEST})
 target_link_libraries(test_core PRIVATE clipcore)
 add_test(NAME core COMMAND test_core)
 
+add_executable(test_compress tests/test_compress.c ${MANIFEST})
+target_link_libraries(test_compress PRIVATE clipcore)
+add_test(NAME compress COMMAND test_compress)
+set_tests_properties(compress PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
+
 # Drives the recorder with synthetic media and writes a clip to inspect.
 add_executable(test_pipeline tests/test_pipeline.c ${MANIFEST})
 target_link_libraries(test_pipeline PRIVATE clipcore)
 add_test(NAME pipeline COMMAND test_pipeline ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software)
+# Decodes with an NVIDIA GPU if there is one, but leaves others alone: one that
+# hangs takes the desktop with it.
+set_tests_properties(pipeline PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
 
 if(TARGET clipshare)
   add_executable(test_share tests/test_share.cpp)

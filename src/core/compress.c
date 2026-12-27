@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "core/compress.h"
+#include "core/decoder.h"
 #include "core/os.h"
 
 #include <libavfilter/avfilter.h>
@@ -64,9 +65,10 @@ typedef struct {
     AVCodecContext *dec, *enc;
     AVFilterGraph *graph;
     AVFilterContext *src, *sink;
-    AVFrame *f;
+    AVFrame *f, *copy; /* copy: from the GPU */
     AVPacket *pkt;
-    int stream;
+    bool gpu;
+    int stream, decoded;
     plist *out;
     int64_t limit; /* give up once the output is larger; 0: never */
     atomic_int *progress;
@@ -78,6 +80,7 @@ static void job_free(job *j)
     avcodec_free_context(&j->enc);
     avfilter_graph_free(&j->graph);
     av_frame_free(&j->f);
+    av_frame_free(&j->copy);
     av_packet_free(&j->pkt);
 }
 
@@ -86,19 +89,15 @@ static int open_decoder(job *j, const AVCodecContext *from)
     AVCodecParameters *par = avcodec_parameters_alloc();
     j->from = from;
     j->f = av_frame_alloc();
+    j->copy = av_frame_alloc();
     j->pkt = av_packet_alloc();
-    j->dec = avcodec_alloc_context3(avcodec_find_decoder(from->codec_id));
-    int r = par && j->f && j->pkt && j->dec ? 0 : AVERROR(ENOMEM);
+    int r = par && j->f && j->copy && j->pkt ? 0 : AVERROR(ENOMEM);
     if (r >= 0)
         r = avcodec_parameters_from_context(par, from);
-    if (r >= 0)
-        r = avcodec_parameters_to_context(j->dec, par);
+    /* Four threads: each holds on to frames. */
+    if (r >= 0 && !(j->dec = cb_decoder_open(par, from->time_base, 4, &j->gpu)))
+        r = AVERROR_DECODER_NOT_FOUND;
     avcodec_parameters_free(&par);
-    if (r >= 0) {
-        j->dec->pkt_timebase = from->time_base;
-        j->dec->thread_count = 4; /* each holds on to frames */
-        r = avcodec_open2(j->dec, NULL, NULL);
-    }
     return r;
 }
 
@@ -133,6 +132,15 @@ static int drain_decoder(job *j)
 {
     int r;
     while ((r = avcodec_receive_frame(j->dec, j->f)) >= 0) {
+        j->decoded++;
+        if (j->gpu) {
+            if (cb_decoder_break_after && j->decoded > cb_decoder_break_after)
+                return AVERROR_EXTERNAL;
+            if ((r = cb_decoder_fetch(j->copy, j->f, AV_PIX_FMT_NV12)) < 0)
+                return r;
+            av_frame_unref(j->f);
+            av_frame_move_ref(j->f, j->copy);
+        }
         j->f->pts = j->f->best_effort_timestamp;
         if (j->dec->codec_type == AVMEDIA_TYPE_VIDEO) {
             /* BT.601 goes by two names; the graph wants the one it was told. */
@@ -231,19 +239,30 @@ done:
 /* Slow, efficient encoders. Software ones on purpose: per megabyte they look
  * clearly better than the GPU's. */
 typedef struct {
-    const char *codec, *name, *opts;
-    int crf[3];  /* per cb_quality */
+    const char *codec, *name;
+    const char *preset[3]; /* per effort */
+    const char *opts;
+    int crf[3];  /* per quality */
     int crf_max; /* worst the search may use */
     double halving; /* a CRF step that roughly halves the size */
 } vcodec;
 
 static const vcodec vcodecs[] = {
-    { "av1", "libsvtav1", "preset=6", { 24, 32, 40 }, 63, 10 },
-    { "hevc", "libx265", "preset=medium:x265-params=log-level=error", { 19, 23, 28 }, 51, 6 },
-    { "h264", "libx264", "preset=slow", { 18, 21, 26 }, 51, 6 },
+    { "av1", "libsvtav1", { "8", "6", "4" }, "", { 24, 32, 40 }, 63, 10 },
+    { "hevc", "libx265", { "fast", "medium", "slow" }, "x265-params=log-level=error", { 19, 23, 28 }, 51, 6 },
+    { "h264", "libx264", { "medium", "slow", "veryslow" }, "", { 18, 21, 26 }, 51, 6 },
 };
 
-static int open_video_encoder(job *j, const AVCodecContext *from, const vcodec *vc, int crf)
+static int pick(const char *const *names, const char *name)
+{
+    int i = 0;
+    while (strcmp(names[i], name))
+        i++;
+    return i;
+}
+
+static int open_video_encoder(job *j, const AVCodecContext *from, const vcodec *vc, int crf,
+                              int effort)
 {
     const AVCodec *codec = avcodec_find_encoder_by_name(vc->name);
     if (!codec)
@@ -265,6 +284,7 @@ static int open_video_encoder(job *j, const AVCodecContext *from, const vcodec *
     x->color_range = AVCOL_RANGE_MPEG;
     AVDictionary *opts = NULL;
     av_dict_parse_string(&opts, vc->opts, "=", ":", 0);
+    av_dict_set(&opts, "preset", vc->preset[effort], 0);
     av_dict_set_int(&opts, "crf", crf, 0);
     /* How much it does at once, from 1 to 6; the result is the same. Left to
      * itself it takes 6 on large machines, and many gigabytes with it. */
@@ -275,23 +295,26 @@ static int open_video_encoder(job *j, const AVCodecContext *from, const vcodec *
     return r;
 }
 
-static int compress_video(const cb_snapshot *in, const AVCodecContext *from, const vcodec *vc,
-                          int crf, int64_t limit, atomic_int *progress, plist *out,
-                          AVCodecContext **enc)
+static int try_video(const cb_snapshot *in, const AVCodecContext *from, const vcodec *vc,
+                     int crf, int effort, int64_t limit, atomic_int *progress, plist *out,
+                     AVCodecContext **enc, bool *gpu)
 {
-    job j = { .out = out, .limit = limit, .progress = progress };
+    job j = { .out = out, .limit = limit, .progress = progress, .gpu = *gpu };
     char args[256];
     int r = open_decoder(&j, from);
-    if (r < 0 || (r = open_video_encoder(&j, from, vc, crf)) < 0)
+    *gpu = j.gpu;
+    if (r < 0 || (r = open_video_encoder(&j, from, vc, crf, effort)) < 0)
         goto done;
     /* The decoder knows its pixel format only after a frame; all of ours
      * produce 4:2:0, and `scale` adapts if that ever changes. */
     snprintf(args, sizeof args, "video_size=%dx%d:pix_fmt=%d:time_base=%d/%d:pixel_aspect=1/1:"
-             "colorspace=%d:range=%d", from->width, from->height, AV_PIX_FMT_YUV420P,
+             "colorspace=%d:range=%d", from->width, from->height, j.gpu ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P,
              from->time_base.num, from->time_base.den, from->colorspace, from->color_range);
     if ((r = open_graph(&j, "buffer", args, "buffersink",
                         "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p")) >= 0)
         r = run(&j, in);
+    if (r >= 0 && j.gpu && !j.decoded)
+        r = AVERROR_EXTERNAL;
     if (r >= 0) {
         *enc = j.enc;
         j.enc = NULL;
@@ -301,18 +324,46 @@ done:
     return r;
 }
 
+/* *gpu: whether to decode with one; false afterwards if that did not work. */
+static int compress_video(const cb_snapshot *in, const AVCodecContext *from, const vcodec *vc,
+                          int crf, int effort, int64_t limit, atomic_int *progress, plist *out,
+                          AVCodecContext **enc, bool *gpu)
+{
+    int r = try_video(in, from, vc, crf, effort, limit, progress, out, enc, gpu);
+    if (r < 0 && r != AVERROR(EFBIG) && *gpu) {
+        LOGI("could not decode with the GPU (%s); using the processor", av_err2str(r));
+        plist_free(out);
+        *gpu = false;
+        r = try_video(in, from, vc, crf, effort, limit, progress, out, enc, gpu);
+    }
+    return r;
+}
+
 /* ---- */
 
-int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const char *codec,
-                cb_quality quality, int64_t max_bytes, atomic_int *progress, char *err,
-                size_t errn)
+/* Between a CRF that is too big and one that fits, the estimate can be far off
+ * if the size changes in a jump. Staying off the edges narrows it down anyway. */
+static int narrow(int crf, int too_big, int fits)
 {
+    int gap = fits - too_big, edge = FFMAX(1, gap / 4);
+    return gap < 2 ? fits : av_clip(crf, too_big + edge, fits - edge);
+}
+
+int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compress_opts *o,
+                atomic_int *progress, char *err, size_t errn)
+{
+    const int64_t max_bytes = o->max_bytes;
+    const int quality = pick((const char *[]){ "high", "balanced", "small" }, o->quality);
+    const int effort = pick((const char *[]){ "fast", "normal", "slow" }, o->effort);
+    /* Close enough to the limit. Whoever asks for passes wants to get closer. */
+    const double full = o->passes ? 0.98 : 0.9;
     const vcodec *vc = vcodecs;
-    while (strcmp(vc->codec, codec))
+    while (strcmp(vc->codec, o->codec))
         vc++;
     AVCodecContext *enc[MAX_STREAMS] = { 0 }, *best = NULL;
     plist audio = { 0 }, video = { 0 };
     int64_t abytes = 0, vbytes = 0, last = snap->start;
+    bool gpu = true;
     int apkts = 0, vpkts = 0, r = 0;
 
     for (int i = 0; i < snap->n; i++) {
@@ -359,7 +410,7 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const char *code
          * Always stop if this would only make the recording larger. */
         bool last_resort = crf == vc->crf_max;
         int64_t limit = room && !last_resort ? FFMIN(room, vbytes) : vbytes;
-        r = compress_video(snap, st[0].enc, vc, crf, limit, progress, &l, &x);
+        r = compress_video(snap, st[0].enc, vc, crf, effort, limit, progress, &l, &x, &gpu);
         double took = (cb_now_ns() - t) / 1e9;
         if (r == AVERROR(EFBIG)) {
             /* It stopped part way, so how far it got says how far off it is. */
@@ -373,7 +424,7 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const char *code
             LOGI("crf %d does not fit (%.1f s)", crf, took);
             too_big = crf;
             crf += FFMAX(1, (int)ceil(vc->halving * log2(1 / done)));
-            crf = FFMIN(crf, fits - 1);
+            crf = best ? narrow(crf, too_big, fits) : FFMIN(crf, fits - 1);
             continue;
         }
         if (r < 0) {
@@ -388,9 +439,12 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const char *code
         video = l;
         best = x;
         fits = crf;
-        if (!room || l.bytes > room * 0.9)
+        if (!room || l.bytes > room * full || (o->passes && i + 1 >= o->passes))
             break;
-        crf = FFMAX(too_big + 1, crf - (int)(vc->halving * log2((double)room / l.bytes)));
+        /* The quality asked for was fine already, or there is nothing in between. */
+        if (too_big + 1 >= fits)
+            break;
+        crf = narrow(crf - (int)(vc->halving * log2((double)room / l.bytes)), too_big, fits);
         if (crf == fits)
             break;
     }

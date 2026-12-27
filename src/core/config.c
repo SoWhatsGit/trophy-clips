@@ -26,6 +26,7 @@ void cb_config_defaults(cb_config *c)
     c->audio_kbps = 160;
     strcpy(c->save_codec, "av1");
     strcpy(c->save_quality, "balanced");
+    strcpy(c->save_effort, "normal");
     c->discard = 1;
     strcpy(c->container, "mp4");
     strcpy(c->shortcut, "Alt+F10"); /* as in ShadowPlay */
@@ -75,6 +76,7 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
     static const char *const acodecs[] = { "aac", "opus", "flac", 0 };
     static const char *const scodecs[] = { "av1", "hevc", "h264", "copy", 0 };
     static const char *const qualities[] = { "high", "balanced", "small", 0 };
+    static const char *const efforts[] = { "fast", "normal", "slow", 0 };
     static const char *const captures[] = { "auto", "driver", "portal", 0 };
     static const char *const containers[] = { "mp4", "mkv", 0 };
 
@@ -108,6 +110,13 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
             FAIL("codec must be auto, h264, hevc or av1, not '%s'", v);
         return set_str(c->codec, sizeof c->codec, key, v, err, errn);
     }
+    if (!strcmp(key, "save_effort")) {
+        if (!one_of(v, efforts))
+            FAIL("save_effort must be fast, normal or slow, not '%s'", v);
+        return set_str(c->save_effort, sizeof c->save_effort, key, v, err, errn);
+    }
+    if (!strcmp(key, "save_passes"))
+        return set_int(&c->save_passes, key, v, 0, 9, err, errn);
     if (!strcmp(key, "save_mb"))
         return set_int(&c->save_mb, key, v, 0, 1 << 20, err, errn);
     if (!strcmp(key, "discard"))
@@ -278,9 +287,10 @@ int cb_config_write(const cb_config *c, const char *path, char *err, size_t errn
             "keyint = %d\ncursor = %d\naudio_codec = %s\naudio_bitrate = %d\n",
             c->seconds, c->max_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->keyint,
             c->cursor, c->audio_codec, c->audio_kbps);
-    fprintf(f, "save_codec = %s\nsave_quality = %s\nsave_mb = %d\ndiscard = %d\n"
+    fprintf(f, "save_codec = %s\nsave_quality = %s\nsave_effort = %s\nsave_passes = %d\n"
+            "save_mb = %d\ndiscard = %d\n"
             "shortcut = %s\ndir = %s\ncontainer = %s\n", c->save_codec, c->save_quality,
-            c->save_mb, c->discard, *c->shortcut ? c->shortcut : "none", c->dir, c->container);
+            c->save_effort, c->save_passes, c->save_mb, c->discard, *c->shortcut ? c->shortcut : "none", c->dir, c->container);
     fprintf(f, "capture = %s\n", c->capture);
     if (*c->monitor)
         fprintf(f, "monitor = %s\n", c->monitor);
@@ -321,14 +331,31 @@ int cb_config_resolve(cb_config *c, char *err, size_t errn)
     return 0;
 }
 
+/* FLAC is variable; this bounds it. */
+static int audio_kbps(const cb_config *c)
+{
+    return (strcmp(c->audio_codec, "flac") ? c->audio_kbps : 1500) * c->n_tracks;
+}
+
+int cb_config_video_kbps(const cb_config *c)
+{
+    if (strcmp(c->save_codec, "copy") || !c->save_mb)
+        return c->bitrate_kbps;
+    /* A clip starts at a keyframe, so it can be that much longer. The rest is
+     * for the container, and for encoders that do not hit the bitrate exactly. */
+    double kbps = (c->save_mb * 8000. / (c->seconds + c->keyint) - audio_kbps(c)) * 0.92;
+    if (kbps < 500)
+        kbps = 500;
+    return kbps < c->bitrate_kbps ? (int)kbps : c->bitrate_kbps;
+}
+
 size_t cb_config_max_bytes(const cb_config *c)
 {
     if (c->max_mb)
         return (size_t)c->max_mb << 20;
     /* Twice what the bitrates predict. The ring also holds up to a GOP and a
-     * second more than asked for. FLAC is variable; 1500 kbps bounds it. */
-    size_t akbps = strcmp(c->audio_codec, "flac") ? c->audio_kbps : 1500;
-    size_t kbps = c->bitrate_kbps + akbps * c->n_tracks;
+     * second more than asked for. */
+    size_t kbps = cb_config_video_kbps(c) + audio_kbps(c);
     return kbps * 125 * (c->seconds + c->keyint + 1) * 2;
 }
 

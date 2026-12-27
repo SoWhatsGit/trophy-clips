@@ -8,7 +8,13 @@
 
 #include <stdatomic.h>
 
-typedef enum { CB_Q_HIGH, CB_Q_BALANCED, CB_Q_SMALL } cb_quality;
+typedef struct {
+    const char *codec;   /* av1 | hevc | h264 */
+    const char *quality; /* high | balanced | small */
+    const char *effort;  /* fast | normal | slow */
+    int passes;          /* see save_passes in config.h */
+    int64_t max_bytes;   /* 0: no limit */
+} cb_compress_opts;
 
 /* What the clip would weigh if it were saved as it is. */
 int64_t cb_snapshot_size(const cb_snapshot *s);
@@ -19,8 +25,7 @@ int64_t cb_snapshot_size(const cb_snapshot *s);
  * cannot meet is exceeded, by as little as possible. The new contexts in streams[] belong to the caller
  * (free them with avcodec_free_context). `progress` is updated from 0 to 100.
  * On failure nothing is changed and err says why. */
-int cb_compress(cb_snapshot *snap, cb_mux_stream *streams, int n_streams, const char *codec,
-                cb_quality quality, int64_t max_bytes, atomic_int *progress,
-                char *err, size_t errn);
+int cb_compress(cb_snapshot *snap, cb_mux_stream *streams, int n_streams,
+                const cb_compress_opts *o, atomic_int *progress, char *err, size_t errn);
 
 #endif

@@ -54,8 +54,14 @@ static const char usage[] =
     "        app:NAME[,NAME...]  applications whose name contains NAME\n"
     "        pool:NAME           applications in a saved list, such as all your games\n"
     "        rest                applications no app: or pool: track claims\n"
-    "  --save_codec av1|hevc|h264|copy   how clips are stored (av1); copy skips compression\n"
+    "  --save_codec av1|hevc|h264|copy   how clips are stored (av1); copy keeps the\n"
+    "                            recording: instant, and larger or not as good. It then\n"
+    "                            uses the best codec of the GPU, at a bitrate that suits\n"
+    "                            save_mb\n"
     "  --save_quality high|balanced|small   (balanced)\n"
+    "  --save_effort fast|normal|slow   slower makes smaller files (normal)\n"
+    "  --save_passes N           tries at getting close to save_mb, 1 to 9; more only if\n"
+    "                            nothing fits yet (0: automatic)\n"
     "  --save_mb N               never write a clip larger than this (0: no limit)\n"
     "  --shortcut KEYS           keys that save a clip, or none (Alt+F10)\n"
     "  --discard 0|1             empty the buffer after saving it (1)\n"
@@ -75,7 +81,8 @@ static const struct option options[] = {
     { "encoder", 1, 0, 's' }, { "fps", 1, 0, 's' }, { "bitrate", 1, 0, 's' },
     { "keyint", 1, 0, 's' }, { "cursor", 1, 0, 's' }, { "audio_codec", 1, 0, 's' },
     { "audio_bitrate", 1, 0, 's' }, { "dir", 1, 0, 's' }, { "container", 1, 0, 's' },
-    { "save_codec", 1, 0, 's' }, { "save_quality", 1, 0, 's' }, { "save_mb", 1, 0, 's' },
+    { "save_codec", 1, 0, 's' }, { "save_quality", 1, 0, 's' },
+    { "save_effort", 1, 0, 's' }, { "save_passes", 1, 0, 's' }, { "save_mb", 1, 0, 's' },
     { "discard", 1, 0, 's' }, { "pw_target", 1, 0, 's' }, { "shortcut", 1, 0, 's' },
     { "capture", 1, 0, 's' }, { "monitor", 1, 0, 's' },
     { "audio", 1, 0, 's' }, { "track", 1, 0, 't' }, { "config", 1, 0, 'c' },

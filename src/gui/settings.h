@@ -79,11 +79,11 @@ private:
 
     cb_config m_cfg;
     QLabel *m_error;
-    QComboBox *m_codec;
+    QComboBox *m_how, *m_codec, *m_quality, *m_effort;
     QLineEdit *m_dir;
     QKeySequenceEdit *m_keys;
     QCheckBox *m_login;
-    QSpinBox *m_seconds, *m_fps, *m_limit;
+    QSpinBox *m_seconds, *m_fps, *m_limit, *m_passes;
     QRadioButton *m_multi, *m_single;
     QWidget *m_tracks;
     QVBoxLayout *m_rowsLayout;

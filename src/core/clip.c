@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "core/clip.h"
+#include "core/decoder.h"
 #include "core/os.h"
 
 #include <libavcodec/avcodec.h>
@@ -23,10 +24,13 @@ struct cb_clip {
     AVCodecContext *dec;
     AVStream *st;
     AVPacket *pkt;
-    AVFrame *frame;
+    AVFrame *frame, *copy; /* the picture, and once needed its copy from the GPU */
     struct SwsContext *sws;
     int64_t zero; /* the file's first moment, in the stream's time base */
+    int64_t at, shown; /* where the last seek went, and the last picture since */
     int flushing;
+    bool gpu, proven, again; /* again: pictures up to `shown` come a second time */
+    int pictures;
     cb_clip_info info;
 };
 
@@ -40,20 +44,6 @@ static int open_file(AVFormatContext **f, const char *path, char *err, size_t er
     if (r < 0)
         snprintf(err, errn, "cannot open the clip: %s", av_err2str(r));
     return r;
-}
-
-static AVCodecContext *open_decoder(AVStream *st, int threads)
-{
-    const AVCodec *codec = avcodec_find_decoder(st->codecpar->codec_id);
-    AVCodecContext *d = codec ? avcodec_alloc_context3(codec) : NULL;
-    if (d && avcodec_parameters_to_context(d, st->codecpar) >= 0) {
-        d->pkt_timebase = st->time_base;
-        d->thread_count = threads;
-        if (avcodec_open2(d, codec, NULL) >= 0)
-            return d;
-    }
-    avcodec_free_context(&d);
-    return NULL;
 }
 
 static int64_t file_start(const AVFormatContext *f, const AVStream *st)
@@ -70,7 +60,8 @@ cb_clip *cb_clip_open(const char *path, char *err, size_t errn)
     av_log_set_level(AV_LOG_ERROR); /* what matters is returned */
     c->pkt = av_packet_alloc();
     c->frame = av_frame_alloc();
-    if (!c->pkt || !c->frame)
+    c->copy = av_frame_alloc();
+    if (!c->pkt || !c->frame || !c->copy)
         FAIL("out of memory");
     if (open_file(&c->f, path, err, errn) < 0)
         goto fail;
@@ -79,7 +70,10 @@ cb_clip *cb_clip_open(const char *path, char *err, size_t errn)
         FAIL("there is no video in this file");
     c->st = c->f->streams[v];
     c->zero = file_start(c->f, c->st);
-    if (!(c->dec = open_decoder(c->st, 0)))
+    c->at = c->zero;
+    c->shown = AV_NOPTS_VALUE;
+    c->gpu = true;
+    if (!(c->dec = cb_decoder_open(c->st->codecpar, c->st->time_base, 0, &c->gpu)))
         FAIL("cannot play this kind of video (%s)", avcodec_get_name(c->st->codecpar->codec_id));
 
     cb_clip_info *i = &c->info;
@@ -122,24 +116,44 @@ void cb_clip_close(cb_clip **pc)
     avformat_close_input(&c->f);
     av_packet_free(&c->pkt);
     av_frame_free(&c->frame);
+    av_frame_free(&c->copy);
     free(c);
     *pc = NULL;
 }
 
 const cb_clip_info *cb_clip_get_info(const cb_clip *c) { return &c->info; }
+int cb_clip_on_gpu(const cb_clip *c) { return c->gpu; }
 
 /* ---- pictures ---- */
 
-int cb_clip_seek(cb_clip *c, double t)
+static int seek(cb_clip *c, int64_t ts)
 {
-    int64_t ts = c->zero + llrint(FFMAX(t, 0) / av_q2d(c->st->time_base));
     int r = av_seek_frame(c->f, c->st->index, ts, AVSEEK_FLAG_BACKWARD);
     avcodec_flush_buffers(c->dec);
     c->flushing = 0;
     return r;
 }
 
-int cb_clip_next(cb_clip *c, double *t)
+int cb_clip_seek(cb_clip *c, double t)
+{
+    c->at = c->zero + llrint(FFMAX(t, 0) / av_q2d(c->st->time_base));
+    c->shown = AV_NOPTS_VALUE;
+    c->again = false;
+    return seek(c, c->at);
+}
+
+/* The current picture in ordinary memory, or NULL. */
+static const AVFrame *picture(cb_clip *c)
+{
+    if (!c->frame->hw_frames_ctx)
+        return c->frame->data[0] ? c->frame : NULL;
+    if (!c->copy->data[0] && cb_decoder_fetch(c->copy, c->frame, AV_PIX_FMT_NONE) < 0)
+        return NULL;
+    return c->copy;
+}
+
+/* 1, 0 at the end, or an AVERROR. */
+static int decode(cb_clip *c)
 {
     int r;
     while ((r = avcodec_receive_frame(c->dec, c->frame)) == AVERROR(EAGAIN) && !c->flushing) {
@@ -154,14 +168,52 @@ int cb_clip_next(cb_clip *c, double *t)
         if (c->pkt->stream_index == c->st->index)
             r = avcodec_send_packet(c->dec, c->pkt);
         av_packet_unref(c->pkt);
-        if (r < 0 && r != AVERROR_INVALIDDATA) /* one bad picture is no reason to stop */
+        /* One bad picture is no reason to stop, unless it is the GPU's fault. */
+        if (r < 0 && (c->gpu || r != AVERROR_INVALIDDATA))
             return r;
     }
     if (r == AVERROR_EOF || r == AVERROR(EAGAIN))
         return 0;
-    if (r < 0)
-        return r;
-    c->frame->pts = c->frame->best_effort_timestamp;
+    return r < 0 ? r : 1;
+}
+
+/* Goes on without the GPU, from the same place. */
+static int leave_gpu(cb_clip *c)
+{
+    LOGI("the GPU cannot decode this clip; using the processor");
+    av_frame_unref(c->frame);
+    avcodec_free_context(&c->dec);
+    c->gpu = false;
+    if (!(c->dec = cb_decoder_open(c->st->codecpar, c->st->time_base, 0, &c->gpu)))
+        return AVERROR_DECODER_NOT_FOUND;
+    c->again = c->shown != AV_NOPTS_VALUE;
+    return seek(c, c->again ? c->shown : c->at);
+}
+
+int cb_clip_next(cb_clip *c, double *t)
+{
+    int r;
+    do {
+        av_frame_unref(c->copy);
+        r = decode(c);
+        if (c->gpu) {
+            if (r > 0 && cb_decoder_break_after && ++c->pictures > cb_decoder_break_after)
+                r = AVERROR_EXTERNAL;
+            /* The first one shows whether it works at all. */
+            if (r < 0 || (!c->proven && (r == 0 || !picture(c)))) {
+                if ((r = leave_gpu(c)) < 0)
+                    return r;
+                av_frame_unref(c->copy);
+                r = decode(c);
+            }
+            c->proven = true;
+        }
+        if (r <= 0)
+            return r;
+        c->frame->pts = c->frame->best_effort_timestamp;
+    } while (c->again && c->frame->pts <= c->shown);
+    c->again = false;
+    c->shown = c->frame->pts;
     *t = (c->frame->pts - c->zero) * av_q2d(c->st->time_base);
     return 1;
 }
@@ -170,8 +222,8 @@ int cb_clip_next(cb_clip *c, double *t)
 static int convert(cb_clip *c, uint8_t *const *data, const int *stride, int w, int h,
                    enum AVPixelFormat fmt, int range)
 {
-    const AVFrame *f = c->frame;
-    if (!f->data[0])
+    const AVFrame *f = picture(c);
+    if (!f)
         return AVERROR(EINVAL);
     c->sws = sws_getCachedContext(c->sws, f->width, f->height, f->format, w, h, fmt,
                                   SWS_BILINEAR, NULL, NULL, NULL);
@@ -253,7 +305,8 @@ int cb_clip_sound_load(cb_clip_sound *s, const char *path, char *err, size_t err
         listener *x = &l[s->n];
         AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
         x->zero = file_start(f, st);
-        if (!(x->dec = open_decoder(st, 1)))
+        bool gpu = false;
+        if (!(x->dec = cb_decoder_open(st->codecpar, st->time_base, 1, &gpu)))
             FAIL("cannot play this kind of sound (%s)", avcodec_get_name(st->codecpar->codec_id));
         r = swr_alloc_set_opts2(&x->swr, &stereo, AV_SAMPLE_FMT_S16, CB_CLIP_RATE,
                                 &x->dec->ch_layout, x->dec->sample_fmt, x->dec->sample_rate, 0, NULL);

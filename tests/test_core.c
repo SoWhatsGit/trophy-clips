@@ -192,10 +192,12 @@ static void test_config(void)
     cb_config d;
     c.n_extra = 3;
     c.save_mb = 25;
+    c.save_passes = 3;
+    strcpy(c.save_effort, "slow");
     CHECK(cb_config_write(&c, "test_config.tmp", err, sizeof err) == 0);
     cb_config_defaults(&d);
     CHECK(cb_config_load(&d, "test_config.tmp", 0, err, sizeof err) == 0);
-    CHECK(d.seconds == c.seconds && d.save_mb == 25 && !strcmp(d.dir, c.dir) && d.n_extra == 3 && d.single);
+    CHECK(d.seconds == c.seconds && d.save_mb == 25 && d.save_passes == 3 && !strcmp(d.save_effort, "slow") && !strcmp(d.dir, c.dir) && d.n_extra == 3 && d.single);
     CHECK(!memcmp(&d.extra[1], &c.extra[1], sizeof d.extra[1]));
     remove("test_config.tmp");
 
@@ -203,7 +205,7 @@ static void test_config(void)
         "seconds=0", "seconds=abc", "seconds", "nonsense=1", "codec=vp8", "track=x",
         "track=x=app", "track=x=foo", "track==rest", "track=a=rest\ntrack=a=desktop", "track=mic=mic", "track=mix=desktop",
         "audio=stereo",
-        "container=avi", "fps=99999999999999999999",
+        "container=avi", "save_effort=huge", "save_passes=10", "fps=99999999999999999999",
     };
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
         cb_config_defaults(&c);
@@ -213,6 +215,28 @@ static void test_config(void)
     cb_config_defaults(&c);
     CHECK(cb_config_parse(&c, "track=a=rest\ntrack=b=rest", err, sizeof err) == 0);
     CHECK(cb_config_resolve(&c, err, sizeof err) == -1);
+}
+
+/* When the recording is the clip, its bitrate follows from the size limit. */
+static void test_bitrate(void)
+{
+    cb_config c;
+    char err[256];
+    cb_config_defaults(&c);
+    c.seconds = 120;
+    c.save_mb = 240;
+    CHECK(cb_config_resolve(&c, err, sizeof err) == 0);
+    CHECK(cb_config_video_kbps(&c) == c.bitrate_kbps); /* it is compressed again */
+    strcpy(c.save_codec, "copy");
+    int kbps = cb_config_video_kbps(&c);
+    double mb = (kbps + c.audio_kbps * c.n_tracks) * 125. * (c.seconds + c.keyint) / 1e6;
+    CHECK(mb < 240 && mb > 210);
+    c.bitrate_kbps = 8000; /* what was set by hand still is the most */
+    CHECK(cb_config_video_kbps(&c) == 8000);
+    c.save_mb = 0;
+    CHECK(cb_config_video_kbps(&c) == 8000);
+    c.save_mb = 1; /* hopeless, but never zero or less */
+    CHECK(cb_config_video_kbps(&c) == 500);
 }
 
 static void test_hotkey(void)
@@ -281,6 +305,7 @@ static void test_gpus(void)
 int main(void)
 {
     test_gpus();
+    test_bitrate();
     test_hotkey();
     test_ring();
     test_config();
