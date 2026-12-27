@@ -15,6 +15,13 @@ libdrm, gbm, EGL, GLES and xcb-randr with their headers. Qt 6 is optional, for t
     cmake -B build && cmake --build build -j
     ctest --test-dir build
 
+### Arch Linux
+
+    cd packaging/arch && makepkg -si
+
+This builds the last commit, installs it and gives the helper described below
+its permission, also after updates.
+
 ### Reading the screen on Linux
 
 A small helper, `clipbuf-kms`, gets the picture straight from the graphics

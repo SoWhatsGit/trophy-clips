@@ -97,6 +97,26 @@ private slots:
         QVERIFY(!c.single);
     }
 
+#ifndef Q_OS_WIN // there it is the registry, which a test should leave alone
+    void startAtLogin()
+    {
+        QVERIFY(!startsAtLogin());
+        {
+            SettingsDialog d;
+            d.findChild<QCheckBox *>("login")->setChecked(true);
+            d.accept();
+        }
+        QFile f(m_dir.path() + "/autostart/clipbuf.desktop");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("/test_gui\" --background\n"));
+        SettingsDialog d;
+        QVERIFY(d.findChild<QCheckBox *>("login")->isChecked());
+        d.findChild<QCheckBox *>("login")->setChecked(false);
+        d.accept();
+        QVERIFY(!startsAtLogin());
+    }
+#endif
+
     void pool()
     {
         SettingsDialog d;

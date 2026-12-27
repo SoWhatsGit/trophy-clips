@@ -68,7 +68,9 @@ static void helper_path(char *out, size_t n)
         *slash = 0;
     snprintf(out, n, "%s", o ? o : "");
     if (!o)
-        snprintf(out, n, "%s/clipbuf-kms", exe);
+        snprintf(out, n, "%s/clipbuf-kms", exe); /* beside us when not installed */
+    if (!o && access(out, X_OK))
+        snprintf(out, n, "%s/../lib/clipbuf/clipbuf-kms", exe);
 }
 
 static int start_helper(cb_kms *k)

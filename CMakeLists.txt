@@ -84,7 +84,7 @@ if(NOT WIN32)
   target_include_directories(clipbuf-kms PRIVATE src)
   target_compile_definitions(clipbuf-kms PRIVATE _GNU_SOURCE)
   target_link_libraries(clipbuf-kms PRIVATE PkgConfig::DRM)
-  install(TARGETS clipbuf-kms)
+  install(TARGETS clipbuf-kms DESTINATION lib/clipbuf)
 endif()
 
 if(CLIPBUF_GUI)
@@ -97,7 +97,7 @@ if(CLIPBUF_GUI)
     # Only the small shared C parts; the GUI does not link FFmpeg or PipeWire.
     add_library(clipgui STATIC
       src/gui/window.cpp src/gui/window.h src/gui/settings.cpp src/gui/settings.h
-      src/gui/link.cpp src/gui/link.h src/gui/core.h
+      src/gui/link.cpp src/gui/link.h src/gui/login.cpp src/gui/core.h
       src/core/config.c src/core/hotkey.c src/core/pool.c ${OS_SOURCES})
     target_include_directories(clipgui PUBLIC src)
     target_compile_definitions(clipgui PUBLIC ${OS_DEFS})
@@ -107,6 +107,7 @@ if(CLIPBUF_GUI)
     install(TARGETS clipbuf-gui)
     if(NOT WIN32)
       install(FILES data/clipbuf.desktop DESTINATION share/applications)
+      install(FILES data/clipbuf.svg DESTINATION share/icons/hicolor/scalable/apps)
     endif()
   else()
     message(STATUS "Qt 6 not found: skipping clipbuf-gui")

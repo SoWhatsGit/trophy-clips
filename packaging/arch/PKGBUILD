@@ -1,0 +1,36 @@
+# Run `makepkg -si` here: builds the last commit of the repository around it.
+# For the AUR, replace the source with the repository's public address.
+pkgname=clipbuf-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Keeps the last moments of your screen in memory and saves a clip on demand'
+arch=('x86_64')
+license=('unknown')
+depends=('ffmpeg' 'glibc' 'hicolor-icon-theme' 'libcap' 'libdrm' 'libgcc' 'libglvnd' 'libpipewire'
+         'libstdc++' 'libxcb' 'mesa' 'pipewire' 'qt6-base' 'systemd-libs')
+makedepends=('cmake' 'git')
+optdepends=('xdg-desktop-portal: shortcuts, and choosing a screen without the helper'
+            'nvidia-utils: encoding on NVIDIA GPUs')
+provides=('clipbuf')
+conflicts=('clipbuf')
+install=clipbuf.install
+source=("clipbuf::git+file://$(realpath "$startdir/../..")")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd clipbuf
+  printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cmake -B build -S clipbuf -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+check() {
+  ctest --test-dir build --output-on-failure
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

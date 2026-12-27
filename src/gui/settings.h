@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <QWidget>
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QKeySequenceEdit;
@@ -80,6 +81,7 @@ private:
     QComboBox *m_codec;
     QLineEdit *m_dir;
     QKeySequenceEdit *m_keys;
+    QCheckBox *m_login;
     QSpinBox *m_seconds, *m_fps, *m_limit;
     QRadioButton *m_multi, *m_single;
     QWidget *m_tracks;

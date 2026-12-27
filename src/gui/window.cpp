@@ -36,6 +36,8 @@ QString recorderLogPath()
     return QString::fromUtf8(dir) + "/recorder.log";
 }
 
+QString revealPath() { return QFileInfo(recorderLogPath()).path() + "/show-window"; }
+
 QString recorderProgram()
 {
     QString beside = QCoreApplication::applicationDirPath() + "/clipbuf";
@@ -157,6 +159,10 @@ Window::Window()
     m_link->moveToThread(&m_thread);
     connect(&m_thread, &QThread::finished, m_link, &QObject::deleteLater);
     connect(&m_poll, &QTimer::timeout, m_link, &Link::poll);
+    connect(&m_poll, &QTimer::timeout, this, [this] { // somebody started us again
+        if (QFile::remove(revealPath()))
+            reveal();
+    });
     connect(this, &Window::requestSave, m_link, &Link::save);
     connect(this, &Window::requestStop, m_link, &Link::stop);
     connect(this, &Window::requestReloadPools, m_link, &Link::reloadPools);
@@ -375,6 +381,6 @@ void Window::showEvent(QShowEvent *e)
 
 void Window::hideEvent(QHideEvent *e)
 {
-    m_poll.setInterval(2000); // only the icon needs it now
+    m_poll.setInterval(1000); // only the icon needs it now
     QMainWindow::hideEvent(e);
 }

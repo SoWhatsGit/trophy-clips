@@ -5,9 +5,9 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QLockFile>
-#include <QMessageBox>
 
 int main(int argc, char **argv)
 {
@@ -21,10 +21,16 @@ int main(int argc, char **argv)
     QLockFile lock(dir + "/gui.lock");
     lock.setStaleLockTime(0);
     if (!lock.tryLock(100) && lock.error() == QLockFile::LockFailedError) {
-        QMessageBox::information(nullptr, "clipbuf", QObject::tr("clipbuf is already open. Look for its icon in the system tray."));
+        QFile f(revealPath()); // the one that is open shows itself
+        if (!f.open(QIODevice::WriteOnly))
+            qWarning("clipbuf is already open");
         return 0;
     }
+    QFile::remove(revealPath());
     Window w;
-    w.show();
+    if (app.arguments().contains("--background"))
+        w.startOrStop();
+    else
+        w.show();
     return app.exec();
 }

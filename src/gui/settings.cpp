@@ -1,5 +1,6 @@
 #include "gui/settings.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -321,6 +322,10 @@ QWidget *SettingsDialog::videoPage()
     hint->setWordWrap(true);
     f->addRow(QString(), hint);
 #endif
+    m_login = new QCheckBox(tr("Start recording when I log in"));
+    m_login->setObjectName("login");
+    m_login->setChecked(startsAtLogin());
+    f->addRow(QString(), m_login);
     return w;
 }
 
@@ -422,6 +427,11 @@ void SettingsDialog::accept()
     QFile::remove(QString::fromUtf8(trial));
     if (bad || cb_config_write(&c, path, err, sizeof err)) {
         m_error->setText(QString::fromUtf8(err));
+        m_error->show();
+        return;
+    }
+    if (m_login->isChecked() != startsAtLogin() && !setStartsAtLogin(m_login->isChecked())) {
+        m_error->setText(tr("Saved, but starting at login could not be changed."));
         m_error->show();
         return;
     }

@@ -21,6 +21,7 @@ public:
     Window();
     ~Window() override;
     void openSettings();
+    void startOrStop();
 signals:
     void requestSave(int seconds, int maxMb);
     void requestStop();
@@ -33,7 +34,6 @@ protected:
 
 private:
     void onStatus(const Status &s);
-    void startOrStop();
     void save();
     void quit();
     void reveal();

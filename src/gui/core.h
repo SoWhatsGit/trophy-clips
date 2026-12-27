@@ -22,3 +22,7 @@ template <size_t N> void setText(char (&out)[N], const QString &s)
 QString configPath();
 QString recorderLogPath();
 QString recorderProgram();
+QString revealPath(); // when this file appears, the window shows itself
+// Starting with the session, already recording, with only the tray icon.
+bool startsAtLogin();
+bool setStartsAtLogin(bool on);

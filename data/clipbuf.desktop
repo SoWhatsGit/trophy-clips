@@ -3,5 +3,5 @@ Type=Application
 Name=clipbuf
 Comment=Save the last moments of your screen
 Exec=clipbuf-gui
-Icon=media-record
+Icon=clipbuf
 Categories=AudioVideo;Video;Recorder;
