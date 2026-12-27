@@ -29,7 +29,9 @@ static const candidate candidates[] = {
     { "h264", "amf", "h264_amf", IN_NV12, "usage=lowlatency_high_quality:rc=vbr_peak:quality=balanced" },
     { "h264", "qsv", "h264_qsv", IN_NV12, "preset=medium:async_depth=4" },
     { "h264", "vaapi", "h264_vaapi", IN_VAAPI, "rc_mode=VBR" },
-    { "h264", "software", "libx264", IN_YUV420P, "preset=veryfast" },
+    /* Otherwise it holds back frames, up to a second of them where there are many
+     * threads, and a clip would lack its last moments. */
+    { "h264", "software", "libx264", IN_YUV420P, "preset=veryfast:tune=zerolatency" },
     { "hevc", "nvenc", "hevc_nvenc", IN_BGR0, "preset=p4:tune=hq:rc=vbr:spatial-aq=1:delay=0" },
     { "hevc", "amf", "hevc_amf", IN_NV12, "usage=lowlatency_high_quality:rc=vbr_peak:quality=balanced" },
     { "hevc", "qsv", "hevc_qsv", IN_NV12, "preset=medium:async_depth=4" },

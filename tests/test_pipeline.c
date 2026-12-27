@@ -188,6 +188,11 @@ int main(int argc, char **argv)
     /* The clip may start in the middle of a flash, so compare from the end. */
     int n = v.n < a.n ? v.n : a.n;
     bad = n < 4;
+    /* The last moments count most: the encoder must not still be holding them. */
+    if (a.end - v.end > 0.15) {
+        printf("the picture ends %.2f s before the sound\n", a.end - v.end);
+        bad = 1;
+    }
     for (int i = 1; i <= n; i++) {
         double tv = v.at[v.n - i], ta = a.at[a.n - i];
         if (tv < 0.05)
