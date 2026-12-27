@@ -37,7 +37,9 @@ People may be using the computer meanwhile:
 * Run one job at a time, with low priority and a limit on CPU and memory.
   SVT-AV1 with `lp=6` needs many gigabytes.
 * Tests make no sound and do not record other programs. For audio work, start a
-  separate PipeWire with its own `XDG_RUNTIME_DIR`.
+  separate PipeWire with its own `XDG_RUNTIME_DIR`, `XDG_STATE_HOME` and
+  `XDG_CONFIG_HOME`: without the last two, WirePlumber saves the test's devices
+  as the user's defaults.
 * No VAAPI encoding or decoding tests on a GPU that drives the screen: a small
   clip hung an AMD encoder and reset the desktop. Tests set
   `TROPHY_DECODER=cuda` for this reason; keep that.
