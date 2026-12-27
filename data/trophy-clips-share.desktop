@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Trim and share with Trophy
+Comment=Cut a clip and get a link to it
+Exec=trophy-clips-share %f
+Icon=trophy-clips
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;
+NoDisplay=true

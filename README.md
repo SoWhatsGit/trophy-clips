@@ -10,7 +10,8 @@ which has neither Desktop Duplication nor sound capture of single applications.
 ## Build
 
 Needs CMake, a C17 compiler, FFmpeg, PipeWire, libsystemd (or elogind/basu),
-libdrm, gbm, EGL, GLES and xcb-randr with their headers. Qt 6 is optional, for the GUI.
+libdrm, gbm, EGL, GLES and xcb-randr with their headers. Qt 6 is optional, for the GUI,
+and its Multimedia module for the sharing window.
 
     cmake -B build && cmake --build build -j
     ctest --test-dir build
@@ -64,6 +65,23 @@ separate program and keeps going without it.
 Settings live in `~/.config/trophy-clips/config`, or `%APPDATA%\trophy-clips\config`, as `key = value`, with the names of
 the options in `trophy-clips help`.
 
+### Trimming and sharing
+
+`trophy-clips-share clip.mp4`, or "Trim and share" in the window, plays a clip,
+cuts a part out of it, mixes the tracks you tick, and either saves the copy or
+uploads it and puts the link on your clipboard. Copies are H.264, which plays in
+browsers and chats; the original stays as it is.
+
+Uploads go to a public service without an account, so anyone with the link can
+watch. Nothing is sent before you press "Get a link".
+
+| Service | Largest file | Kept |
+|---|---|---|
+| [qu.ax](https://qu.ax/tos) | 256 MB | 7 days, 30 days, or as long as they can |
+| [ayaya.beauty](https://ayaya.beauty) | 2 GB | 14 days |
+| [pomf.lain.la](https://pomf.lain.la/f/faq.html) | 1 GB | for good; removed only by e-mail |
+| [Litterbox](https://litterbox.catbox.moe/faq.php) | 1 GB | 3 days |
+
 ### Audio tracks
 
 `audio = single` records one track: everything you hear, plus the microphone.
@@ -102,7 +120,7 @@ one click in the GUI. That also works while recording:
 
     src/core        portable: config, ring, encoders, compressor, muxer, IPC
     src/platform    what a platform implements, and linux/ and windows/
-    src/cli, src/gui
+    src/cli, src/gui, src/share
 
 ## License
 

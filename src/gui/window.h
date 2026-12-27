@@ -22,6 +22,7 @@ public:
     Window();
     ~Window() override;
     void openSettings();
+    void openShare();
     void startOrStop();
 signals:
     void requestSave(int seconds, int maxMb);
@@ -56,7 +57,7 @@ private:
     QProgressBar *m_buffer, *m_progress;
     QSpinBox *m_seconds, *m_mb;
     QCheckBox *m_limit;
-    QPushButton *m_save, *m_toggle, *m_show;
+    QPushButton *m_save, *m_toggle, *m_show, *m_share;
     QSystemTrayIcon m_tray;
     QAction *m_traySave, *m_trayToggle;
 };

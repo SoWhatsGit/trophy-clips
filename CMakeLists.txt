@@ -68,12 +68,14 @@ if(WIN32)
     file(GLOB DLLS "${DIR}/bin/avcodec-*.dll" "${DIR}/bin/avformat-*.dll" "${DIR}/bin/avfilter-*.dll"
       "${DIR}/bin/avutil-*.dll" "${DIR}/bin/swscale-*.dll" "${DIR}/bin/swresample-*.dll"
       "${DIR}/bin/Qt6Core.dll" "${DIR}/bin/Qt6Gui.dll" "${DIR}/bin/Qt6Widgets.dll"
+      "${DIR}/bin/Qt6Network.dll" "${DIR}/bin/Qt6Multimedia.dll"
       "${DIR}/bin/libc++.dll" "${DIR}/bin/libunwind.dll" "${DIR}/bin/libwinpthread-1.dll")
     install(FILES ${DLLS} DESTINATION .)
     if(EXISTS "${DIR}/LICENSE.txt" AND EXISTS "${DIR}/include/libavcodec")
       install(FILES "${DIR}/LICENSE.txt" DESTINATION . RENAME LICENSE-FFmpeg.txt)
     endif()
-    foreach(PLUGIN platforms/qwindows.dll styles/qmodernwindowsstyle.dll)
+    foreach(PLUGIN platforms/qwindows.dll styles/qmodernwindowsstyle.dll tls/qschannelbackend.dll
+        multimedia/windowsmediaplugin.dll)
       if(EXISTS "${DIR}/plugins/${PLUGIN}")
         get_filename_component(SUB ${PLUGIN} DIRECTORY)
         install(FILES "${DIR}/plugins/${PLUGIN}" DESTINATION ${SUB})
@@ -114,6 +116,26 @@ if(TROPHY_GUI)
       install(FILES data/trophy-clips.desktop DESTINATION share/applications)
       install(FILES data/trophy-clips.svg DESTINATION share/icons/hicolor/scalable/apps)
     endif()
+
+    # A program of its own, so that the one in the tray stays small.
+    find_package(Qt6 6.4 QUIET OPTIONAL_COMPONENTS Multimedia Network)
+    pkg_check_modules(AVPLAY IMPORTED_TARGET libavcodec libavformat libavutil libswscale libswresample)
+    if(TARGET Qt6::Multimedia AND TARGET Qt6::Network AND AVPLAY_FOUND)
+      add_library(clipshare STATIC
+        src/share/window.cpp src/share/window.h src/share/player.cpp src/share/player.h
+        src/share/timeline.cpp src/share/timeline.h src/share/upload.cpp src/share/upload.h
+        src/core/clip.c)
+      target_compile_definitions(clipshare PUBLIC TROPHY_VERSION="${PROJECT_VERSION}")
+      target_link_libraries(clipshare PUBLIC clipgui Qt6::Multimedia Qt6::Network PkgConfig::AVPLAY)
+      add_executable(trophy-clips-share WIN32 src/share/main.cpp ${MANIFEST})
+      target_link_libraries(trophy-clips-share PRIVATE clipshare)
+      install(TARGETS trophy-clips-share)
+      if(NOT WIN32)
+        install(FILES data/trophy-clips-share.desktop DESTINATION share/applications)
+      endif()
+    else()
+      message(STATUS "Qt 6 Multimedia or Network not found: skipping trophy-clips-share")
+    endif()
   else()
     message(STATUS "Qt 6 not found: skipping trophy-clips-gui")
   endif()
@@ -129,6 +151,12 @@ add_executable(test_pipeline tests/test_pipeline.c ${MANIFEST})
 target_link_libraries(test_pipeline PRIVATE clipcore)
 add_test(NAME pipeline COMMAND test_pipeline ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software)
 
+if(TARGET clipshare)
+  add_executable(test_share tests/test_share.cpp)
+  target_link_libraries(test_share PRIVATE clipshare PkgConfig::AV Qt6::Test)
+  add_test(NAME share COMMAND test_share)
+  set_tests_properties(share PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
 if(TARGET clipgui)
   add_executable(test_gui tests/test_gui.cpp)
   target_link_libraries(test_gui PRIVATE clipgui Qt6::Test)

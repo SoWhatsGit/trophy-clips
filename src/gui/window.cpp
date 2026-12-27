@@ -20,6 +20,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -39,14 +40,22 @@ QString recorderLogPath()
 
 QString revealPath() { return QFileInfo(recorderLogPath()).path() + "/show-window"; }
 
-QString recorderProgram()
+static QString program(const QString &name)
 {
-    QString beside = QCoreApplication::applicationDirPath() + "/trophy-clips";
+    QString beside = QCoreApplication::applicationDirPath() + '/' + name;
 #ifdef Q_OS_WIN
     beside += ".exe";
 #endif
-    return QFileInfo::exists(beside) ? beside : QStringLiteral("trophy-clips");
+    return QFileInfo::exists(beside) ? beside : QStandardPaths::findExecutable(name);
 }
+
+QString recorderProgram()
+{
+    QString p = program("trophy-clips");
+    return p.isEmpty() ? QStringLiteral("trophy-clips") : p;
+}
+
+QString shareProgram() { return program("trophy-clips-share"); }
 
 static QIcon dot(bool recording)
 {
@@ -125,6 +134,10 @@ Window::Window()
     auto *last = new QHBoxLayout;
     last->addWidget(m_message, 1);
     last->addWidget(m_show);
+    m_share = new QPushButton(tr("Trim and share…"));
+    m_share->setObjectName("shareClip");
+    m_share->setVisible(!shareProgram().isEmpty());
+    last->addWidget(m_share);
     box->addLayout(last);
     box->addStretch(1);
     setCentralWidget(w);
@@ -134,6 +147,7 @@ Window::Window()
     connect(m_save, &QPushButton::clicked, this, &Window::save);
     connect(m_toggle, &QPushButton::clicked, this, &Window::startOrStop);
     connect(settings, &QPushButton::clicked, this, &Window::openSettings);
+    connect(m_share, &QPushButton::clicked, this, &Window::openShare);
     connect(m_show, &QPushButton::clicked, this, [this] {
         QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(m_clip).path()));
     });
@@ -144,6 +158,8 @@ Window::Window()
     m_trayToggle = menu->addAction(QString(), this, &Window::startOrStop);
     menu->addSeparator();
     menu->addAction(tr("Open Trophy"), this, &Window::reveal);
+    if (!shareProgram().isEmpty())
+        menu->addAction(tr("Trim and share…"), this, &Window::openShare);
     menu->addAction(tr("Settings…"), this, &Window::openSettings);
     menu->addAction(tr("Quit"), this, &Window::quit);
     m_tray.setContextMenu(menu);
@@ -333,6 +349,14 @@ void Window::openSettings()
     connect(d, &SettingsDialog::poolChanged, this, &Window::requestReloadPools);
     connect(d, &QDialog::accepted, this, &Window::readDefaults);
     d->show();
+}
+
+// With the last clip, or asking for one.
+void Window::openShare()
+{
+    if (!QProcess::startDetached(shareProgram(), QFileInfo::exists(m_clip) ? QStringList(m_clip)
+                                                                           : QStringList()))
+        say(tr("Cannot start %1.").arg(shareProgram()));
 }
 
 void Window::reveal()
