@@ -3,16 +3,16 @@
 
 #include "gui/core.h"
 
+#include <QComboBox>
 #include <QDialog>
+#include <QKeySequenceEdit>
 #include <QList>
 #include <QProcess>
 #include <QTimer>
 #include <QWidget>
 
 class QCheckBox;
-class QComboBox;
 class QLabel;
-class QKeySequenceEdit;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
@@ -20,11 +20,66 @@ class QRadioButton;
 class QSpinBox;
 class QVBoxLayout;
 
+// Looks every two seconds which applications are playing sound.
+class RunningApps : public QObject {
+    Q_OBJECT
+public:
+    explicit RunningApps(QObject *parent);
+    ~RunningApps() override;
+    const QStringList &apps() const { return m_apps; }
+signals:
+    void updated(const QStringList &apps);
+
+private:
+    void look();
+
+    QProcess m_tool;
+    QTimer m_timer;
+    QStringList m_apps;
+};
+
+// Pick a running application or type a name; or several, with commas between.
+class AppPicker : public QComboBox {
+    Q_OBJECT
+public:
+    explicit AppPicker(bool several, QWidget *parent = nullptr);
+    void offer(const QStringList &apps);
+    void showPopup() override;
+
+protected:
+    void keyPressEvent(QKeyEvent *e) override;
+    void wheelEvent(QWheelEvent *e) override;
+
+private:
+    bool m_several;
+    QString m_before; // the text when the list was opened
+};
+
+// Takes one shortcut. Qt's own goes blank at any key, even Ctrl by itself, and
+// stays so if the rest never comes because another program has that shortcut.
+class ShortcutEdit : public QKeySequenceEdit {
+    Q_OBJECT
+public:
+    explicit ShortcutEdit(const QKeySequence &keys, QWidget *parent = nullptr);
+signals:
+    void problem(const QString &text); // empty: none any more
+
+protected:
+    void keyPressEvent(QKeyEvent *e) override;
+    void keyReleaseEvent(QKeyEvent *e) override;
+    void focusOutEvent(QFocusEvent *e) override;
+
+private:
+    void showHeld();
+
+    Qt::KeyboardModifiers m_held, m_alone; // now; and since the last other key
+};
+
 // Edits one pool. Changes are saved, and reach a running recorder, at once.
 class PoolEditor : public QWidget {
     Q_OBJECT
 public:
-    explicit PoolEditor(const QString &pool, QWidget *parent = nullptr);
+    PoolEditor(const QString &pool, RunningApps *running, QWidget *parent = nullptr);
     ~PoolEditor() override;
 signals:
     void changed();
@@ -32,23 +87,22 @@ signals:
 private:
     void reload();
     void edit(const QString &app, bool add);
-    void refreshApps();
+    void offer();
 
     QString m_name;
     cb_pool m_pool = {};
     QListWidget *m_list;
-    QComboBox *m_new;
+    RunningApps *m_running;
+    AppPicker *m_new;
     QPushButton *m_remove;
     QLabel *m_hint;
-    QProcess m_apps;
-    QTimer m_timer;
 };
 
 // One of the tracks after the fixed ones.
 class TrackRow : public QWidget {
     Q_OBJECT
 public:
-    explicit TrackRow(const cb_track_cfg &t, QWidget *parent = nullptr);
+    TrackRow(const cb_track_cfg &t, RunningApps *running, QWidget *parent = nullptr);
     void setNumber(int n);
     cb_track_cfg value() const;
 signals:
@@ -58,7 +112,8 @@ signals:
 private:
     void sourceChanged();
     QLabel *m_number;
-    QLineEdit *m_name, *m_match;
+    QLineEdit *m_name, *m_pool;
+    AppPicker *m_apps;
     QComboBox *m_source;
     QPushButton *m_edit;
 };
@@ -78,10 +133,11 @@ private:
     void renumber();
 
     cb_config m_cfg;
+    RunningApps *m_running;
     QLabel *m_error;
     QComboBox *m_how, *m_codec, *m_quality, *m_effort;
     QLineEdit *m_dir;
-    QKeySequenceEdit *m_keys;
+    ShortcutEdit *m_keys;
     QCheckBox *m_login;
     QSpinBox *m_seconds, *m_fps, *m_limit, *m_passes;
     QRadioButton *m_multi, *m_single;

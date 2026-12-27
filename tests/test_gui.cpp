@@ -8,6 +8,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -98,7 +99,32 @@ private slots:
         QVERIFY(d.isVisible());
         QVERIFY(!d.findChild<QLabel *>("error")->text().isEmpty());
         QVERIFY(!QFile::exists(configPath()));
-        d.findChild<QLineEdit *>("trackMatch")->setText("discord, vesktop");
+        auto *apps = d.findChild<QComboBox *>("trackApps");
+        const QStringList playing = { "discord_media.exe", "firefox.exe" };
+        emit d.findChild<RunningApps *>()->updated(playing);
+        QCOMPARE(apps->count(), 2);
+        QCOMPARE(apps->currentText(), ""); // offered, not chosen
+        QCoreApplication::processEvents(); // lays out the new row
+        QVERIFY(apps->isVisible() && apps->width() > 100);
+        shot(&d, "track");
+        apps->showPopup();
+        apps->hidePopup();
+        auto pick = [apps](int i) { // as a click in the open list does
+            apps->showPopup();
+            apps->hidePopup();
+            apps->setCurrentIndex(i);
+            emit apps->activated(i);
+        };
+        apps->setEditText("vesktop, disc");
+        pick(0);
+        QCOMPARE(apps->currentText(), "vesktop, discord_media.exe");
+        pick(1);
+        pick(1);
+        QCOMPARE(apps->currentText(), "vesktop, discord_media.exe, firefox.exe");
+        QTest::keyClicks(apps, ", x");
+        emit d.findChild<RunningApps *>()->updated({ "firefox.exe" });
+        QCOMPARE(apps->currentText(), "vesktop, discord_media.exe, firefox.exe, x");
+        apps->setEditText("discord, vesktop");
         d.accept();
         QCOMPARE(d.result(), int(QDialog::Accepted));
         QVERIFY(!d.isVisible()); // in Wine, only with a display
@@ -113,6 +139,46 @@ private slots:
         QCOMPARE(c.extra[0].name, "discord");
         QCOMPARE(c.extra[0].match, "discord, vesktop");
         QVERIFY(!c.single);
+    }
+
+    void shortcut()
+    {
+        SettingsDialog d;
+        d.show();
+        auto *keys = d.findChild<QKeySequenceEdit *>("keys");
+        auto now = [&] { return keys->keySequence().toString(QKeySequence::PortableText); };
+        QCOMPARE(now(), "Alt+F10");
+
+        // Another program's shortcut: only Ctrl gets here, and what was set stays.
+        QTest::keyPress(keys, Qt::Key_Control);
+        QTest::keyRelease(keys, Qt::Key_Control, Qt::ControlModifier);
+        QCOMPARE(now(), "Alt+F10");
+        auto *problem = d.findChild<QLabel *>("keysProblem");
+        QVERIFY(problem->isVisible() && problem->text().contains("Only Ctrl arrived"));
+        shot(&d, "shortcut");
+
+        QTest::keyPress(keys, Qt::Key_Control);
+        QTest::keyPress(keys, Qt::Key_F9, Qt::ControlModifier);
+        QTest::keyRelease(keys, Qt::Key_F9, Qt::ControlModifier);
+        QTest::keyRelease(keys, Qt::Key_Control, Qt::ControlModifier);
+        QCOMPARE(now(), "Ctrl+F9");
+        QVERIFY(!problem->isVisible());
+        // at once a second try replaces the first, not "Ctrl+F9, Ctrl+K"
+        QTest::keyClick(keys, Qt::Key_K, Qt::ControlModifier);
+        QCOMPARE(now(), "Ctrl+K");
+
+        // what cannot be a shortcut changes nothing
+        QTest::keyClick(keys, Qt::Key_S);
+        QCOMPARE(now(), "Ctrl+K");
+        QTest::keyClick(keys, Qt::Key_Left, Qt::ControlModifier);
+        QCOMPARE(now(), "Ctrl+K");
+
+        QTest::keyClick(keys, Qt::Key_Backspace); // none, on purpose
+        QCOMPARE(now(), "");
+        QTest::keyClick(keys, Qt::Key_F9, Qt::ControlModifier);
+        QTest::keyClick(keys, Qt::Key_Return); // Save, as anywhere else
+        QCOMPARE(d.result(), int(QDialog::Accepted));
+        QCOMPARE(read().shortcut, "Ctrl+F9");
     }
 
     void instant()

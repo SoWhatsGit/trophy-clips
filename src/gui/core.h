@@ -4,6 +4,7 @@
 
 extern "C" {
 #include "core/config.h"
+#include "core/hotkey.h"
 #include "core/ipc.h"
 #include "core/os.h"
 #include "core/pool.h"

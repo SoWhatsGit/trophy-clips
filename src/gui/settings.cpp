@@ -9,7 +9,7 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
-#include <QKeySequenceEdit>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -20,9 +20,193 @@
 #include <QTabWidget>
 #include <QVBoxLayout>
 
+// ---- RunningApps
+
+RunningApps::RunningApps(QObject *parent) : QObject(parent)
+{
+    // The command line tool knows what is playing, even while not recording.
+    connect(&m_tool, &QProcess::finished, this, [this] {
+        m_apps.clear();
+        for (const QByteArray &line : m_tool.readAllStandardOutput().split('\n')) {
+            QString app = QString::fromUtf8(line.split('\t').first());
+            if (!app.isEmpty() && !m_apps.contains(app))
+                m_apps << app;
+        }
+        emit updated(m_apps);
+    });
+    connect(&m_timer, &QTimer::timeout, this, &RunningApps::look);
+    m_timer.start(2000);
+    look();
+}
+
+RunningApps::~RunningApps()
+{
+    m_tool.disconnect(this);
+    m_tool.kill();
+    m_tool.waitForFinished(500);
+}
+
+void RunningApps::look()
+{
+    if (m_tool.state() == QProcess::NotRunning)
+        m_tool.start(recorderProgram(), { "apps", "--plain" });
+}
+
+// ---- AppPicker
+
+AppPicker::AppPicker(bool several, QWidget *parent) : QComboBox(parent), m_several(several)
+{
+    setEditable(true);
+    setInsertPolicy(QComboBox::NoInsert);
+    lineEdit()->setPlaceholderText(several ? tr("Pick or type names")
+                                           : tr("Pick a running application or type a name"));
+    if (!several)
+        return;
+    setCompleter(nullptr); // it would turn "discord" into one of Discord's programs
+    connect(this, &QComboBox::activated, this, [this](int i) {
+        const QString app = itemText(i);
+        QStringList all;
+        for (const QString &s : m_before.split(','))
+            if (!s.trimmed().isEmpty())
+                all << s.trimmed();
+        if (!all.isEmpty() && app.contains(all.last(), Qt::CaseInsensitive))
+            all.removeLast(); // the start of a name, now complete
+        if (!all.contains(app, Qt::CaseInsensitive))
+            all << app;
+        setCurrentIndex(-1);
+        setEditText(all.join(", "));
+        m_before = currentText();
+    });
+    connect(lineEdit(), &QLineEdit::textEdited, this, [this](const QString &s) { m_before = s; });
+}
+
+void AppPicker::offer(const QStringList &apps)
+{
+    QStringList shown;
+    for (int i = 0; i < count(); i++)
+        shown << itemText(i);
+    if (apps == shown || view()->isVisible())
+        return;
+    const QString typed = currentText(); // refilling must not eat it
+    const int cursor = lineEdit()->cursorPosition();
+    clear();
+    addItems(apps);
+    setCurrentIndex(-1);
+    setEditText(typed);
+    lineEdit()->setCursorPosition(cursor);
+}
+
+void AppPicker::showPopup()
+{
+    m_before = currentText();
+    QComboBox::showPopup();
+}
+
+// Only the open list picks: a turn of the wheel must not replace what was typed.
+void AppPicker::keyPressEvent(QKeyEvent *e)
+{
+    if (e->key() == Qt::Key_Up || e->key() == Qt::Key_Down)
+        showPopup();
+    else
+        QComboBox::keyPressEvent(e);
+}
+
+void AppPicker::wheelEvent(QWheelEvent *e) { e->ignore(); }
+
+// ---- ShortcutEdit
+
+static Qt::KeyboardModifier modifier(int key)
+{
+    switch (key) {
+    case Qt::Key_Control: return Qt::ControlModifier;
+    case Qt::Key_Shift: return Qt::ShiftModifier;
+    case Qt::Key_Alt: return Qt::AltModifier;
+    case Qt::Key_Meta:
+    case Qt::Key_Super_L:
+    case Qt::Key_Super_R: return Qt::MetaModifier;
+    default: return Qt::NoModifier;
+    }
+}
+
+// "Ctrl+Shift+"
+static QString modifierText(Qt::KeyboardModifiers m)
+{
+    QString s = QKeySequence(QKeyCombination(m, Qt::Key_A)).toString(QKeySequence::NativeText);
+    s.chop(1);
+    return s;
+}
+
+ShortcutEdit::ShortcutEdit(const QKeySequence &keys, QWidget *parent) : QKeySequenceEdit(keys, parent)
+{
+    setClearButtonEnabled(true);
+}
+
+void ShortcutEdit::showHeld()
+{
+    if (m_held)
+        findChild<QLineEdit *>()->setText(modifierText(m_held));
+    else
+        setKeySequence(keySequence()); // shows it again
+}
+
+void ShortcutEdit::keyPressEvent(QKeyEvent *e)
+{
+    const int key = e->key();
+    if (Qt::KeyboardModifier m = modifier(key)) {
+        m_held = (e->modifiers() | m) & ~Qt::KeyboardModifiers(Qt::KeypadModifier);
+        m_alone = m_held;
+        showHeld();
+        return;
+    }
+    if (!key || key == Qt::Key_unknown || key == Qt::Key_AltGr)
+        return;
+    m_held = m_alone = {};
+    if (!e->modifiers() && (key == Qt::Key_Backspace || key == Qt::Key_Delete)) {
+        clear();
+        emit problem(QString());
+        return;
+    }
+    if (!(e->modifiers() & ~Qt::KeyboardModifiers(Qt::KeypadModifier)) &&
+        (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape)) {
+        showHeld();
+        e->ignore(); // the dialog's
+        return;
+    }
+    const QKeySequence before = keySequence();
+    clear();
+    QKeySequenceEdit::keyPressEvent(e); // knows which key makes a "!" on this keyboard
+    const QKeySequence now = keySequence();
+    char err[160] = "";
+    cb_hotkey h;
+    const bool ok = !now.isEmpty() &&
+        cb_hotkey_parse(&h, now.toString(QKeySequence::PortableText).toUtf8(), err, sizeof err) > 0;
+    setKeySequence(ok ? now : before); // also ends Qt's wait for a second stroke
+    emit problem(ok || *err ? QString::fromUtf8(err) : tr("That key cannot be used here."));
+}
+
+void ShortcutEdit::keyReleaseEvent(QKeyEvent *e)
+{
+    if (Qt::KeyboardModifier m = modifier(e->key()); m && m_held) {
+        m_held &= ~Qt::KeyboardModifiers(m);
+        showHeld();
+        if (!m_held)
+            emit problem(tr("Only %1 arrived here. If you pressed another key with it, a program "
+                            "already uses that shortcut: try a different one.")
+                             .arg(modifierText(m_alone).chopped(1)));
+    }
+    e->accept();
+}
+
+void ShortcutEdit::focusOutEvent(QFocusEvent *e)
+{
+    m_held = m_alone = {};
+    QKeySequenceEdit::focusOutEvent(e);
+}
+
 // ---- PoolEditor
 
-PoolEditor::PoolEditor(const QString &pool, QWidget *parent) : QWidget(parent), m_name(pool)
+PoolEditor::PoolEditor(const QString &pool, RunningApps *running, QWidget *parent)
+    : QWidget(parent), m_name(pool), m_running(running)
 {
     m_list = new QListWidget;
     m_list->setObjectName("poolList");
@@ -31,11 +215,8 @@ PoolEditor::PoolEditor(const QString &pool, QWidget *parent) : QWidget(parent), 
     m_hint = new QLabel(tr("Empty for now, so this track gets every application that no other "
                            "track has."));
     m_hint->setWordWrap(true);
-    m_new = new QComboBox;
+    m_new = new AppPicker(false);
     m_new->setObjectName("poolNew");
-    m_new->setEditable(true);
-    m_new->setInsertPolicy(QComboBox::NoInsert);
-    m_new->lineEdit()->setPlaceholderText(tr("Pick a running application or type a name"));
     auto *add = new QPushButton(tr("Add"));
     add->setObjectName("poolAdd");
     add->setAutoDefault(false);
@@ -61,43 +242,20 @@ PoolEditor::PoolEditor(const QString &pool, QWidget *parent) : QWidget(parent), 
     connect(m_list, &QListWidget::currentRowChanged, this,
             [this](int r) { m_remove->setEnabled(r >= 0); });
 
-    // The command line tool knows what is playing, even while not recording.
-    connect(&m_apps, &QProcess::finished, this, [this] {
-        QStringList apps;
-        for (const QByteArray &line : m_apps.readAllStandardOutput().split('\n')) {
-            QString app = QString::fromUtf8(line.split('\t').first());
-            if (!app.isEmpty() && !apps.contains(app) && !cb_pool_has(&m_pool, app.toUtf8()))
-                apps << app;
-        }
-        QStringList shown;
-        for (int i = 0; i < m_new->count(); i++)
-            shown << m_new->itemText(i);
-        if (apps == shown || m_new->view()->isVisible())
-            return;
-        QString typed = m_new->currentText(); // refilling must not eat it
-        m_new->clear();
-        m_new->addItems(apps);
-        m_new->setCurrentIndex(-1);
-        m_new->setEditText(typed);
-    });
-    connect(&m_timer, &QTimer::timeout, this, &PoolEditor::refreshApps);
-    m_timer.start(2000);
+    connect(m_running, &RunningApps::updated, this, &PoolEditor::offer);
     reload();
-    refreshApps();
+    offer();
 }
 
-PoolEditor::~PoolEditor()
-{
-    m_apps.disconnect(this);
-    m_apps.kill();
-    m_apps.waitForFinished(500);
-    cb_pool_free(&m_pool);
-}
+PoolEditor::~PoolEditor() { cb_pool_free(&m_pool); }
 
-void PoolEditor::refreshApps()
+void PoolEditor::offer()
 {
-    if (m_apps.state() == QProcess::NotRunning)
-        m_apps.start(recorderProgram(), { "apps", "--plain" });
+    QStringList apps;
+    for (const QString &app : m_running->apps())
+        if (!cb_pool_has(&m_pool, app.toUtf8()))
+            apps << app;
+    m_new->offer(apps);
 }
 
 void PoolEditor::reload()
@@ -148,7 +306,7 @@ static const struct { cb_source source; const char *label; } kSources[] = {
     { CB_SRC_DESKTOP, QT_TRANSLATE_NOOP("TrackRow", "Everything") },
 };
 
-TrackRow::TrackRow(const cb_track_cfg &t, QWidget *parent) : QWidget(parent)
+TrackRow::TrackRow(const cb_track_cfg &t, RunningApps *running, QWidget *parent) : QWidget(parent)
 {
     m_number = new QLabel;
     m_name = new QLineEdit(QString::fromUtf8(t.name));
@@ -160,8 +318,19 @@ TrackRow::TrackRow(const cb_track_cfg &t, QWidget *parent) : QWidget(parent)
     for (const auto &s : kSources)
         m_source->addItem(tr(s.label), int(s.source));
     m_source->setCurrentIndex(m_source->findData(int(t.source)));
-    m_match = new QLineEdit(QString::fromUtf8(t.match));
-    m_match->setObjectName("trackMatch");
+    m_apps = new AppPicker(true);
+    m_apps->setObjectName("trackApps");
+    m_apps->setToolTip(tr("Part of the application's name; commas between several"));
+    m_apps->offer(running->apps());
+    connect(running, &RunningApps::updated, m_apps, &AppPicker::offer);
+    m_pool = new QLineEdit;
+    m_pool->setObjectName("trackPool");
+    m_pool->setPlaceholderText(tr("Pool name"));
+    m_pool->setToolTip(tr("Letters, digits, - and _"));
+    if (t.source == CB_SRC_APP)
+        m_apps->setEditText(QString::fromUtf8(t.match));
+    else if (t.source == CB_SRC_POOL)
+        m_pool->setText(QString::fromUtf8(t.match));
     m_edit = new QPushButton(tr("Edit…"));
     m_edit->setAutoDefault(false);
     auto *del = new QPushButton(tr("Remove"));
@@ -173,21 +342,19 @@ TrackRow::TrackRow(const cb_track_cfg &t, QWidget *parent) : QWidget(parent)
     row->addWidget(m_number);
     row->addWidget(m_name);
     row->addWidget(m_source);
-    row->addWidget(m_match, 1);
+    row->addWidget(m_apps, 1);
+    row->addWidget(m_pool, 1);
     row->addWidget(m_edit);
     row->addWidget(del);
 
-    connect(m_source, &QComboBox::activated, this, [this] {
-        m_match->clear();
-        sourceChanged();
-    });
-    connect(m_match, &QLineEdit::textChanged, this, &TrackRow::sourceChanged);
+    connect(m_source, &QComboBox::activated, this, &TrackRow::sourceChanged);
+    connect(m_pool, &QLineEdit::textChanged, this, &TrackRow::sourceChanged);
     connect(del, &QPushButton::clicked, this, [this] { emit removed(this); });
-    connect(m_edit, &QPushButton::clicked, this, [this] {
+    connect(m_edit, &QPushButton::clicked, this, [this, running] {
         QDialog d(this);
-        d.setWindowTitle(tr("Pool %1").arg(m_match->text().trimmed()));
+        d.setWindowTitle(tr("Pool %1").arg(m_pool->text().trimmed()));
         auto *box = new QVBoxLayout(&d);
-        auto *pool = new PoolEditor(m_match->text().trimmed());
+        auto *pool = new PoolEditor(m_pool->text().trimmed(), running);
         connect(pool, &PoolEditor::changed, this, &TrackRow::poolChanged);
         auto *close = new QDialogButtonBox(QDialogButtonBox::Close);
         connect(close, &QDialogButtonBox::rejected, &d, &QDialog::reject);
@@ -202,13 +369,10 @@ TrackRow::TrackRow(const cb_track_cfg &t, QWidget *parent) : QWidget(parent)
 void TrackRow::sourceChanged()
 {
     int s = m_source->currentData().toInt();
-    m_match->setVisible(s == CB_SRC_APP || s == CB_SRC_POOL);
-    m_match->setPlaceholderText(s == CB_SRC_POOL ? tr("Pool name") : tr("discord, mumble"));
-    m_match->setToolTip(s == CB_SRC_POOL
-                            ? tr("Letters, digits, - and _")
-                            : tr("Part of the application's name; commas between several"));
+    m_apps->setVisible(s == CB_SRC_APP);
+    m_pool->setVisible(s == CB_SRC_POOL);
     m_edit->setVisible(s == CB_SRC_POOL);
-    m_edit->setEnabled(cb_pool_name_ok(m_match->text().trimmed().toUtf8()));
+    m_edit->setEnabled(cb_pool_name_ok(m_pool->text().trimmed().toUtf8()));
 }
 
 void TrackRow::setNumber(int n) { m_number->setText(tr("Track %1").arg(n)); }
@@ -218,8 +382,10 @@ cb_track_cfg TrackRow::value() const
     cb_track_cfg t = {};
     setText(t.name, m_name->text());
     t.source = cb_source(m_source->currentData().toInt());
-    if (t.source == CB_SRC_APP || t.source == CB_SRC_POOL)
-        setText(t.match, m_match->text());
+    if (t.source == CB_SRC_APP)
+        setText(t.match, m_apps->currentText());
+    else if (t.source == CB_SRC_POOL)
+        setText(t.match, m_pool->text());
     return t;
 }
 
@@ -259,6 +425,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
     cb_config_defaults(&m_cfg);
     int bad = cb_config_load(&m_cfg, configPath().toUtf8(), 1, err, sizeof err);
 
+    m_running = new RunningApps(this);
     auto *tabs = new QTabWidget;
     tabs->setObjectName("tabs");
     tabs->addTab(videoPage(), tr("Video"));
@@ -342,12 +509,20 @@ QWidget *SettingsDialog::videoPage()
     f->addRow(tr("Quality:"), m_quality);
     f->addRow(tr("Effort:"), m_effort);
     f->addRow(tr("Passes:"), m_passes);
-    m_keys = new QKeySequenceEdit(QKeySequence(QString::fromUtf8(m_cfg.shortcut),
-                                               QKeySequence::PortableText));
+    m_keys = new ShortcutEdit(QKeySequence(QString::fromUtf8(m_cfg.shortcut),
+                                           QKeySequence::PortableText));
     m_keys->setObjectName("keys");
-    m_keys->setClearButtonEnabled(true);
+    auto *problem = new QLabel;
+    problem->setObjectName("keysProblem");
+    problem->setWordWrap(true);
+    problem->hide();
+    connect(m_keys, &ShortcutEdit::problem, problem, [problem](const QString &text) {
+        problem->setText(text);
+        problem->setVisible(!text.isEmpty());
+    });
     f->addRow(tr("Folder:"), row);
     f->addRow(tr("Save with:"), m_keys);
+    f->addRow(QString(), problem);
 #ifndef Q_OS_WIN
     auto *hint = new QLabel(tr("Your desktop asks you to confirm the shortcut. After that, change it "
                                "in the desktop's own shortcut settings."));
@@ -380,7 +555,7 @@ QWidget *SettingsDialog::audioPage()
     mix->setWordWrap(true);
     t->addWidget(mix);
     t->addWidget(new QLabel(tr("<b>Track 2: game.</b> Whichever of these is running:")));
-    auto *pool = new PoolEditor(CB_GAME_POOL);
+    auto *pool = new PoolEditor(CB_GAME_POOL, m_running);
     connect(pool, &PoolEditor::changed, this, &SettingsDialog::poolChanged);
     t->addWidget(pool);
     t->addWidget(new QLabel(tr("<b>Track 3: microphone.</b> The default input device.")));
@@ -414,7 +589,7 @@ QWidget *SettingsDialog::audioPage()
 
 void SettingsDialog::addTrack(const cb_track_cfg &t)
 {
-    auto *row = new TrackRow(t);
+    auto *row = new TrackRow(t, m_running);
     connect(row, &TrackRow::poolChanged, this, &SettingsDialog::poolChanged);
     connect(row, &TrackRow::removed, this, [this](TrackRow *r) {
         m_rows.removeOne(r);
