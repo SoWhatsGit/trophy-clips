@@ -269,7 +269,7 @@ void Window::onStatus(const Status &s)
     }
     // Also about clips saved with the shortcut, which nobody would hear of otherwise.
     if (s.trouble != m_status.trouble) {
-        auto text = [this](const QString &why) {
+        auto text = [](const QString &why) {
             return tr("%1. The clip is kept in memory until that works.").arg(why);
         };
         if (!s.trouble.isEmpty())
