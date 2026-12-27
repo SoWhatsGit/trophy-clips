@@ -39,7 +39,8 @@ static void draw(AVFrame *f, int n)
         }
 }
 
-static int record(const cb_config *c, cb_venc **v, cb_snapshot *s)
+/* hole: how many pictures to leave out after the first second */
+static int record(const cb_config *c, int hole, cb_venc **v, cb_snapshot *s)
 {
     cb_ring *ring = cb_ring_new((c->seconds + 5) * 1000000LL, (size_t)1 << 28);
     AVFrame *in = av_frame_alloc();
@@ -52,6 +53,8 @@ static int record(const cb_config *c, cb_venc **v, cb_snapshot *s)
     if (!(*v = cb_venc_open(c, W, H)))
         e = -1;
     for (int n = 0; e >= 0 && n < c->fps * c->seconds; n++) {
+        if (n >= FPS && n < FPS + hole)
+            continue;
         AVFrame *f = av_frame_alloc();
         draw(in, n);
         if ((e = cb_venc_convert(*v, in, f)) >= 0)
@@ -87,7 +90,7 @@ int main(void)
     for (int i = 0; i < 4; i++) {
         cb_venc *v = NULL;
         cb_snapshot s = { 0 };
-        if (record(&c, &v, &s) < 0) {
+        if (record(&c, 0, &v, &s) < 0) {
             fprintf(stderr, "cannot record\n");
             return 1;
         }
@@ -108,6 +111,30 @@ int main(void)
     }
     CHECK(size[0] > limit * 0.7 && size[2] > limit * 0.8 && size[2] >= size[1]);
 
+    /* Pictures the recorder had to skip are filled in. */
+    {
+        cb_venc *v = NULL;
+        cb_snapshot s = { 0 };
+        CHECK(record(&c, 7, &v, &s) >= 0);
+        CHECK(s.n == FPS * SECONDS - 7);
+        cb_mux_stream st = { cb_venc_ctx(v), "video" };
+        cb_compress_opts o = { "h264", "small", "fast", 0, 0 };
+        CHECK(cb_compress(&s, &st, 1, &o, NULL, err, sizeof err) >= 0);
+        bool seen[FPS * SECONDS] = { 0 };
+        for (int i = 0; i < s.n; i++)
+            if (s.pkts[i]->pts >= 0 && s.pkts[i]->pts < FPS * SECONDS)
+                seen[s.pkts[i]->pts] = true;
+        int n = 0;
+        for (int i = 0; i < FPS * SECONDS; i++)
+            n += seen[i];
+        printf("with a hole: %d pictures, %d of %d places filled\n", s.n, n, FPS * SECONDS);
+        CHECK(s.n == FPS * SECONDS && n == s.n);
+        if (st.enc != cb_venc_ctx(v))
+            avcodec_free_context((AVCodecContext **)&st.enc);
+        cb_snapshot_free(&s);
+        cb_venc_free(&v);
+    }
+
     /* Instant: what the GPU, if there is one to try, or x264 records fits. */
     strcpy(c.save_codec, "copy");
     c.save_mb = 2;
@@ -116,7 +143,7 @@ int main(void)
         cb_venc *v = NULL;
         cb_snapshot s = { 0 };
         strcpy(c.encoder, encoders[i]);
-        int e = record(&c, &v, &s);
+        int e = record(&c, 0, &v, &s);
         if (e < 0) {
             CHECK(!strcmp(encoders[i], "nvenc"));
             puts("no NVIDIA encoder here");

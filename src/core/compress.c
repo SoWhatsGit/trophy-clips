@@ -300,7 +300,7 @@ static int try_video(const cb_snapshot *in, const AVCodecContext *from, const vc
                      AVCodecContext **enc, bool *gpu)
 {
     job j = { .out = out, .limit = limit, .progress = progress, .gpu = *gpu };
-    char args[256];
+    char args[256], desc[160];
     int r = open_decoder(&j, from);
     *gpu = j.gpu;
     if (r < 0 || (r = open_video_encoder(&j, from, vc, crf, effort)) < 0)
@@ -310,8 +310,11 @@ static int try_video(const cb_snapshot *in, const AVCodecContext *from, const vc
     snprintf(args, sizeof args, "video_size=%dx%d:pix_fmt=%d:time_base=%d/%d:pixel_aspect=1/1:"
              "colorspace=%d:range=%d", from->width, from->height, j.gpu ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P,
              from->time_base.num, from->time_base.den, from->colorspace, from->color_range);
-    if ((r = open_graph(&j, "buffer", args, "buffersink",
-                        "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p")) >= 0)
+    /* `fps` repeats pictures where the recorder had to skip some: video editors
+     * like to take the frame rate for constant, and the sound would drift. */
+    snprintf(desc, sizeof desc, "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,fps=%d/%d",
+             from->framerate.num, from->framerate.den);
+    if ((r = open_graph(&j, "buffer", args, "buffersink", desc)) >= 0)
         r = run(&j, in);
     if (r >= 0 && j.gpu && !j.decoded)
         r = AVERROR_EXTERNAL;
