@@ -109,9 +109,11 @@ private slots:
         shot(&d, "track");
         apps->showPopup();
         apps->hidePopup();
-        auto pick = [apps](int i) { // as a click in the open list does
+        auto pick = [&](int i) { // as a click in the open list does
             apps->showPopup();
             apps->hidePopup();
+            // in case what is really playing has replaced it meanwhile
+            emit d.findChild<RunningApps *>()->updated(playing);
             apps->setCurrentIndex(i);
             emit apps->activated(i);
         };

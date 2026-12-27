@@ -65,14 +65,18 @@ if(WIN32)
   set(CMAKE_INSTALL_BINDIR .)
   install(FILES LICENSE DESTINATION . RENAME LICENSE.txt)
   foreach(DIR IN LISTS CMAKE_FIND_ROOT_PATH)
-    file(GLOB DLLS "${DIR}/bin/avcodec-*.dll" "${DIR}/bin/avformat-*.dll" "${DIR}/bin/avfilter-*.dll"
-      "${DIR}/bin/avutil-*.dll" "${DIR}/bin/swscale-*.dll" "${DIR}/bin/swresample-*.dll"
-      "${DIR}/bin/Qt6Core.dll" "${DIR}/bin/Qt6Gui.dll" "${DIR}/bin/Qt6Widgets.dll"
+    file(GLOB DLLS "${DIR}/bin/Qt6Core.dll" "${DIR}/bin/Qt6Gui.dll" "${DIR}/bin/Qt6Widgets.dll"
       "${DIR}/bin/Qt6Network.dll" "${DIR}/bin/Qt6Multimedia.dll"
       "${DIR}/bin/libc++.dll" "${DIR}/bin/libunwind.dll" "${DIR}/bin/libwinpthread-1.dll")
     install(FILES ${DLLS} DESTINATION .)
-    if(EXISTS "${DIR}/LICENSE.txt" AND EXISTS "${DIR}/include/libavcodec")
-      install(FILES "${DIR}/LICENSE.txt" DESTINATION . RENAME LICENSE-FFmpeg.txt)
+    # Qt brings an FFmpeg of its own, with the same file names and few encoders.
+    if(EXISTS "${DIR}/include/libavcodec")
+      file(GLOB DLLS "${DIR}/bin/avcodec-*.dll" "${DIR}/bin/avformat-*.dll" "${DIR}/bin/avfilter-*.dll"
+        "${DIR}/bin/avutil-*.dll" "${DIR}/bin/swscale-*.dll" "${DIR}/bin/swresample-*.dll")
+      install(FILES ${DLLS} DESTINATION .)
+      if(EXISTS "${DIR}/LICENSE.txt")
+        install(FILES "${DIR}/LICENSE.txt" DESTINATION . RENAME LICENSE-FFmpeg.txt)
+      endif()
     endif()
     foreach(PLUGIN platforms/qwindows.dll styles/qmodernwindowsstyle.dll tls/qschannelbackend.dll
         multimedia/windowsmediaplugin.dll)
