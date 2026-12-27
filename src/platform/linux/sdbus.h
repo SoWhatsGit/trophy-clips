@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* sd-bus comes from systemd, elogind or basu, whichever the distro has. */
 #if defined(HAVE_BASU)
 #include <basu/sd-bus.h>

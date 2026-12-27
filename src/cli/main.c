@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "core/ipc.h"
 #include "core/os.h"
 #include "core/recorder.h"

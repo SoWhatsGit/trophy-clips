@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Receives a PipeWire video stream (screen or window). */
 #include "core/os.h"
 #include "platform/linux/internal.h"

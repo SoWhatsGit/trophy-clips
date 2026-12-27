@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Video encoding: picks an encoder that works on this machine and converts
  * captured frames into what it wants (on the GPU where possible). */
 #ifndef CB_VENC_H

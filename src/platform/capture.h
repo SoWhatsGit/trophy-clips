@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* What a platform backend provides. It delivers media by calling
  * cb_recorder_video(), cb_recorder_audio() and cb_recorder_fail(). */
 #ifndef CB_CAPTURE_H

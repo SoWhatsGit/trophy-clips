@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Clicks through the GUI off-screen, with its own settings folder and no
 // recorder. Set SHOTS=DIR to keep pictures of it.
 #include "gui/core.h"

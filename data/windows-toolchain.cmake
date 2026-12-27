@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the Windows version on Linux with llvm-mingw:
 #   cmake -B build-win --toolchain data/windows-toolchain.cmake
 # Expects llvm-mingw in .win/llvm, a shared FFmpeg build in .win/ffmpeg and, for the

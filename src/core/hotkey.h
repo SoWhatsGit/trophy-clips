@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The keys that save a clip, written the way Qt does: "Alt+`", "Ctrl+Shift+F9". */
 #ifndef CB_HOTKEY_H
 #define CB_HOTKEY_H

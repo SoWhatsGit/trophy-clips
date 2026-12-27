@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Records the primary monitor with Desktop Duplication: no border around the
  * screen, no question to the user, and it works with full-screen games. */
 #define COBJMACROS

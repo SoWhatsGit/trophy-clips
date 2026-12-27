@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Records what the graphics driver is showing, without asking the desktop.
  * clipbuf-kms gets us the buffers; the GPU puts them together (the mouse cursor
  * and video are often separate layers) and converts them to plain pixels. */

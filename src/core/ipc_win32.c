@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The control channel as a named pipe that only this user can open. */
 #include "core/ipc.h"
 #include "core/os.h"

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The GUI: a window and a tray icon in front of `clipbuf run`, which is a
 // separate program and keeps going without this one.
 #include "gui/core.h"

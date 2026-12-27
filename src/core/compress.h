@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Re-encodes a snapshot, in memory, to take far less space for about the same
  * picture. This is where the time goes that recording cannot afford. */
 #ifndef CB_COMPRESS_H

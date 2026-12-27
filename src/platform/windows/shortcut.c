@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "platform/shortcut.h"
 #include "core/hotkey.h"
 #include "core/os.h"

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Ties it together: capture -> encoders -> ring -> clips. */
 #ifndef CB_RECORDER_H
 #define CB_RECORDER_H

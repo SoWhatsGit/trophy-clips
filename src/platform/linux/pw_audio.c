@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* One PipeWire capture stream per track. Desktop and microphone tracks are
  * connected by the session manager. For application tracks we watch the graph
  * and link every matching application's output ports to the track's input

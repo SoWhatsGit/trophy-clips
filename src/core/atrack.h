@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* One audio track: keeps captured samples aligned to the recording's clock,
  * encodes them, and hands the packets to the ring. */
 #ifndef CB_ATRACK_H

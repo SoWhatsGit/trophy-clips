@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Desktop Duplication leaves the mouse cursor out of the picture. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>

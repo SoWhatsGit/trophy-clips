@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* xdg-desktop-portal ScreenCast client. */
 #include "core/os.h"
 #include "platform/linux/internal.h"

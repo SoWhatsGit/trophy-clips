@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The replay buffer: encoded packets of every track, held by reference.
  * Stream 0 is video. Packets must carry a valid time_base. */
 #ifndef CB_RING_H

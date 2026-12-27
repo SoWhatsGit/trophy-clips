@@ -100,3 +100,11 @@ one click in the GUI. That also works while recording:
     src/core        portable: config, ring, encoders, compressor, muxer, IPC
     src/platform    what a platform implements, and linux/ and windows/
     src/cli, src/gui
+
+## License
+
+Copyright (C) 2026 SoWhatsGit
+
+clipbuf is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License, version 3 or, at your option, any later
+version. It comes without any warranty. See [LICENSE](LICENSE).

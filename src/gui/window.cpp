@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "gui/window.h"
 #include "gui/core.h"
 #include "gui/settings.h"

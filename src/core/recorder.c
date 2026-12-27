@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "core/recorder.h"
 #include "core/atrack.h"
 #include "core/compress.h"

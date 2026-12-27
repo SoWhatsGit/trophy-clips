@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* What the recorder and its privileged helper, clipbuf-kms, say to each other
  * over a socket pair. Both come from the same build. */
 #ifndef CB_KMS_PROTO_H

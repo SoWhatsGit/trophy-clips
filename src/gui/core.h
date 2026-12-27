@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // The C parts the GUI shares with the recorder: settings, pools and the socket.
 #pragma once
 

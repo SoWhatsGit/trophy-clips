@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* clipbuf-kms: hands the recorder the buffers the graphics driver is showing.
  *
  * The kernel only gives those out with CAP_SYS_ADMIN, so this is a separate

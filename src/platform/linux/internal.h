@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 #ifndef CB_LINUX_INTERNAL_H
 #define CB_LINUX_INTERNAL_H
 

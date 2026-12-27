@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Local control channel: a Unix socket, or a named pipe on Windows. One request
  * line per connection; the reply is "ok ..." or "err ..." and may span several
  * lines. */

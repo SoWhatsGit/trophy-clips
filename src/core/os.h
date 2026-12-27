@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Thin OS layer: monotonic time, threads, logging. One .c file per OS. */
 #ifndef CB_OS_H
 #define CB_OS_H

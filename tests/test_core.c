@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Unit tests for the parts that need neither a GPU nor a desktop. */
 #include "core/config.h"
 #include "core/hotkey.h"

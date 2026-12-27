@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
 project(clipbuf VERSION 0.1.0 LANGUAGES C)
 
@@ -62,12 +63,16 @@ target_link_libraries(clipbuf PRIVATE clipcore)
 if(WIN32)
   # One folder that runs anywhere: the programs with the libraries beside them.
   set(CMAKE_INSTALL_BINDIR .)
+  install(FILES LICENSE DESTINATION . RENAME LICENSE.txt)
   foreach(DIR IN LISTS CMAKE_FIND_ROOT_PATH)
     file(GLOB DLLS "${DIR}/bin/avcodec-*.dll" "${DIR}/bin/avformat-*.dll" "${DIR}/bin/avfilter-*.dll"
       "${DIR}/bin/avutil-*.dll" "${DIR}/bin/swscale-*.dll" "${DIR}/bin/swresample-*.dll"
       "${DIR}/bin/Qt6Core.dll" "${DIR}/bin/Qt6Gui.dll" "${DIR}/bin/Qt6Widgets.dll"
       "${DIR}/bin/libc++.dll" "${DIR}/bin/libunwind.dll" "${DIR}/bin/libwinpthread-1.dll")
     install(FILES ${DLLS} DESTINATION .)
+    if(EXISTS "${DIR}/LICENSE.txt" AND EXISTS "${DIR}/include/libavcodec")
+      install(FILES "${DIR}/LICENSE.txt" DESTINATION . RENAME LICENSE-FFmpeg.txt)
+    endif()
     foreach(PLUGIN platforms/qwindows.dll styles/qmodernwindowsstyle.dll)
       if(EXISTS "${DIR}/plugins/${PLUGIN}")
         get_filename_component(SUB ${PLUGIN} DIRECTORY)

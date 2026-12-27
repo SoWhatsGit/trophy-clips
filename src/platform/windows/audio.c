@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Sound comes from WASAPI: the default output and input as a whole, or single
  * applications through process loopback (Windows 10 2004 and later). Unlike
  * PipeWire, Windows does not mix for us, so each track adds up its sources on

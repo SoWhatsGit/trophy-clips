@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Feeds the recorder a flash and a beep at the same instant every second, then
  * decodes the saved clip and checks that they still coincide. Halfway through,
  * the picture changes size and the audio source drops out for 300 ms.

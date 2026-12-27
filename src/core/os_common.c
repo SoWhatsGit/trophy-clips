@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The parts of os.h that need no operating system. */
 #include "core/ipc.h"
 #include "core/os.h"

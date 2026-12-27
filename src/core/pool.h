@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* A named, saved list of applications that share one audio track: typically
  * every game someone plays, of which one runs at a time. Kept in its own file,
  * one name per line, so it can change while recording. */

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Global shortcuts through xdg-desktop-portal. The desktop owns them: it shows
  * the user what we ask for, and they may pick other keys. */
 #include "core/hotkey.h"
