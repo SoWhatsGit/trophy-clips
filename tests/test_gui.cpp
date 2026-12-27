@@ -55,12 +55,12 @@ private slots:
     void initTestCase()
     {
 #ifdef Q_OS_WIN
-        qputenv("CLIPBUF_HOME", (m_dir.path() + "/clipbuf").toUtf8());
-        qputenv("CLIPBUF_SOCKET", "test-gui");
+        qputenv("TROPHY_HOME", (m_dir.path() + "/trophy-clips").toUtf8());
+        qputenv("TROPHY_SOCKET", "test-gui");
 #else
         qputenv("XDG_CONFIG_HOME", m_dir.path().toUtf8());
         qputenv("XDG_STATE_HOME", m_dir.path().toUtf8());
-        qputenv("CLIPBUF_SOCKET", (m_dir.path() + "/none.sock").toUtf8());
+        qputenv("TROPHY_SOCKET", (m_dir.path() + "/none.sock").toUtf8());
 #endif
         qputenv("PIPEWIRE_REMOTE", "none"); // do not look at the real desktop
     }
@@ -107,7 +107,7 @@ private slots:
             d.findChild<QCheckBox *>("login")->setChecked(true);
             d.accept();
         }
-        QFile f(m_dir.path() + "/autostart/clipbuf.desktop");
+        QFile f(m_dir.path() + "/autostart/trophy-clips.desktop");
         QVERIFY(f.open(QIODevice::ReadOnly));
         QVERIFY(f.readAll().contains("/test_gui\" --background\n"));
         SettingsDialog d;

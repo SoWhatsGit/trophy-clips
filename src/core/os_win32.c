@@ -147,7 +147,7 @@ bool cb_dir_writable(const char *path)
 {
     /* Attributes and permissions do not tell reliably; trying does. */
     char probe[1100];
-    snprintf(probe, sizeof probe, "%s/.clipbuf-%lu", path, GetCurrentProcessId());
+    snprintf(probe, sizeof probe, "%s/.trophy-clips-%lu", path, GetCurrentProcessId());
     HANDLE h = CreateFileA(probe, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
     if (h == INVALID_HANDLE_VALUE)
@@ -175,23 +175,23 @@ static const char *env(const char *name, const char *fallback)
     return v && *v ? v : fallback;
 }
 
-/* CLIPBUF_HOME moves everything, for tests and portable use. */
+/* TROPHY_HOME moves everything, for tests and portable use. */
 void cb_config_dir(char *out, size_t n)
 {
-    const char *h = getenv("CLIPBUF_HOME");
+    const char *h = getenv("TROPHY_HOME");
     if (h && *h)
         snprintf(out, n, "%s", h);
     else
-        snprintf(out, n, "%s/clipbuf", env("APPDATA", "."));
+        snprintf(out, n, "%s/trophy-clips", env("APPDATA", "."));
 }
 
 void cb_state_dir(char *out, size_t n)
 {
-    const char *h = getenv("CLIPBUF_HOME");
+    const char *h = getenv("TROPHY_HOME");
     if (h && *h)
         snprintf(out, n, "%s", h);
     else
-        snprintf(out, n, "%s/clipbuf", env("LOCALAPPDATA", "."));
+        snprintf(out, n, "%s/trophy-clips", env("LOCALAPPDATA", "."));
 }
 
 void cb_default_clip_dir(char *out, size_t n)
@@ -203,9 +203,9 @@ void cb_ipc_path(char *out, size_t n)
 {
     char user[128] = "user";
     DWORD len = sizeof user;
-    const char *o = getenv("CLIPBUF_SOCKET");
+    const char *o = getenv("TROPHY_SOCKET");
     GetUserNameA(user, &len);
-    snprintf(out, n, "\\\\.\\pipe\\%s-%s", o && *o ? o : "clipbuf", user);
+    snprintf(out, n, "\\\\.\\pipe\\%s-%s", o && *o ? o : "trophy-clips", user);
 }
 
 static HANDLE quit_event, save_event;

@@ -151,9 +151,9 @@ static void xdg(char *out, size_t n, const char *var, const char *fallback)
 {
     const char *v = getenv(var);
     if (v && *v == '/')
-        snprintf(out, n, "%s/clipbuf", v);
+        snprintf(out, n, "%s/trophy-clips", v);
     else
-        snprintf(out, n, "%s/%s/clipbuf", home(), fallback);
+        snprintf(out, n, "%s/%s/trophy-clips", home(), fallback);
 }
 
 void cb_config_dir(char *out, size_t n) { xdg(out, n, "XDG_CONFIG_HOME", ".config"); }
@@ -162,12 +162,12 @@ void cb_default_clip_dir(char *out, size_t n) { snprintf(out, n, "%s/Videos/Clip
 
 void cb_ipc_path(char *out, size_t n)
 {
-    const char *o = getenv("CLIPBUF_SOCKET"), *r = getenv("XDG_RUNTIME_DIR");
+    const char *o = getenv("TROPHY_SOCKET"), *r = getenv("XDG_RUNTIME_DIR");
     if (o && *o)
         snprintf(out, n, "%s", o);
     else if (r && *r)
-        snprintf(out, n, "%s/clipbuf.sock", r);
+        snprintf(out, n, "%s/trophy-clips.sock", r);
     else
-        snprintf(out, n, "%s/.clipbuf.sock", home());
+        snprintf(out, n, "%s/.trophy-clips.sock", home());
 }
 

@@ -478,8 +478,8 @@ static int track_start(cb_pw_audio *a, int i)
     struct pw_properties *p = pw_properties_new(
         PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Capture",
         PW_KEY_MEDIA_ROLE, "Production", PW_KEY_NODE_LATENCY, "2048/48000", NULL);
-    pw_properties_setf(p, PW_KEY_NODE_NAME, "clipbuf.%s", c->name);
-    pw_properties_setf(p, PW_KEY_NODE_DESCRIPTION, "clipbuf: %s", c->name);
+    pw_properties_setf(p, PW_KEY_NODE_NAME, "trophy-clips.%s", c->name);
+    pw_properties_setf(p, PW_KEY_NODE_DESCRIPTION, "Trophy: %s", c->name);
     enum pw_stream_flags flags = PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS;
     if (routed(c->source)) {
         /* Tell the session manager to leave this one alone. */

@@ -122,7 +122,7 @@ static void test_pool(void)
     char err[768];
     cb_pool p = { 0 };
 #ifdef _WIN32
-    _putenv_s("CLIPBUF_HOME", "test_pools.tmp/clipbuf");
+    _putenv_s("TROPHY_HOME", "test_pools.tmp/trophy-clips");
 #else
     setenv("XDG_CONFIG_HOME", "/proc/self/cwd/test_pools.tmp", 1);
 #endif
@@ -156,9 +156,9 @@ static void test_pool(void)
     CHECK(!strcmp(cb_app_identity("SDL Application", "factorio", "n"), "factorio"));
     CHECK(!strcmp(cb_app_identity("Hades II.exe", "wine64-preloader", "n"), "Hades II.exe"));
     CHECK(!strcmp(cb_app_identity("", "", "node"), "node"));
-    remove("test_pools.tmp/clipbuf/pools/games");
-    remove("test_pools.tmp/clipbuf/pools");
-    remove("test_pools.tmp/clipbuf");
+    remove("test_pools.tmp/trophy-clips/pools/games");
+    remove("test_pools.tmp/trophy-clips/pools");
+    remove("test_pools.tmp/trophy-clips");
     remove("test_pools.tmp");
 }
 

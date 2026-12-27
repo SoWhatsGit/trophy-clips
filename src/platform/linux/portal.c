@@ -131,7 +131,7 @@ static int new_token(cb_portal *p, char *token, size_t n, sd_bus_slot **slot)
     for (char *c = sender; *c; c++)
         if (*c == '.')
             *c = '_';
-    snprintf(token, n, "clipbuf%d", ++p->counter);
+    snprintf(token, n, "trophy%d", ++p->counter);
     snprintf(path, sizeof path, PATH "/request/%s/%s", sender, token);
     p->done = false;
     return sd_bus_match_signal(p->bus, slot, DEST, path, "org.freedesktop.portal.Request",
@@ -187,7 +187,7 @@ cb_portal *cb_portal_open(bool cursor, int *fd, uint32_t *node, char *err, size_
     TRY(new_token(p, tok, sizeof tok, &slot));
     TRY(sd_bus_message_new_method_call(p->bus, &m, DEST, PATH, CAST, "CreateSession"));
     TRY(sd_bus_message_append(m, "a{sv}", 2, "handle_token", "s", tok,
-                              "session_handle_token", "s", "clipbuf"));
+                              "session_handle_token", "s", "trophy"));
     if (finish(p, m, slot, "CreateSession", err, errn))
         goto fail;
     if (!p->session) {

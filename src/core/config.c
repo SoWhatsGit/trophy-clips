@@ -273,7 +273,7 @@ int cb_config_write(const cb_config *c, const char *path, char *err, size_t errn
     FILE *f = fopen(tmp, "wb");
     if (!f)
         FAIL("%s: %s", tmp, strerror(errno));
-    fprintf(f, "# clipbuf settings; `clipbuf help` explains them\n"
+    fprintf(f, "# Trophy settings; `trophy-clips help` explains them\n"
             "seconds = %d\nmax_mb = %d\ncodec = %s\nencoder = %s\nfps = %d\nbitrate = %d\n"
             "keyint = %d\ncursor = %d\naudio_codec = %s\naudio_bitrate = %d\n",
             c->seconds, c->max_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->keyint,

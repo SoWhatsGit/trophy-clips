@@ -41,11 +41,11 @@ QString revealPath() { return QFileInfo(recorderLogPath()).path() + "/show-windo
 
 QString recorderProgram()
 {
-    QString beside = QCoreApplication::applicationDirPath() + "/clipbuf";
+    QString beside = QCoreApplication::applicationDirPath() + "/trophy-clips";
 #ifdef Q_OS_WIN
     beside += ".exe";
 #endif
-    return QFileInfo::exists(beside) ? beside : QStringLiteral("clipbuf");
+    return QFileInfo::exists(beside) ? beside : QStringLiteral("trophy-clips");
 }
 
 static QIcon dot(bool recording)
@@ -68,7 +68,7 @@ static QIcon dot(bool recording)
 Window::Window()
 {
     qRegisterMetaType<Status>();
-    setWindowTitle("clipbuf");
+    setWindowTitle("Trophy");
     auto *w = new QWidget;
     auto *box = new QVBoxLayout(w);
 
@@ -143,7 +143,7 @@ Window::Window()
     m_traySave = menu->addAction(tr("Save clip"), this, &Window::save);
     m_trayToggle = menu->addAction(QString(), this, &Window::startOrStop);
     menu->addSeparator();
-    menu->addAction(tr("Open clipbuf"), this, &Window::reveal);
+    menu->addAction(tr("Open Trophy"), this, &Window::reveal);
     menu->addAction(tr("Settings…"), this, &Window::openSettings);
     menu->addAction(tr("Quit"), this, &Window::quit);
     m_tray.setContextMenu(menu);
@@ -282,7 +282,7 @@ void Window::onStatus(const Status &s)
         QIcon icon = dot(s.recording);
         m_tray.setIcon(icon);
         setWindowIcon(icon);
-        m_tray.setToolTip("clipbuf: " + state);
+        m_tray.setToolTip("Trophy: " + state);
     }
 }
 
@@ -346,9 +346,9 @@ void Window::reveal()
 void Window::quit()
 {
     if (m_status.running) {
-        QMessageBox q(QMessageBox::Question, "clipbuf", tr("Keep recording in the background?"),
+        QMessageBox q(QMessageBox::Question, "Trophy", tr("Keep recording in the background?"),
                       QMessageBox::NoButton, isVisible() ? this : nullptr);
-        q.setInformativeText(tr("`clipbuf save` and your shortcut keep working. Stopping discards "
+        q.setInformativeText(tr("`trophy-clips save` and your shortcut keep working. Stopping discards "
                                 "what is in memory."));
         auto *keep = q.addButton(tr("Keep recording"), QMessageBox::AcceptRole);
         auto *stop = q.addButton(tr("Stop recording"), QMessageBox::DestructiveRole);

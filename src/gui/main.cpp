@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The GUI: a window and a tray icon in front of `clipbuf run`, which is a
+// The GUI: a window and a tray icon in front of `trophy-clips run`, which is a
 // separate program and keeps going without this one.
 #include "gui/core.h"
 #include "gui/window.h"
@@ -13,8 +13,8 @@
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    app.setApplicationName("clipbuf");
-    app.setDesktopFileName("clipbuf");
+    app.setApplicationName("trophy-clips");
+    app.setDesktopFileName("trophy-clips");
     app.setQuitOnLastWindowClosed(false);
 
     QString dir = QFileInfo(recorderLogPath()).path();
@@ -24,7 +24,7 @@ int main(int argc, char **argv)
     if (!lock.tryLock(100) && lock.error() == QLockFile::LockFailedError) {
         QFile f(revealPath()); // the one that is open shows itself
         if (!f.open(QIODevice::WriteOnly))
-            qWarning("clipbuf is already open");
+            qWarning("Trophy is already open");
         return 0;
     }
     QFile::remove(revealPath());

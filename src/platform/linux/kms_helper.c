@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* clipbuf-kms: hands the recorder the buffers the graphics driver is showing.
+/* trophy-clips-kms: hands the recorder the buffers the graphics driver is showing.
  *
  * The kernel only gives those out with CAP_SYS_ADMIN, so this is a separate
  * program with that one capability, and does as little as possible: no files
@@ -195,7 +195,7 @@ int main(void)
     int type = 0;
     socklen_t len = sizeof type;
     if (getsockopt(CB_KMS_SOCKET, SOL_SOCKET, SO_TYPE, &type, &len) || type != SOCK_SEQPACKET) {
-        fputs("clipbuf starts this program itself\n", stderr);
+        fputs("Trophy starts this program itself\n", stderr);
         return 2;
     }
     for (int i = 0; i < CARDS; i++) {

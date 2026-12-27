@@ -21,19 +21,19 @@
 #endif
 
 static const char usage[] =
-    "clipbuf " CLIPBUF_VERSION " - keeps the last moments of your screen in memory\n"
+    "Trophy " TROPHY_VERSION " - keeps the last moments of your screen in memory\n"
     "\n"
-    "  clipbuf run [options]     start recording into memory\n"
-    "  clipbuf save [seconds]    write the buffer, or its last seconds, to a file\n"
+    "  trophy-clips run [options]     start recording into memory\n"
+    "  trophy-clips save [seconds]    write the buffer, or its last seconds, to a file\n"
     "        --size MB           keep the file below this size\n"
     "        --no-wait           return at once; the clip is finished in the background\n"
-    "  clipbuf status            show what the running recorder is doing\n"
-    "  clipbuf stop              stop the running recorder\n"
-    "  clipbuf apps              list applications playing audio and their tracks\n"
-    "  clipbuf pool NAME         list the applications in a pool\n"
-    "  clipbuf pool NAME add APP...      put applications in it, also while recording\n"
-    "  clipbuf pool NAME remove APP...   take them out\n"
-    "  clipbuf encoders          list video encoders and whether they work here\n"
+    "  trophy-clips status            show what the running recorder is doing\n"
+    "  trophy-clips stop              stop the running recorder\n"
+    "  trophy-clips apps              list applications playing audio and their tracks\n"
+    "  trophy-clips pool NAME         list the applications in a pool\n"
+    "  trophy-clips pool NAME add APP...      put applications in it, also while recording\n"
+    "  trophy-clips pool NAME remove APP...   take them out\n"
+    "  trophy-clips encoders          list video encoders and whether they work here\n"
     "\n"
     "Options for run (each is also a setting in the config file):\n"
     "  --seconds N               length of the buffer (60)\n"
@@ -68,7 +68,7 @@ static const char usage[] =
     "  --config FILE             use this config file\n"
     "  --verbose                 log more\n"
     "\n"
-    "Some desktops cannot give programs shortcuts. There, bind a key to `clipbuf save`.\n";
+    "Some desktops cannot give programs shortcuts. There, bind a key to `trophy-clips save`.\n";
 
 static const struct option options[] = {
     { "seconds", 1, 0, 's' }, { "max_mb", 1, 0, 's' }, { "codec", 1, 0, 's' },
@@ -251,7 +251,7 @@ static int cmd_client(const char *req)
     char reply[4096];
     int r = cb_ipc_request(req, reply, sizeof reply);
     if (r < 0) {
-        LOGE("clipbuf is not running; start it with `clipbuf run`");
+        LOGE("Trophy is not running; start it with `trophy-clips run`");
         return 1;
     }
     if (r)
@@ -300,12 +300,12 @@ static int cmd_save(int argc, char **argv)
         }
     }
     if (r < 0)
-        LOGE("clipbuf is not running; start it with `clipbuf run`");
+        LOGE("Trophy is not running; start it with `trophy-clips run`");
     else if (r)
         LOGE("%s", reply);
     return r != 0;
 usage:
-    LOGE("usage: clipbuf save [seconds] [--size MB] [--no-wait]");
+    LOGE("usage: trophy-clips save [seconds] [--size MB] [--no-wait]");
     return 2;
 }
 
@@ -327,7 +327,7 @@ static int cmd_pool(int argc, char **argv)
     int changed = 0;
     bool add = argc > 3 && !strcmp(argv[2], "add"), del = argc > 3 && !strcmp(argv[2], "remove");
     if (argc < 2 || (argc > 2 && !add && !del)) {
-        LOGE("usage: clipbuf pool NAME [add|remove APP...]");
+        LOGE("usage: trophy-clips pool NAME [add|remove APP...]");
         return 2;
     }
     if (cb_pool_load(&p, argv[1], err, sizeof err))

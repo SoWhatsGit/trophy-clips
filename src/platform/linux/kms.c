@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Records what the graphics driver is showing, without asking the desktop.
- * clipbuf-kms gets us the buffers; the GPU puts them together (the mouse cursor
+ * trophy-clips-kms gets us the buffers; the GPU puts them together (the mouse cursor
  * and video are often separate layers) and converts them to plain pixels. */
 #include "core/os.h"
 #include "platform/linux/internal.h"
@@ -61,7 +61,7 @@ struct cb_kms {
 static void helper_path(char *out, size_t n)
 {
     char exe[512];
-    const char *o = getenv("CLIPBUF_KMS_HELPER"); /* for tests */
+    const char *o = getenv("TROPHY_KMS_HELPER"); /* for tests */
     ssize_t len = readlink("/proc/self/exe", exe, sizeof exe - 1);
     exe[len > 0 ? len : 0] = 0;
     char *slash = strrchr(exe, '/');
@@ -69,9 +69,9 @@ static void helper_path(char *out, size_t n)
         *slash = 0;
     snprintf(out, n, "%s", o ? o : "");
     if (!o)
-        snprintf(out, n, "%s/clipbuf-kms", exe); /* beside us when not installed */
+        snprintf(out, n, "%s/trophy-clips-kms", exe); /* beside us when not installed */
     if (!o && access(out, X_OK))
-        snprintf(out, n, "%s/../lib/clipbuf/clipbuf-kms", exe);
+        snprintf(out, n, "%s/../lib/trophy-clips/trophy-clips-kms", exe);
 }
 
 static int start_helper(cb_kms *k)
@@ -417,7 +417,7 @@ static void *kms_thread(void *arg)
         now = cb_now_ns();
         int r = look(k);
         if (r == -EPIPE || r == -EPROTO || r == -EPERM) {
-            cb_recorder_fail(k->rec, "screen capture: the helper clipbuf-kms stopped working");
+            cb_recorder_fail(k->rec, "screen capture: the helper trophy-clips-kms stopped working");
             break;
         }
         /* Off, or being set up differently: the last picture stays. */
@@ -446,8 +446,8 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
     k->sock = k->card = -1;
     int r = start_helper(k);
     if (r < 0) {
-        snprintf(err, errn, r == -ENOENT ? "the helper clipbuf-kms is not installed"
-                                         : "cannot start the helper clipbuf-kms");
+        snprintf(err, errn, r == -ENOENT ? "the helper trophy-clips-kms is not installed"
+                                         : "cannot start the helper trophy-clips-kms");
         goto fail;
     }
     snprintf(k->want.monitor, sizeof k->want.monitor, "%s", cfg->monitor);
@@ -460,7 +460,7 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
     }
     if (r < 0) {
         if (r == -EPERM)
-            snprintf(err, errn, "the helper clipbuf-kms lacks its permission");
+            snprintf(err, errn, "the helper trophy-clips-kms lacks its permission");
         else if (r == -ENODATA && *cfg->monitor)
             snprintf(err, errn, "there is no monitor %s, or it is off", cfg->monitor);
         else

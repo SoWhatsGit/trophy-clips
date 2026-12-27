@@ -50,7 +50,7 @@ intptr_t cb_ipc_listen(char *err, size_t errn)
     LocalFree(sa.lpSecurityDescriptor);
     if (server == INVALID_HANDLE_VALUE) {
         if (e == ERROR_ACCESS_DENIED || e == ERROR_PIPE_BUSY)
-            snprintf(err, errn, "clipbuf is already running");
+            snprintf(err, errn, "Trophy is already running");
         else
             snprintf(err, errn, "%s: Windows error %lu", path, e);
         return -1;

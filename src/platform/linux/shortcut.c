@@ -159,7 +159,7 @@ static int new_token(cb_shortcut *s, char *token, size_t n, sd_bus_slot **slot)
     for (char *c = sender; *c; c++)
         if (*c == '.')
             *c = '_';
-    snprintf(token, n, "clipbuf%d", ++s->counter);
+    snprintf(token, n, "trophy%d", ++s->counter);
     snprintf(path, sizeof path, PATH "/request/%s/%s", sender, token);
     s->done = false;
     return sd_bus_match_signal(s->bus, slot, DEST, path, "org.freedesktop.portal.Request",
@@ -175,7 +175,7 @@ static int bind_keys(cb_shortcut *s, sd_bus_error *e)
     /* Tells the desktop our name, if our .desktop file is installed. Without,
      * it goes by the program that started us. */
     r = sd_bus_call_method(s->bus, DEST, PATH, "org.freedesktop.host.portal.Registry", "Register",
-                           NULL, NULL, "sa{sv}", "clipbuf", 0);
+                           NULL, NULL, "sa{sv}", "trophy-clips", 0);
     if (r < 0)
         LOGD("shortcut: not known to the desktop as an application");
 
@@ -183,7 +183,7 @@ static int bind_keys(cb_shortcut *s, sd_bus_error *e)
     TRY(sd_bus_match_signal(s->bus, NULL, DEST, PATH, KEYS, "ShortcutsChanged", on_changed, s));
     TRY(new_token(s, tok, sizeof tok, NULL));
     TRY(sd_bus_call_method(s->bus, DEST, PATH, KEYS, "CreateSession", e, NULL, "a{sv}", 2,
-                           "handle_token", "s", tok, "session_handle_token", "s", "clipbuf"));
+                           "handle_token", "s", tok, "session_handle_token", "s", "trophy"));
     TRY(pump(s, &s->done));
     if (s->code || !*s->session)
         return -EPROTO;
@@ -206,14 +206,14 @@ static void *shortcut_thread(void *arg)
     if (r == -EPERM)
         LOGW("no shortcut: the desktop's question about it was not confirmed");
     else if (r < 0 && r != -ECANCELED)
-        LOGW("this desktop cannot give programs shortcuts (%s); bind a key to `clipbuf save` "
+        LOGW("this desktop cannot give programs shortcuts (%s); bind a key to `trophy-clips save` "
              "in its settings", e.message ? e.message : strerror(-r));
     if (!r) {
         cb_shortcut_keys(s, keys, sizeof keys);
         if (*keys)
             LOGI("press %s to save a clip", keys);
         else
-            LOGW("%s is taken or was not confirmed; choose keys for clipbuf in your desktop's "
+            LOGW("%s is taken or was not confirmed; choose keys for Trophy in your desktop's "
                  "shortcut settings", s->wanted);
         r = pump(s, NULL);
         if (r != -ECANCELED)

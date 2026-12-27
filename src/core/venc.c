@@ -293,7 +293,7 @@ cb_venc *cb_venc_open(const cb_config *cfg, int w, int h)
                 software == (strcmp(candidates[i].family, "software") == 0) &&
                 open_candidate(v, cfg, &candidates[i], w, h) >= 0)
                 return v;
-    LOGE("no working encoder for codec=%s encoder=%s at %dx%d; see `clipbuf encoders`",
+    LOGE("no working encoder for codec=%s encoder=%s at %dx%d; see `trophy-clips encoders`",
          cfg->codec, cfg->encoder, w, h);
     cb_venc_free(&v);
     return NULL;

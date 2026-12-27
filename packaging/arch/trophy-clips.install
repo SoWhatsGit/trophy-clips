@@ -1,8 +1,8 @@
 # Lets the helper read the screen from the graphics driver. Packages cannot
 # carry this themselves, and it is gone whenever the file is replaced.
 post_install() {
-  setcap cap_sys_admin+ep usr/lib/clipbuf/clipbuf-kms ||
-    echo 'clipbuf: could not set the permission; it will ask the desktop for the screen instead'
+  setcap cap_sys_admin+ep usr/lib/trophy-clips/trophy-clips-kms ||
+    echo 'trophy-clips: could not set the permission; it will ask the desktop for the screen instead'
 }
 
 post_upgrade() {

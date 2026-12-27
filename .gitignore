@@ -1,7 +1,7 @@
 /build*/
 *.part
 /.win/
-/clipbuf-windows/
+/trophy-clips-windows/
 /packaging/arch/*
 !/packaging/arch/PKGBUILD
-!/packaging/arch/clipbuf.install
+!/packaging/arch/trophy-clips.install

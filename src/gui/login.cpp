@@ -16,16 +16,16 @@ static QSettings runKey()
                      QSettings::NativeFormat);
 }
 
-bool startsAtLogin() { return runKey().contains("clipbuf"); }
+bool startsAtLogin() { return runKey().contains("Trophy"); }
 
 bool setStartsAtLogin(bool on)
 {
     QSettings k = runKey();
     if (on)
-        k.setValue("clipbuf", '"' + QDir::toNativeSeparators(QCoreApplication::applicationFilePath()) +
+        k.setValue("Trophy", '"' + QDir::toNativeSeparators(QCoreApplication::applicationFilePath()) +
                                   "\" --background");
     else
-        k.remove("clipbuf");
+        k.remove("Trophy");
     k.sync();
     return k.status() == QSettings::NoError;
 }
@@ -35,7 +35,7 @@ bool setStartsAtLogin(bool on)
 static QString autostartFile()
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
-           "/autostart/clipbuf.desktop";
+           "/autostart/trophy-clips.desktop";
 }
 
 bool startsAtLogin() { return QFile::exists(autostartFile()); }
@@ -54,7 +54,7 @@ bool setStartsAtLogin(bool on)
     }
     QDir().mkpath(QFileInfo(path).path());
     QFile f(path);
-    QByteArray text = "[Desktop Entry]\nType=Application\nName=clipbuf\nIcon=clipbuf\n"
+    QByteArray text = "[Desktop Entry]\nType=Application\nName=Trophy\nIcon=trophy-clips\n"
                       "Exec=\"" + exe.toUtf8() + "\" --background\n";
     return f.open(QIODevice::WriteOnly) && f.write(text) == text.size() && f.flush();
 }

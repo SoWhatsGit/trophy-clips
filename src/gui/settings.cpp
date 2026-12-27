@@ -255,7 +255,7 @@ static QSpinBox *number(const char *name, int lo, int hi, int step, int value, c
 SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
 {
     char err[768] = "";
-    setWindowTitle(tr("clipbuf settings"));
+    setWindowTitle(tr("Trophy settings"));
     cb_config_defaults(&m_cfg);
     int bad = cb_config_load(&m_cfg, configPath().toUtf8(), 1, err, sizeof err);
 

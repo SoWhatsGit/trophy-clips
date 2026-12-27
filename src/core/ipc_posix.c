@@ -55,7 +55,7 @@ intptr_t cb_ipc_listen(char *err, size_t errn)
     int fd = dial();
     if (fd >= 0) {
         close(fd);
-        snprintf(err, errn, "clipbuf is already running");
+        snprintf(err, errn, "Trophy is already running");
         return -1;
     }
     unlink(a.sun_path); /* left behind by a crash; nobody is listening */

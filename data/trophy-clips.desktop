@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=clipbuf
+Name=Trophy
 Comment=Save the last moments of your screen
-Exec=clipbuf-gui
-Icon=clipbuf
+Exec=trophy-clips-gui
+Icon=trophy-clips
 Categories=AudioVideo;Video;Recorder;
