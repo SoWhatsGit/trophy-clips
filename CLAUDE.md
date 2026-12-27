@@ -22,7 +22,8 @@ saved in a row must fit together. Decide open questions by that.
   is in the pool `games` or fills the screen and is not in `no_game` (`name.c`). Its
   name is the window's title: `hl.exe` and `hl2.exe` are many games.
 * Clips saved in a row have no seam: saving makes the encoder start afresh with the
-  next frame (`cut` in `recorder.c`), and sound is cut to the sample (`mux.c`).
+  next frame (`cut` in `recorder.c`), and sound is cut to the sample (`mux.c`). If
+  that fails they must overlap: lost footage between two clips is the worst case.
 * Sharing: Catbox up to 200 MB, Litterbox above, no account, no choice of host.
   The real file name is never sent. Shared copies are temporary; the trim and
   its link are remembered.

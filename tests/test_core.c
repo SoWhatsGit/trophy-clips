@@ -126,6 +126,19 @@ static void test_ring(void)
     cb_snapshot_free(&s);
     cb_ring_free(&r);
 
+    /* if a cut is not possible they overlap, and sound that is late is not lost */
+    r = cb_ring_new(60 * 1000000, 1 << 30);
+    fill(r, 4, 100);
+    for (int f = 40; f < 65; f++)
+        push(r, 0, f, 10, f % 10 == 0, 100);
+    CHECK(cb_ring_wait_key(r, 5000000, 2, 0) == CB_RING_ALL);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, CB_RING_ALL, &s) == 0);
+    cb_ring_discard(r, &s);
+    cb_snapshot_free(&s);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, CB_RING_ALL, &s) == 0 && s.start == 30);
+    cb_snapshot_free(&s);
+    cb_ring_free(&r);
+
     /* the byte limit wins over the duration */
     r = cb_ring_new(60 * 1000000, 100 * 1000);
     fill(r, 60, 1000);

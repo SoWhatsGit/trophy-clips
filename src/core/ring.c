@@ -151,12 +151,13 @@ int cb_ring_push(cb_ring *r, AVPacket *src)
 int64_t cb_ring_wait_key(cb_ring *r, int64_t us, int n, int64_t deadline)
 {
     int64_t key = CB_RING_ALL;
+    bool ready;
     cb_lock(&r->lock);
     for (;;) {
         for (int i = next_key(r, 0); i >= 0 && key == CB_RING_ALL; i = next_key(r, i + 1))
             if (AT(r, i).us >= us)
                 key = AT(r, i).us;
-        bool ready = key != CB_RING_ALL;
+        ready = key != CB_RING_ALL;
         for (int i = 1; ready && i < n && i < STREAMS; i++)
             ready = r->upto_us[i] >= key;
         if (ready || cb_now_ns() >= deadline)
@@ -164,7 +165,7 @@ int64_t cb_ring_wait_key(cb_ring *r, int64_t us, int n, int64_t deadline)
         cb_wait_until(&r->grew, &r->lock, deadline);
     }
     cb_unlock(&r->lock);
-    return key;
+    return ready ? key : CB_RING_ALL; /* sound still on its way would be lost */
 }
 
 int cb_ring_snapshot(cb_ring *r, int64_t dur_us, int64_t end_us, cb_snapshot *s)
@@ -208,11 +209,26 @@ int cb_ring_snapshot(cb_ring *r, int64_t dur_us, int64_t end_us, cb_snapshot *s)
 
 void cb_ring_discard(cb_ring *r, const cb_snapshot *s)
 {
-    int64_t key_us = s->end_us == CB_RING_ALL ? AV_NOPTS_VALUE : s->end_us;
-    for (int i = s->n - 1; i >= 0 && key_us == AV_NOPTS_VALUE; i--) {
-        const AVPacket *p = s->pkts[i];
-        if (p->stream_index == 0 && (p->flags & AV_PKT_FLAG_KEY))
-            key_us = av_rescale_q(p->pts, p->time_base, AV_TIME_BASE_Q);
+    int64_t key_us = s->end_us, all_us = INT64_MAX, upto_us[STREAMS];
+    if (key_us == CB_RING_ALL) {
+        for (int i = 0; i < STREAMS; i++)
+            upto_us[i] = INT64_MIN;
+        for (int i = 0; i < s->n; i++) {
+            const AVPacket *p = s->pkts[i];
+            int64_t us = av_rescale_q(p->pts + p->duration, p->time_base, AV_TIME_BASE_Q);
+            if (p->stream_index < STREAMS && us > upto_us[p->stream_index])
+                upto_us[p->stream_index] = us;
+        }
+        for (int i = 0; i < STREAMS; i++)
+            if (upto_us[i] != INT64_MIN && upto_us[i] < all_us)
+                all_us = upto_us[i];
+        key_us = INT64_MIN;
+        for (int i = 0; i < s->n; i++) {
+            const AVPacket *p = s->pkts[i];
+            int64_t us = av_rescale_q(p->pts, p->time_base, AV_TIME_BASE_Q);
+            if (p->stream_index == 0 && (p->flags & AV_PKT_FLAG_KEY) && us <= all_us && us > key_us)
+                key_us = us;
+        }
     }
     cb_lock(&r->lock);
     int key = next_key(r, 0), kept = 0;

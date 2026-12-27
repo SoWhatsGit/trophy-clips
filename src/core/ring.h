@@ -32,15 +32,15 @@ void cb_ring_free(cb_ring **r);
 /* Takes over the packet's reference; pkt is blank afterwards. */
 int cb_ring_push(cb_ring *r, AVPacket *pkt);
 /* Waits for a keyframe at or after `us`, and for streams 1 to n - 1 to get as
- * far as that. Returns its time, or CB_RING_ALL if none came in time. */
+ * far as that. Returns its time, or CB_RING_ALL if that took too long. */
 int64_t cb_ring_wait_key(cb_ring *r, int64_t us, int n, int64_t deadline_ns);
 /* The last `dur_us` before `end_us`, extended back to a keyframe; a little more
  * of the sound, which its decoders need to get going. Payloads are shared, not
  * copied, and recording continues meanwhile. AVERROR(EAGAIN) if empty. */
 int cb_ring_snapshot(cb_ring *r, int64_t dur_us, int64_t end_us, cb_snapshot *out);
 /* Forgets what a snapshot covered: the next clip starts with the frame after it.
- * If it had no end, the group of pictures that was still being recorded stays,
- * since a clip can only start with a keyframe. */
+ * If it had no end, clips overlap instead: the next one starts with the last
+ * keyframe that every stream had got to, so that nothing is lost. */
 void cb_ring_discard(cb_ring *r, const cb_snapshot *s);
 void cb_snapshot_free(cb_snapshot *s);
 void cb_ring_get_stats(cb_ring *r, cb_ring_stats *s);
