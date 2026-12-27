@@ -164,6 +164,14 @@ add_test(NAME pipeline COMMAND test_pipeline ${CMAKE_CURRENT_BINARY_DIR}/clips e
 # hangs takes the desktop with it.
 set_tests_properties(pipeline PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
 
+# Two clips in a row, put end to end.
+add_executable(test_seam tests/test_seam.c ${MANIFEST})
+target_link_libraries(test_seam PRIVATE clipcore)
+add_test(NAME seam COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software save_codec=copy)
+add_test(NAME seam_compressed COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software
+         save_codec=h264 save_effort=fast)
+set_tests_properties(seam seam_compressed PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
+
 if(TARGET clipshare)
   add_executable(test_share tests/test_share.cpp)
   target_link_libraries(test_share PRIVATE clipshare PkgConfig::AV Qt6::Test)

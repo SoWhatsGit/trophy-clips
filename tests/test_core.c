@@ -7,6 +7,8 @@
 #include "core/os.h"
 #include "core/ring.h"
 
+#include <libavutil/mathematics.h>
+#include <libavutil/avutil.h>
 #include <libavutil/error.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -50,9 +52,9 @@ static void test_ring(void)
     cb_snapshot s;
     cb_ring_stats st;
     cb_ring *r = cb_ring_new(10 * 1000000, 1 << 30);
-    CHECK(cb_ring_snapshot(r, 1000000, &s) == AVERROR(EAGAIN));
+    CHECK(cb_ring_snapshot(r, 1000000, CB_RING_ALL, &s) == AVERROR(EAGAIN));
     push(r, 0, 0, 10, false, 5); /* no keyframe yet: nothing decodable */
-    CHECK(cb_ring_snapshot(r, 1000000, &s) == AVERROR(EAGAIN));
+    CHECK(cb_ring_snapshot(r, 1000000, CB_RING_ALL, &s) == AVERROR(EAGAIN));
     cb_ring_free(&r);
 
     r = cb_ring_new(10 * 1000000, 1 << 30);
@@ -62,7 +64,7 @@ static void test_ring(void)
     CHECK(st.bytes < 14 * 10 * 1050); /* old data really is dropped */
 
     /* newest frame is 99.9 s, so the last 10 s start at the 89 s keyframe */
-    CHECK(cb_ring_snapshot(r, 10 * 1000000, &s) == 0);
+    CHECK(cb_ring_snapshot(r, 10 * 1000000, CB_RING_ALL, &s) == 0);
     CHECK(s.start == 890 && s.start_tb.den == 10);
     int video = 0, audio = 0;
     int64_t first_audio = INT64_MAX;
@@ -77,9 +79,10 @@ static void test_ring(void)
         }
     }
     CHECK(video == 110);
-    /* the audio pushed just before that keyframe belongs to the clip too */
-    CHECK(first_audio == 89 * 48000);
-    CHECK(audio == 550);
+    /* the audio pushed just before that keyframe belongs to the clip too, and
+     * the decoders get 160 ms more */
+    CHECK(first_audio == 89 * 48000 - 8 * 960);
+    CHECK(audio == 558);
 
     /* a snapshot survives the buffer moving on, and going away */
     AVPacket *p = s.pkts[0];
@@ -92,20 +95,34 @@ static void test_ring(void)
     /* short saves, and asking for more than there is */
     r = cb_ring_new(60 * 1000000, 1 << 30);
     fill(r, 5, 100);
-    CHECK(cb_ring_snapshot(r, 1 * 1000000, &s) == 0 && s.start == 30);
+    CHECK(cb_ring_snapshot(r, 1 * 1000000, CB_RING_ALL, &s) == 0 && s.start == 30);
     cb_snapshot_free(&s);
-    CHECK(cb_ring_snapshot(r, 60 * 1000000, &s) == 0 && s.start == 0);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, CB_RING_ALL, &s) == 0 && s.start == 0);
     cb_snapshot_free(&s);
     cb_ring_free(&r);
 
     /* discarding keeps the unfinished group of pictures, and recording goes on */
     r = cb_ring_new(60 * 1000000, 1 << 30);
     fill(r, 5, 100);
-    CHECK(cb_ring_snapshot(r, 60 * 1000000, &s) == 0);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, CB_RING_ALL, &s) == 0);
     push(r, 0, 50, 10, true, 100);
     cb_ring_discard(r, &s);
     cb_snapshot_free(&s);
-    CHECK(cb_ring_snapshot(r, 60 * 1000000, &s) == 0 && s.start == 40);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, CB_RING_ALL, &s) == 0 && s.start == 40);
+    cb_snapshot_free(&s);
+    cb_ring_free(&r);
+
+    /* with an end, clips follow each other without a gap or a repeated frame */
+    r = cb_ring_new(60 * 1000000, 1 << 30);
+    fill(r, 5, 100);
+    CHECK(cb_ring_wait_key(r, 4500000, 2, 0) == CB_RING_ALL);
+    CHECK(cb_ring_wait_key(r, 3000000, 2, 0) == 3000000);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, 3000000, &s) == 0 && s.start == 0);
+    for (int i = 0; i < s.n; i++)
+        CHECK(av_rescale_q(s.pkts[i]->pts, s.pkts[i]->time_base, AV_TIME_BASE_Q) < 3000000);
+    cb_ring_discard(r, &s);
+    cb_snapshot_free(&s);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, CB_RING_ALL, &s) == 0 && s.start == 30);
     cb_snapshot_free(&s);
     cb_ring_free(&r);
 
@@ -114,7 +131,7 @@ static void test_ring(void)
     fill(r, 60, 1000);
     cb_ring_get_stats(r, &st);
     CHECK(st.bytes <= 100 * 1000 + 11 * 1050);
-    CHECK(cb_ring_snapshot(r, 60 * 1000000, &s) == 0);
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, CB_RING_ALL, &s) == 0);
     CHECK(s.pkts[0] != NULL);
     cb_snapshot_free(&s);
     cb_ring_free(&r);

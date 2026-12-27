@@ -3,9 +3,49 @@
 #include "core/os.h"
 
 #include <libavformat/avformat.h>
+#include <libavutil/intreadwrite.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+
+/* A clip's sound starts and ends within a packet, and what a decoder makes of
+ * the first ones is not right yet: AAC blends each packet with the one before,
+ * Opus takes 80 ms or more. So take a little more, starting before time 0, and have the
+ * container tell players to skip that. */
+static int preroll(const AVCodecContext *enc)
+{
+    return enc->codec_id == AV_CODEC_ID_AAC ? 1024 : enc->codec_id == AV_CODEC_ID_OPUS ? 5760 : 0;
+}
+
+/* Whether a packet is any use to the clip. */
+static bool wanted(const cb_snapshot *s, const AVPacket *p, const AVCodecContext *enc)
+{
+    return enc->codec_type != AVMEDIA_TYPE_AUDIO ||
+           p->pts + p->duration > av_rescale_q(s->start, s->start_tb, p->time_base) - preroll(enc);
+}
+
+/* How many samples of a track lie before the clip's start. */
+static int before_start(const cb_snapshot *s, int stream, const AVCodecContext *enc)
+{
+    int64_t most = 0;
+    for (int i = 0; i < s->n; i++) {
+        const AVPacket *p = s->pkts[i];
+        if (p->stream_index == stream && wanted(s, p, enc))
+            most = FFMAX(most, av_rescale_q(s->start, s->start_tb, p->time_base) - p->pts);
+    }
+    return (int)most;
+}
+
+/* The last n samples of a packet are not to be played. */
+static void cut_end(AVPacket *p, int n)
+{
+    uint8_t *d = av_packet_new_side_data(p, AV_PKT_DATA_SKIP_SAMPLES, 10);
+    if (d) { /* as FFmpeg defines it: from the start, from the end, two reasons */
+        memset(d, 0, 10);
+        AV_WL32(d + 4, n);
+    }
+    p->duration -= n;
+}
 
 int cb_mux_write(const char *path, const char *container, const cb_mux_stream *streams,
                  int n_streams, const cb_snapshot *snap)
@@ -33,6 +73,10 @@ int cb_mux_write(const char *path, const char *container, const cb_mux_stream *s
             goto done;
         /* The encoder's start-up padding is long gone from the buffer. */
         st->codecpar->initial_padding = 0;
+        /* Matroska has no times before 0. It moves the sound by this much, and
+         * players move it back and skip it. */
+        if (!mp4 && enc->codec_type == AVMEDIA_TYPE_AUDIO)
+            st->codecpar->initial_padding = before_start(snap, i, enc);
         st->codecpar->codec_tag = mp4 && enc->codec_id == AV_CODEC_ID_HEVC
                                 ? MKTAG('h', 'v', 'c', '1') : 0;
         st->time_base = enc->time_base;
@@ -59,6 +103,16 @@ int cb_mux_write(const char *path, const char *container, const cb_mux_stream *s
         if ((r = av_packet_ref(pkt, snap->pkts[i])) < 0)
             goto done;
         AVStream *st = f->streams[pkt->stream_index];
+        const AVCodecContext *enc = streams[pkt->stream_index].enc;
+        if (!wanted(snap, pkt, enc)) {
+            av_packet_unref(pkt);
+            continue;
+        }
+        if (enc->codec_type == AVMEDIA_TYPE_AUDIO && snap->end_us != CB_RING_ALL) {
+            int64_t end = av_rescale_q(snap->end_us, AV_TIME_BASE_Q, pkt->time_base);
+            if (pkt->pts < end && pkt->pts + pkt->duration > end)
+                cut_end(pkt, (int)(pkt->pts + pkt->duration - end));
+        }
         int64_t off = av_rescale_q(snap->start, snap->start_tb, pkt->time_base);
         pkt->pts -= off;
         pkt->dts -= off;

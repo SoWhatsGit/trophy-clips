@@ -31,8 +31,8 @@ typedef struct {
 typedef enum { CB_SAVE_UNKNOWN, CB_SAVE_WAITING, CB_SAVE_RUNNING, CB_SAVE_DONE,
                CB_SAVE_FAILED } cb_save_state;
 
-/* Takes the footage out of the buffer at once and writes the clip in the
- * background. Returns the save's id, or -1 with a message in err. */
+/* Takes the footage out of the buffer, which can take a moment if the next clip
+ * is to go on where this one ends, and writes the clip in the background. Returns the save's id, or -1 with a message in err. */
 int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn);
 /* text: the clip's path once done, or what went wrong. */
 cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char *text, size_t n);

@@ -69,6 +69,11 @@ separate program and keeps going without it.
 Settings live in `~/.config/trophy-clips/config`, or `%APPDATA%\trophy-clips\config`, as `key = value`, with the names of
 the options in `trophy-clips help`.
 
+Clips saved one after the other fit together: the second starts with the very
+next frame, and the sound goes on without a break. Put them end to end in an
+editor and there is no seam. (Not with `discard = 0`, which keeps what was saved
+in the buffer, so that clips overlap.)
+
 ### File names
 
 Clips are called `{title}_{date}_{time}` and each game gets a folder:

@@ -55,11 +55,11 @@ static int record(const cb_config *c, cb_venc **v, cb_snapshot *s)
         AVFrame *f = av_frame_alloc();
         draw(in, n);
         if ((e = cb_venc_convert(*v, in, f)) >= 0)
-            e = cb_venc_encode(*v, f, n, ring);
+            e = cb_venc_encode(*v, f, n, false, ring);
         av_frame_free(&f);
     }
     if (e >= 0)
-        e = cb_ring_snapshot(ring, 60 * 1000000LL, s);
+        e = cb_ring_snapshot(ring, 60 * 1000000LL, CB_RING_ALL, s);
     av_frame_free(&in);
     cb_ring_free(&ring);
     return e;

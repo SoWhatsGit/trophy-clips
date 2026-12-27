@@ -11,6 +11,9 @@
  * little more than asked: otherwise evicting a GOP could take audio that
  * belongs to the next one. */
 #define SLACK_US 1000000
+/* Sound from before a clip's start to keep with it; see mux.c. */
+#define PREROLL_US 160000
+#define STREAMS 32
 
 typedef struct {
     AVPacket *pkt;
@@ -23,6 +26,8 @@ struct cb_ring {
     int cap, head, n;
     size_t bytes, max_bytes;
     int64_t keep_us, newest_us;
+    int64_t upto_us[STREAMS]; /* where each stream ends */
+    cb_cond grew;
     bool warned;
 };
 
@@ -48,6 +53,7 @@ cb_ring *cb_ring_new(int64_t keep_us, size_t max_bytes)
     r->max_bytes = max_bytes;
     r->newest_us = AV_NOPTS_VALUE;
     cb_mutex_init(&r->lock);
+    cb_cond_init(&r->grew);
     return r;
 }
 
@@ -68,6 +74,7 @@ void cb_ring_free(cb_ring **pr)
     while (r->n)
         pop(r);
     cb_mutex_destroy(&r->lock);
+    cb_cond_destroy(&r->grew);
     free(r->e);
     free(r);
     *pr = NULL;
@@ -131,23 +138,48 @@ int cb_ring_push(cb_ring *r, AVPacket *src)
     r->bytes += pkt->size;
     if (pkt->stream_index == 0 && (r->newest_us == AV_NOPTS_VALUE || e->us > r->newest_us))
         r->newest_us = e->us;
+    if (pkt->stream_index < STREAMS)
+        r->upto_us[pkt->stream_index] =
+            av_rescale_q(pkt->pts + pkt->duration, pkt->time_base, AV_TIME_BASE_Q);
     if (is_key(e))
         evict(r);
+    cb_signal(&r->grew);
     cb_unlock(&r->lock);
     return 0;
 }
 
-int cb_ring_snapshot(cb_ring *r, int64_t dur_us, cb_snapshot *s)
+int64_t cb_ring_wait_key(cb_ring *r, int64_t us, int n, int64_t deadline)
+{
+    int64_t key = CB_RING_ALL;
+    cb_lock(&r->lock);
+    for (;;) {
+        for (int i = next_key(r, 0); i >= 0 && key == CB_RING_ALL; i = next_key(r, i + 1))
+            if (AT(r, i).us >= us)
+                key = AT(r, i).us;
+        bool ready = key != CB_RING_ALL;
+        for (int i = 1; ready && i < n && i < STREAMS; i++)
+            ready = r->upto_us[i] >= key;
+        if (ready || cb_now_ns() >= deadline)
+            break;
+        cb_wait_until(&r->grew, &r->lock, deadline);
+    }
+    cb_unlock(&r->lock);
+    return key;
+}
+
+int cb_ring_snapshot(cb_ring *r, int64_t dur_us, int64_t end_us, cb_snapshot *s)
 {
     memset(s, 0, sizeof *s);
+    s->end_us = end_us;
     cb_lock(&r->lock);
     int start = next_key(r, 0);
-    if (start < 0) {
+    int64_t newest_us = end_us < r->newest_us ? end_us : r->newest_us;
+    if (start < 0 || AT(r, start).us >= end_us) {
         cb_unlock(&r->lock);
         return AVERROR(EAGAIN);
     }
     for (int i = start; (i = next_key(r, i + 1)) >= 0;) {
-        if (AT(r, i).us > r->newest_us - dur_us)
+        if (AT(r, i).us > newest_us - dur_us || AT(r, i).us >= end_us)
             break;
         start = i;
     }
@@ -159,7 +191,8 @@ int cb_ring_snapshot(cb_ring *r, int64_t dur_us, cb_snapshot *s)
     for (int i = 0; i < r->n && !err; i++) {
         entry *e = &AT(r, i);
         /* Audio is chosen by time, since it may have arrived early. */
-        if (e->pkt->stream_index == 0 ? i < start : e->us < start_us)
+        if (e->us >= end_us ||
+            (e->pkt->stream_index == 0 ? i < start : e->us < start_us - PREROLL_US))
             continue;
         s->pkts[s->n] = av_packet_clone(e->pkt);
         if (s->pkts[s->n])
@@ -175,21 +208,28 @@ int cb_ring_snapshot(cb_ring *r, int64_t dur_us, cb_snapshot *s)
 
 void cb_ring_discard(cb_ring *r, const cb_snapshot *s)
 {
-    int64_t key_us = AV_NOPTS_VALUE;
+    int64_t key_us = s->end_us == CB_RING_ALL ? AV_NOPTS_VALUE : s->end_us;
     for (int i = s->n - 1; i >= 0 && key_us == AV_NOPTS_VALUE; i--) {
         const AVPacket *p = s->pkts[i];
         if (p->stream_index == 0 && (p->flags & AV_PKT_FLAG_KEY))
             key_us = av_rescale_q(p->pts, p->time_base, AV_TIME_BASE_Q);
     }
     cb_lock(&r->lock);
-    /* It may already have been pushed out by newer footage. */
-    for (int i = next_key(r, 0); i >= 0; i = next_key(r, i + 1)) {
-        if (AT(r, i).us < key_us)
-            continue;
-        while (i--)
-            pop(r);
-        break;
+    int key = next_key(r, 0), kept = 0;
+    while (key >= 0 && AT(r, key).us < key_us)
+        key = next_key(r, key + 1);
+    /* By time, as the sound of the next clip may have arrived before its picture. */
+    for (int i = 0; key >= 0 && i < r->n; i++) {
+        entry e = AT(r, i);
+        if (e.pkt->stream_index == 0 ? i < key : e.us < key_us - PREROLL_US) {
+            r->bytes -= e.pkt->size;
+            av_packet_free(&e.pkt);
+        } else {
+            AT(r, kept++) = e;
+        }
     }
+    if (key >= 0)
+        r->n = kept;
     cb_unlock(&r->lock);
 }
 

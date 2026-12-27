@@ -21,8 +21,9 @@ const AVCodecContext *cb_venc_ctx(const cb_venc *v);
  * refer to the input's memory. Later frames may change size; they are scaled
  * to the size the encoder was opened with. Call from one thread at a time. */
 int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out);
-/* pts counts frames at cfg->fps. Packets go to the ring as stream 0. */
-int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, cb_ring *ring);
+/* pts counts frames at cfg->fps. Packets go to the ring as stream 0. key: a clip
+ * can start here. Not every encoder may heed it. */
+int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, bool key, cb_ring *ring);
 
 /* Calls cb for every encoder this program knows, with whether it opens. */
 void cb_venc_list(const cb_config *cfg, void (*cb)(const char *codec, const char *encoder, int ok));

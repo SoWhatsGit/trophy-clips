@@ -25,25 +25,25 @@ typedef struct {
 
 /* In order of preference within a codec. */
 static const candidate candidates[] = {
-    { "h264", "nvenc", "h264_nvenc", IN_BGR0, "preset=p4:tune=hq:rc=vbr:spatial-aq=1:delay=0" },
-    { "h264", "amf", "h264_amf", IN_NV12, "usage=lowlatency_high_quality:rc=vbr_peak:quality=balanced" },
-    { "h264", "qsv", "h264_qsv", IN_NV12, "preset=medium:async_depth=4" },
+    { "h264", "nvenc", "h264_nvenc", IN_BGR0, "preset=p4:tune=hq:rc=vbr:spatial-aq=1:delay=0:forced-idr=1" },
+    { "h264", "amf", "h264_amf", IN_NV12, "usage=lowlatency_high_quality:rc=vbr_peak:quality=balanced:forced_idr=1" },
+    { "h264", "qsv", "h264_qsv", IN_NV12, "preset=medium:async_depth=4:forced_idr=1" },
     { "h264", "vaapi", "h264_vaapi", IN_VAAPI, "rc_mode=VBR" },
     /* Otherwise it holds back frames, up to a second of them where there are many
      * threads, and a clip would lack its last moments. */
-    { "h264", "software", "libx264", IN_YUV420P, "preset=veryfast:tune=zerolatency" },
-    { "hevc", "nvenc", "hevc_nvenc", IN_BGR0, "preset=p4:tune=hq:rc=vbr:spatial-aq=1:delay=0" },
-    { "hevc", "amf", "hevc_amf", IN_NV12, "usage=lowlatency_high_quality:rc=vbr_peak:quality=balanced" },
-    { "hevc", "qsv", "hevc_qsv", IN_NV12, "preset=medium:async_depth=4" },
+    { "h264", "software", "libx264", IN_YUV420P, "preset=veryfast:tune=zerolatency:forced-idr=1" },
+    { "hevc", "nvenc", "hevc_nvenc", IN_BGR0, "preset=p4:tune=hq:rc=vbr:spatial-aq=1:delay=0:forced-idr=1" },
+    { "hevc", "amf", "hevc_amf", IN_NV12, "usage=lowlatency_high_quality:rc=vbr_peak:quality=balanced:forced_idr=1" },
+    { "hevc", "qsv", "hevc_qsv", IN_NV12, "preset=medium:async_depth=4:forced_idr=1" },
     { "hevc", "vaapi", "hevc_vaapi", IN_VAAPI, "rc_mode=VBR" },
-    { "hevc", "software", "libx265", IN_YUV420P, "preset=ultrafast:x265-params=log-level=error" },
-    { "av1", "nvenc", "av1_nvenc", IN_BGR0, "preset=p4:tune=hq:rc=vbr:spatial-aq=1:delay=0" },
-    { "av1", "amf", "av1_amf", IN_NV12, "usage=lowlatency_high_quality:rc=vbr_peak:quality=balanced" },
-    { "av1", "qsv", "av1_qsv", IN_NV12, "preset=medium:async_depth=4" },
+    { "hevc", "software", "libx265", IN_YUV420P, "preset=ultrafast:forced-idr=1:x265-params=log-level=error" },
+    { "av1", "nvenc", "av1_nvenc", IN_BGR0, "preset=p4:tune=hq:rc=vbr:spatial-aq=1:delay=0:forced-idr=1" },
+    { "av1", "amf", "av1_amf", IN_NV12, "usage=lowlatency_high_quality:rc=vbr_peak:quality=balanced:forced_idr=1" },
+    { "av1", "qsv", "av1_qsv", IN_NV12, "preset=medium:async_depth=4:forced_idr=1" },
     { "av1", "vaapi", "av1_vaapi", IN_VAAPI, "rc_mode=VBR" },
     { "av1", "software", "libsvtav1", IN_YUV420P,
       /* low delay needs a third of the memory, and only does constant bitrate */
-      "preset=12:svtav1-params=rc=2\\:pred-struct=1\\:lp=4" },
+      "preset=12:svtav1-params=rc=2\\:pred-struct=1\\:force-key-frames=1\\:lp=4" },
 };
 #define N_CAND (int)(sizeof candidates / sizeof *candidates)
 
@@ -332,11 +332,11 @@ void cb_venc_free(cb_venc **pv)
 const char *cb_venc_name(const cb_venc *v) { return v->cand->name; }
 const AVCodecContext *cb_venc_ctx(const cb_venc *v) { return v->ctx; }
 
-int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, cb_ring *ring)
+int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, bool key, cb_ring *ring)
 {
     f->pts = pts;
     f->duration = 1;
-    f->pict_type = AV_PICTURE_TYPE_NONE;
+    f->pict_type = key ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
     int r = avcodec_send_frame(v->ctx, f);
     while (r >= 0) {
         r = avcodec_receive_packet(v->ctx, v->pkt);

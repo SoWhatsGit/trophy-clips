@@ -21,6 +21,8 @@ saved in a row must fit together. Decide open questions by that.
 * Clips are named after games only, never a browser or other programs. A game is what
   is in the pool `games` or fills the screen and is not in `no_game` (`name.c`). Its
   name is the window's title: `hl.exe` and `hl2.exe` are many games.
+* Clips saved in a row have no seam: saving makes the encoder start afresh with the
+  next frame (`cut` in `recorder.c`), and sound is cut to the sample (`mux.c`).
 * Sharing: Catbox up to 200 MB, Litterbox above, no account, no choice of host.
   The real file name is never sent. Shared copies are temporary; the trim and
   its link are remembered.
@@ -34,8 +36,11 @@ saved in a row must fit together. Decide open questions by that.
     ctest --test-dir build-rel
     cmake -B build -DTROPHY_SANITIZE=ON     # the same tests, memory-checked
 
-* `core`, `compress`, `pipeline`, `share` and `gui`; about a minute in all.
-  `pipeline` runs in real time: a busy machine makes it fail.
+* `core`, `compress`, `pipeline`, `seam`, `share` and `gui`; about a minute in all.
+  `pipeline` and `seam` run in real time: a busy machine makes them fail.
+* `test_seam DIR key=value ...` puts two clips end to end and checks every frame and
+  the sound. Try other codecs and containers with it after changing how clips are cut
+  or written.
 * With the sanitizer set `LSAN_OPTIONS=exitcode=0`: drivers and Qt leak.
 * `share` needs the `ffmpeg` program. `SHOTS=DIR` makes `share` and `gui` keep
   pictures of the windows. Look at them after changing a window.

@@ -16,6 +16,9 @@
 /* Screens are only captured when they change. If no frame shows up this long
  * after one was due, the previous one is encoded again. Being late is
  * harmless, as nobody watches live. */
+/* How long a save may wait for the encoder, and for the sound of a source that
+ * has just gone silent. */
+#define CUT_NS (1200 * 1000000LL)
 #define REPEAT_AFTER_NS (50 * 1000000LL)
 
 typedef struct {
@@ -58,6 +61,9 @@ struct cb_recorder {
     qitem q[QUEUE];
     int q_n;
     bool stop;
+    bool cut_wanted; /* the next frame shall be one a clip can start with */
+    int64_t cut_slot; /* and this one was */
+    cb_cond cut_made;
 
     atomic_bool failed;
     atomic_llong frames, repeated, dropped;
@@ -78,6 +84,7 @@ cb_recorder *cb_recorder_new(const cb_config *cfg)
     cb_cond_init(&r->job_wake);
     cb_mutex_init(&r->lock);
     cb_cond_init(&r->wake);
+    cb_cond_init(&r->cut_made);
     return r;
 }
 
@@ -110,6 +117,7 @@ void cb_recorder_free(cb_recorder **pr)
     cb_cond_destroy(&r->job_wake);
     cb_mutex_destroy(&r->lock);
     cb_cond_destroy(&r->wake);
+    cb_cond_destroy(&r->cut_made);
     free(r);
     *pr = NULL;
 }
@@ -125,6 +133,20 @@ bool cb_recorder_failed(cb_recorder *r) { return r->failed; }
 static int64_t slot_time(const cb_recorder *r, int64_t slot)
 {
     return r->t0 + av_rescale(slot, CB_NS, r->cfg->fps);
+}
+
+static int encode(cb_recorder *r, AVFrame *f, int64_t slot)
+{
+    cb_lock(&r->lock);
+    bool cut = r->cut_wanted;
+    if (cut) {
+        r->cut_wanted = false;
+        r->cut_slot = slot;
+        cb_signal(&r->cut_made);
+    }
+    cb_unlock(&r->lock);
+    r->frames++;
+    return cb_venc_encode(r->venc, f, slot, cut, r->ring);
 }
 
 /* Puts frames on a constant frame rate grid and encodes them. */
@@ -170,8 +192,7 @@ static void *encode_thread(void *arg)
 
         int e = 0;
         while (cur && e >= 0 && last + 1 < upto + !it.f) {
-            e = cb_venc_encode(r->venc, cur, ++last, r->ring);
-            r->frames++;
+            e = encode(r, cur, ++last);
             r->repeated++;
         }
         if (it.f) {
@@ -180,8 +201,7 @@ static void *encode_thread(void *arg)
             /* Two frames in one slot: the newer one may still fill the next. */
             if (it.slot > last && e >= 0) {
                 last = it.slot;
-                e = cb_venc_encode(r->venc, cur, last, r->ring);
-                r->frames++;
+                e = encode(r, cur, last);
             }
         }
         if (e < 0) {
@@ -357,6 +377,26 @@ static void *save_thread(void *arg)
     return NULL;
 }
 
+/* Ends the clip before the next frame, so that the one after it can start with
+ * that very frame. Its time, or CB_RING_ALL if the encoder does not play along. */
+static int64_t cut(cb_recorder *r)
+{
+    int64_t deadline = cb_now_ns() + CUT_NS;
+    cb_lock(&r->lock);
+    r->cut_slot = -1;
+    r->cut_wanted = true;
+    while (r->cut_slot < 0 && cb_now_ns() < deadline)
+        cb_wait_until(&r->cut_made, &r->lock, deadline);
+    int64_t slot = r->cut_slot;
+    cb_unlock(&r->lock);
+    int64_t us = slot < 0 ? CB_RING_ALL
+               : cb_ring_wait_key(r->ring, av_rescale_q(slot, cb_venc_ctx(r->venc)->time_base,
+                                                        AV_TIME_BASE_Q), r->cfg->n_tracks + 1, deadline);
+    if (us == CB_RING_ALL)
+        LOGW("the encoder did not start afresh; the next clip will repeat the end of this one");
+    return us;
+}
+
 int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
 {
     int id = -1, e;
@@ -369,6 +409,7 @@ int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t er
         snprintf(err, errn, "cannot write to %s: %s", r->cfg->dir, strerror(e < 0 ? -e : EACCES));
         return -1;
     }
+    int64_t end = r->cfg->discard ? cut(r) : CB_RING_ALL;
     cb_lock(&r->job_lock);
     save_job *j = &r->jobs[(r->last_id + 1) % JOBS];
     if (j->state == CB_SAVE_WAITING || j->state == CB_SAVE_RUNNING) {
@@ -384,7 +425,7 @@ int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t er
     int secs = o->seconds > 0 && o->seconds < r->cfg->seconds ? o->seconds : r->cfg->seconds;
     int mb = o->max_mb ? o->max_mb : r->cfg->save_mb;
     memset(j, 0, sizeof *j);
-    e = cb_ring_snapshot(r->ring, secs * 1000000LL, &j->snap);
+    e = cb_ring_snapshot(r->ring, secs * 1000000LL, end, &j->snap);
     if (e < 0) {
         snprintf(err, errn, e == AVERROR(EAGAIN) ? "nothing recorded yet" : "out of memory");
         goto out;
