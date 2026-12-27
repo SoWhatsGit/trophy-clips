@@ -16,6 +16,9 @@ const QList<Host> &hosts()
     static const qint64 mb = 1 << 20;
     static const char quax[] = "https://qu.ax/upload";
     static const QList<Host> list = {
+        { "litterbox-3", "Litterbox", "for 3 days",
+          "https://litterbox.catbox.moe/resources/internals/api.php",
+          { { "reqtype", "fileupload" }, { "time", "72h" } }, "fileToUpload", Answer::Link, 950 * mb },
         { "quax-7", "qu.ax", "for 7 days", quax, { { "expiry", "7" } }, "files[]", Answer::Files, 240 * mb },
         { "quax-30", "qu.ax", "for 30 days", quax, { { "expiry", "30" } }, "files[]", Answer::Files, 240 * mb },
         { "quax-ever", "qu.ax", "for good", quax, { { "expiry", "-1" } }, "files[]", Answer::Files, 240 * mb },
@@ -23,9 +26,6 @@ const QList<Host> &hosts()
           Answer::Object, 1900 * mb },
         { "pomf-ever", "pomf.lain.la", "for good", "https://pomf.lain.la/upload.php", {}, "files[]",
           Answer::Files, 1000 * mb },
-        { "litterbox-3", "Litterbox", "for 3 days",
-          "https://litterbox.catbox.moe/resources/internals/api.php",
-          { { "reqtype", "fileupload" }, { "time", "72h" } }, "fileToUpload", Answer::Link, 950 * mb },
     };
     return list;
 }

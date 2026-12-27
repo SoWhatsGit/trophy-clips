@@ -63,6 +63,8 @@ bool Player::open(const QString &path, QString *why)
     }
     m_info = *cb_clip_get_info(m_clip);
     m_decoder = std::thread(&Player::decode, this);
+    if (m_info.n_tracks && !m_silent) // the first time takes a while: not when Play is pressed
+        QTimer::singleShot(0, this, [] { QMediaDevices::defaultAudioOutput(); });
     if (m_info.n_tracks)
         m_loader = std::thread([this, p] {
             char err[768] = "";
@@ -152,10 +154,9 @@ void Player::tick()
 {
     // Follow the sound card; its reports are too coarse to be the clock itself.
     if (m_sink && m_sink->state() == QAudio::ActiveState) {
-        double heard = double(m_first) / CB_CLIP_RATE + m_sink->processedUSecs() / 1e6 -
-                       qBound(0., m_sink->bufferSize() / 4. / CB_CLIP_RATE, .2);
+        double heard = double(m_first) / CB_CLIP_RATE + m_sink->processedUSecs() / 1e6;
         double off = heard - position();
-        if (m_sink->processedUSecs() > 0 && std::abs(off) > .08)
+        if (m_sink->processedUSecs() > 0 && std::abs(off) > .04)
             m_clock = m_clock + off;
     }
     double t = position();

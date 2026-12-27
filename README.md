@@ -77,10 +77,10 @@ watch. Nothing is sent before you press "Get a link".
 
 | Service | Largest file | Kept |
 |---|---|---|
+| [Litterbox](https://litterbox.catbox.moe/faq.php) (default) | 1 GB | 3 days |
 | [qu.ax](https://qu.ax/tos) | 256 MB | 7 days, 30 days, or as long as they can |
 | [ayaya.beauty](https://ayaya.beauty) | 2 GB | 14 days |
 | [pomf.lain.la](https://pomf.lain.la/f/faq.html) | 1 GB | for good; removed only by e-mail |
-| [Litterbox](https://litterbox.catbox.moe/faq.php) | 1 GB | 3 days |
 
 ### Audio tracks
 

@@ -246,6 +246,10 @@ private slots:
         QVERIFY(box(0)->isChecked() && !box(1)->isChecked() && !box(2)->isChecked());
         box(2)->click();
 
+        auto *host = w.findChild<QComboBox *>("host");
+        QCOMPARE(host->currentData().toString(), "litterbox-3");
+        host->setCurrentIndex(host->findData("quax-7"));
+
         w.findChild<Timeline *>("timeline")->setPart(1, 2);
         QTest::qWait(300);
         QString shots = qEnvironmentVariable("SHOTS");
@@ -274,8 +278,7 @@ private slots:
             w.grab().save(shots + "/qt_shared.png");
 
         // what was sent: the fields, no trace of the real name, and a whole clip
-        QVERIFY(server.got.contains("name=\"expiry\"\r\n\r\n7\r\n") ||
-                server.got.contains(QByteArray("name=\"expiry\"")));
+        QVERIFY(server.got.contains("name=\"expiry\""));
         QVERIFY(server.got.contains("name=\"files[]\"; filename=\"clip.mp4\""));
         QVERIFY(!server.got.contains("clip \xc3\xbc"));
         qsizetype from = server.got.indexOf("ftyp") - 4;
@@ -292,13 +295,11 @@ private slots:
         cb_clip_sound_free(&s);
 
         // the other kinds of answer
-        auto *other = w.findChild<QComboBox *>("host");
-        other->setCurrentIndex(other->findData("ayaya-14"));
+        host->setCurrentIndex(host->findData("ayaya-14"));
         server.say("200 OK", "{\"link\":\"https://ayaya.beauty/abc.mp4\",\"deleteKey\":\"k\"}");
         w.findChild<QPushButton *>("share")->click();
         QTRY_VERIFY_WITH_TIMEOUT(link->isVisible() && link->text() == "https://ayaya.beauty/abc.mp4", 20000);
         QVERIFY(server.got.contains("name=\"file\"; filename=\"clip.mp4\""));
-        auto *host = w.findChild<QComboBox *>("host");
         host->setCurrentIndex(host->findData("litterbox-3"));
         server.say("200 OK", "https://litter.catbox.moe/abc.mp4\n");
         w.findChild<QPushButton *>("share")->click();
