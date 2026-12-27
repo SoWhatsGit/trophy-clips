@@ -10,6 +10,7 @@ struct Status {
     double buffered = 0, megabytes = 0;
     int seconds = 0, width = 0, height = 0;
     QString encoder, shortcut;
+    QString trouble; // what keeps a clip from being written
 };
 Q_DECLARE_METATYPE(Status)
 

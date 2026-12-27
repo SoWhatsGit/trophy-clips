@@ -74,6 +74,10 @@ next frame, and the sound goes on without a break. Put them end to end in an
 editor and there is no seam. (Not with `discard = 0`, which keeps what was saved
 in the buffer, so that clips overlap.)
 
+A clip that cannot be written, say because the disk is full, stays in memory and is
+tried again until it works. If you stop the recorder first, it goes to the default
+folder instead, if that has room.
+
 ### File names
 
 Clips are called `{title}_{date}_{time}` and each game gets a folder:

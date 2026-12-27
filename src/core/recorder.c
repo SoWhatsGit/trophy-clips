@@ -19,6 +19,8 @@
 /* How long a save may wait for the encoder, and for the sound of a source that
  * has just gone silent. */
 #define CUT_NS (1200 * 1000000LL)
+/* How often to try again to write a clip, on a full disk for example. */
+#define RETRY_NS (3 * CB_NS)
 #define REPEAT_AFTER_NS (50 * 1000000LL)
 
 typedef struct {
@@ -41,11 +43,12 @@ struct cb_recorder {
     const cb_config *cfg;
     cb_ring *ring;
 
-    cb_mutex job_lock; /* jobs, last_id, job_stop */
+    cb_mutex job_lock; /* the next six */
     cb_cond job_wake;
     cb_thread saver;
     save_job jobs[JOBS]; /* by id modulo JOBS; old ones stay for reference */
     int last_id;
+    char trouble[600]; /* why the running job is not written yet */
     bool saver_started, job_stop;
     atomic_int progress; /* of the running job, in percent */
 
@@ -279,20 +282,23 @@ void cb_recorder_audio(cb_recorder *r, int track, const float *s, int n, int64_t
     }
 }
 
-static int pick_path(const cb_config *c, const save_job *j, char *out, size_t n)
+static int pick_path(const cb_config *c, const save_job *j, const char *dir, char *out, size_t n)
 {
 #ifdef _WIN32
-    const char *slash = strchr(c->dir, '\\') ? "\\" : "/";
+    const char *slash = strchr(dir, '\\') ? "\\" : "/";
 #else
     const char *slash = "/";
 #endif
-    char dir[600];
-    snprintf(dir, sizeof dir, "%s", c->dir);
+    char sub[600];
+    int e = cb_mkdir_p(dir);
+    if (e < 0)
+        return e;
+    snprintf(sub, sizeof sub, "%s", dir);
     if (*j->folder) {
-        snprintf(dir, sizeof dir, "%s%s%s", c->dir, slash, j->folder);
-        if (cb_mkdir_p(dir) < 0 || !cb_dir_writable(dir)) {
-            LOGW("cannot write to %s; using the folder above", dir);
-            snprintf(dir, sizeof dir, "%s", c->dir);
+        snprintf(sub, sizeof sub, "%s%s%s", dir, slash, j->folder);
+        if (cb_mkdir_p(sub) < 0 || !cb_dir_writable(sub)) {
+            LOGW("cannot write to %s; using the folder above", sub);
+            snprintf(sub, sizeof sub, "%s", dir);
         }
     }
     /* A name without the time is taken often, and the footage is only here. */
@@ -300,19 +306,64 @@ static int pick_path(const cb_config *c, const save_job *j, char *out, size_t n)
         char suffix[8] = "";
         if (i > 1)
             snprintf(suffix, sizeof suffix, "_%d", i);
-        if (snprintf(out, n, "%s%s%s%s.%s", dir, slash, j->name, suffix, c->container) >= (int)n)
-            return -1;
+        if (snprintf(out, n, "%s%s%s%s.%s", sub, slash, j->name, suffix, c->container) >= (int)n)
+            return -ENAMETOOLONG;
         if (!cb_exists(out))
             return 0;
     }
-    return -1;
+    return -EEXIST;
+}
+
+static int write_clip(cb_recorder *r, save_job *j, const cb_mux_stream *st, int n_st,
+                      const char *dir)
+{
+    char path[800] = "";
+    int e = pick_path(r->cfg, j, dir, path, sizeof path);
+    if (e < 0)
+        snprintf(j->text, sizeof j->text, "cannot write to %s: %s", dir, strerror(-e));
+    else if ((e = cb_mux_write(path, r->cfg->container, st, n_st, &j->snap)) < 0)
+        snprintf(j->text, sizeof j->text, "cannot write %s: %s", path, av_err2str(e));
+    else
+        snprintf(j->text, sizeof j->text, "%s", path);
+    return e;
+}
+
+/* The buffer has let go of the footage, so this is the last of it: do not give up
+ * while a full disk, or one that was unplugged, may yet come back. */
+static int write_clip_somehow(cb_recorder *r, save_job *j, const cb_mux_stream *st, int n_st)
+{
+    char dir[512];
+    int e = write_clip(r, j, st, n_st, r->cfg->dir);
+    /* Not for what the system did not report: that would fail every time. */
+    for (bool first = true; e < 0 && e > -4096 && e != AVERROR(EINVAL) && e != AVERROR(ENOMEM);
+         first = false) {
+        if (first)
+            LOGW("%s; keeping the clip in memory and trying again", j->text);
+        cb_lock(&r->job_lock);
+        snprintf(r->trouble, sizeof r->trouble, "%.*s", (int)sizeof r->trouble - 1, j->text);
+        int64_t until = cb_now_ns() + RETRY_NS;
+        while (!r->job_stop && cb_now_ns() < until)
+            cb_wait_until(&r->job_wake, &r->job_lock, until);
+        bool stop = r->job_stop;
+        cb_unlock(&r->job_lock);
+        e = write_clip(r, j, st, n_st, r->cfg->dir);
+        if (!stop)
+            continue;
+        cb_default_clip_dir(dir, sizeof dir);
+        if (e < 0 && strcmp(dir, r->cfg->dir))
+            e = write_clip(r, j, st, n_st, dir);
+        break;
+    }
+    cb_lock(&r->job_lock);
+    r->trouble[0] = 0;
+    cb_unlock(&r->job_lock);
+    return e;
 }
 
 /* Runs without job_lock; only this thread touches a job that is running. */
 static int run_job(cb_recorder *r, save_job *j)
 {
     const cb_config *c = r->cfg;
-    char path[800];
     int64_t t = cb_now_ns();
     int n_st = c->n_tracks + 1, e;
     cb_mux_stream st[CB_MAX_TRACKS + 1] = { { cb_venc_ctx(r->venc), "video" } };
@@ -334,16 +385,11 @@ static int run_job(cb_recorder *r, save_job *j)
             LOGW("%s; saving the clip as it was recorded", j->text);
     }
 
-    if ((e = pick_path(c, j, path, sizeof path)) < 0)
-        snprintf(j->text, sizeof j->text, "no usable file name in %s", c->dir);
-    else if ((e = cb_mux_write(path, c->container, st, n_st, &j->snap)) < 0)
-        snprintf(j->text, sizeof j->text, "cannot write %s: %s", path, av_err2str(e));
-    else
-        snprintf(j->text, sizeof j->text, "%s", path);
+    e = write_clip_somehow(r, j, st, n_st);
     if (e < 0)
         LOGE("%s", j->text);
     else
-        LOGI("saved %s: %.1f MB, from %.1f MB in memory, in %.1f s", path,
+        LOGI("saved %s: %.1f MB, from %.1f MB in memory, in %.1f s", j->text,
              cb_snapshot_size(&j->snap) / 1e6, before / 1e6, (cb_now_ns() - t) / 1e9);
     for (int i = 0; i < n_st; i++)
         if (st[i].enc != orig[i].enc)
@@ -378,7 +424,8 @@ static void *save_thread(void *arg)
 }
 
 /* Ends the clip before the next frame, so that the one after it can start with
- * that very frame. Its time, or CB_RING_ALL if the encoder does not play along. */
+ * that very frame. Its time, or CB_RING_ALL if that does not
+ * work out; clips overlap then. */
 static int64_t cut(cb_recorder *r)
 {
     int64_t deadline = cb_now_ns() + CUT_NS;
@@ -393,7 +440,7 @@ static int64_t cut(cb_recorder *r)
                : cb_ring_wait_key(r->ring, av_rescale_q(slot, cb_venc_ctx(r->venc)->time_base,
                                                         AV_TIME_BASE_Q), r->cfg->n_tracks + 1, deadline);
     if (us == CB_RING_ALL)
-        LOGW("the encoder did not start afresh; the next clip will repeat the end of this one");
+        LOGW("could not cut the recording exactly; the next clip will repeat the end of this one");
     return us;
 }
 
@@ -458,8 +505,7 @@ cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char
         s = j->state;
         if (s == CB_SAVE_RUNNING)
             *progress = r->progress;
-        else
-            snprintf(text, n, "%s", j->text);
+        snprintf(text, n, "%s", s == CB_SAVE_RUNNING ? r->trouble : j->text);
     }
     cb_unlock(&r->job_lock);
     return s;
@@ -487,4 +533,7 @@ void cb_recorder_status(cb_recorder *r, cb_status *s)
     s->frames = r->frames;
     s->repeated = r->repeated;
     s->dropped = r->dropped;
+    cb_lock(&r->job_lock);
+    strcpy(s->trouble, r->trouble);
+    cb_unlock(&r->job_lock);
 }

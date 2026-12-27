@@ -195,7 +195,7 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
         int pct;
         switch (cb_recorder_save_state(a->rec, atoi(req + 4), &pct, text, sizeof text)) {
         case CB_SAVE_WAITING: snprintf(reply, n, "ok waiting\n"); break;
-        case CB_SAVE_RUNNING: snprintf(reply, n, "ok running %d\n", pct); break;
+        case CB_SAVE_RUNNING: snprintf(reply, n, "ok running %d %s\n", pct, text); break;
         case CB_SAVE_DONE: snprintf(reply, n, "ok done %s\n", text); break;
         case CB_SAVE_FAILED: snprintf(reply, n, "err %s\n", text); break;
         default: snprintf(reply, n, "err no such save\n");
@@ -213,8 +213,8 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
             k += snprintf(reply + k, n - k, "%s%s", i ? "," : "", a->cfg->tracks[i].name);
         cb_shortcut_keys(a->keys, text, sizeof text);
         if (k < (int)n)
-            snprintf(reply + k, n - k, "\nsaving=%d\nshortcut=%s\ndir=%s\n",
-                     cb_recorder_saving(a->rec), text, a->cfg->dir);
+            snprintf(reply + k, n - k, "\nsaving=%d\ntrouble=%s\nshortcut=%s\ndir=%s\n",
+                     cb_recorder_saving(a->rec), s.trouble, text, a->cfg->dir);
     } else if (!strcmp(req, "reload-pools")) {
         cb_capture_reload_pools(a->cap);
         snprintf(reply, n, "ok\n");
@@ -311,10 +311,16 @@ static int cmd_save(int argc, char **argv)
     int r = cb_ipc_request(req, reply, sizeof reply);
     if (r == 0 && wait) {
         int id = atoi(reply), tty = isatty(2);
+        bool told = false;
         snprintf(req, sizeof req, "job %d", id);
         while ((r = cb_ipc_request(req, reply, sizeof reply)) == 0 && strncmp(reply, "done ", 5)) {
             if (tty)
                 fprintf(stderr, "\rcompressing %3d%%", strncmp(reply, "running", 7) ? 0 : atoi(reply + 8));
+            const char *why = strncmp(reply, "running ", 8) ? NULL : strchr(reply + 8, ' ');
+            if (why && why[1] && !told) {
+                LOGW("%s%s; trying again until it works", tty ? "\r" : "", why + 1);
+                told = true;
+            }
             cb_sleep_ms(150);
         }
         if (tty)

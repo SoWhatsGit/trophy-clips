@@ -185,7 +185,8 @@ Window::Window()
     connect(this, &Window::requestReloadPools, m_link, &Link::reloadPools);
     connect(m_link, &Link::status, this, &Window::onStatus);
     connect(m_link, &Link::saveProgress, this, [this](int percent) {
-        say(QString());
+        if (m_status.trouble.isEmpty())
+            say(QString());
         m_progress->setValue(percent);
         m_progress->show();
     });
@@ -266,6 +267,17 @@ void Window::onStatus(const Status &s)
         if (all)
             m_seconds->setValue(s.seconds);
     }
+    // Also about clips saved with the shortcut, which nobody would hear of otherwise.
+    if (s.trouble != m_status.trouble) {
+        auto text = [this](const QString &why) {
+            return tr("%1. The clip is kept in memory until that works.").arg(why);
+        };
+        if (!s.trouble.isEmpty())
+            say(text(s.trouble));
+        else if (s.running && m_message->text() == text(m_status.trouble))
+            say(tr("The clip could be written after all."));
+        m_known = false; // the tray says it too
+    }
     bool same = m_known && s.running == was && s.recording == m_status.recording;
     m_status = s;
     m_known = true;
@@ -298,7 +310,7 @@ void Window::onStatus(const Status &s)
         QIcon icon = dot(s.recording);
         m_tray.setIcon(icon);
         setWindowIcon(icon);
-        m_tray.setToolTip("Trophy: " + state);
+        m_tray.setToolTip("Trophy: " + (s.trouble.isEmpty() ? state : tr("a clip cannot be written")));
     }
 }
 

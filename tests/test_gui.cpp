@@ -50,6 +50,9 @@ static QStringList games()
 
 static void click(QWidget *w) { QTest::mouseClick(w, Qt::LeftButton); }
 
+#include <atomic>
+#include <thread>
+
 class TestGui : public QObject {
     Q_OBJECT
     QTemporaryDir m_dir;
@@ -301,6 +304,38 @@ private slots:
         QCOMPARE(w.findChild<QSpinBox *>("seconds")->value(), 90);
         QCOMPARE(w.findChild<QSpinBox *>("mb")->value(), 25);
         QCOMPARE(w.findChild<QLabel *>("state")->text(), "Not recording");
+    }
+
+    // A clip saved with the shortcut cannot be written, and later it can.
+    void windowTellsOfTrouble()
+    {
+        char err[256];
+        intptr_t fd = cb_ipc_listen(err, sizeof err);
+        QVERIFY2(fd >= 0, err);
+        std::atomic_bool stop = false, full = true;
+        std::thread server([&] {
+            cb_events_init();
+            while (!stop)
+                if (cb_events_wait(fd, 50) & CB_EV_CLIENT)
+                    cb_ipc_serve(fd, [](void *ud, const char *, char *reply, size_t n) {
+                        snprintf(reply, n, "ok\nbuffered_seconds=3.0\nbuffer_seconds=60\nbuffer_mb=9\n"
+                                 "encoder=x\nsize=640x360\ntrouble=%s\nshortcut=\n",
+                                 *static_cast<std::atomic_bool *>(ud) ? "cannot write x: full" : "");
+                    }, &full);
+        });
+        {
+            Window w;
+            w.show();
+            auto *message = w.findChild<QLabel *>("message");
+            QTRY_COMPARE(message->text(),
+                         "cannot write x: full. The clip is kept in memory until that works.");
+            shot(&w, "trouble");
+            full = false;
+            QTRY_COMPARE(message->text(), "The clip could be written after all.");
+        }
+        stop = true;
+        server.join();
+        cb_ipc_close(fd);
     }
 };
 

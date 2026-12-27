@@ -19,7 +19,7 @@ void Link::poll()
     if (m_job) {
         int r = ask(QStringLiteral("job %1").arg(m_job), &text);
         if (r == 0 && text.startsWith("running ")) {
-            emit saveProgress(text.mid(8).toInt());
+            emit saveProgress(text.section(' ', 1, 1).toInt());
         } else if (r == 0 && text.startsWith("done ")) {
             m_job = 0;
             emit saveDone(text.mid(5));
@@ -43,6 +43,7 @@ void Link::poll()
         s.height = f["size"].section('x', 1).toInt();
         s.encoder = f["encoder"];
         s.shortcut = f["shortcut"];
+        s.trouble = f["trouble"];
         s.recording = s.width > 0;
     }
     emit status(s);
