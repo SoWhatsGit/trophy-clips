@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "core/venc.h"
+#include "core/gpu.h"
 #include "core/os.h"
 
 #include <libavfilter/avfilter.h>
@@ -181,10 +182,10 @@ int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out)
     return r < 0 ? r : av_buffersink_get_frame(v->sink, out);
 }
 
-static int open_vaapi_device(cb_venc *v, int index)
+static int open_vaapi_device(cb_venc *v, int number)
 {
     char node[32];
-    snprintf(node, sizeof node, "/dev/dri/renderD%d", 128 + index);
+    snprintf(node, sizeof node, "/dev/dri/renderD%d", number);
     return av_hwdevice_ctx_create(&v->hw_dev, AV_HWDEVICE_TYPE_VAAPI, node, NULL, 0);
 }
 
@@ -256,13 +257,17 @@ static void reset(cb_venc *v)
 static int open_candidate(cb_venc *v, const cb_config *cfg, const candidate *c, int w, int h)
 {
     int r = AVERROR(ENODEV);
-    int devs = c->input == IN_VAAPI ? 4 : 1;
+    int gpu[CB_MAX_GPUS] = { 0 };
+    int devs = c->input == IN_VAAPI ? cb_gpu_order("/sys/class/drm", gpu) : 1;
     int level = av_log_get_level();
     if (cb_log_level < CB_DEBUG) /* failing is routine while looking around */
         av_log_set_level(AV_LOG_QUIET);
     for (int d = 0; d < devs; d++) {
-        if ((r = try_open(v, cfg, c, w, h, d)) >= 0)
+        if ((r = try_open(v, cfg, c, w, h, gpu[d])) >= 0) {
+            if (c->input == IN_VAAPI)
+                LOGI("using the GPU at /dev/dri/renderD%d", gpu[d]);
             break;
+        }
         LOGD("%s: %s", c->name, av_err2str(r));
         reset(v);
     }

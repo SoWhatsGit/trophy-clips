@@ -42,7 +42,7 @@ else()
 endif()
 
 add_library(clipcore STATIC
-  ${OS_SOURCES} src/core/config.c src/core/hotkey.c src/core/pool.c src/core/ring.c src/core/venc.c
+  ${OS_SOURCES} src/core/config.c src/core/gpu.c src/core/hotkey.c src/core/pool.c src/core/ring.c src/core/venc.c
   src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c
   ${PLATFORM_SOURCES})
 target_include_directories(clipcore PUBLIC src)

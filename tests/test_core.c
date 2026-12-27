@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Unit tests for the parts that need neither a GPU nor a desktop. */
 #include "core/config.h"
+#include "core/gpu.h"
 #include "core/hotkey.h"
+#include "core/os.h"
 #include "core/ring.h"
 
 #include <libavutil/error.h>
@@ -233,8 +235,52 @@ static void test_hotkey(void)
     CHECK(cb_hotkey_parse(&h, "", err, sizeof err) == 0);
 }
 
+static void gpu_file(int node, const char *name, const void *data, size_t n)
+{
+    char path[256];
+    snprintf(path, sizeof path, "test_gpus.tmp/renderD%d/device", node);
+    CHECK(cb_mkdir_p(path) == 0);
+    snprintf(path, sizeof path, "test_gpus.tmp/renderD%d/device/%s", node, name);
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fwrite(data, 1, n, f) == n);
+    if (f)
+        fclose(f);
+}
+
+static void fake_gpu(int node, const char *vendor, const char *vram, int metrics, const char *slot)
+{
+    char s[64] = { (char)0x80, 0, (char)metrics, 2 };
+    gpu_file(node, "gpu_metrics", s, metrics ? sizeof s : 0);
+    gpu_file(node, "vendor", vendor, strlen(vendor));
+    gpu_file(node, "mem_info_vram_total", vram, strlen(vram));
+    snprintf(s, sizeof s, "DRIVER=x\nPCI_SLOT_NAME=%s\n", slot);
+    gpu_file(node, "uevent", s, strlen(s));
+}
+
+static void test_gpus(void)
+{
+    int n[CB_MAX_GPUS];
+    CHECK(cb_gpu_order("test_gpus.tmp/none", n) == 0);
+    /* a processor with a generous share of the memory, and a card */
+    fake_gpu(128, "0x1002\n", "34359738368\n", 2, "0000:0d:00.0");
+    fake_gpu(129, "0x1002\n", "17095983104\n", 1, "0000:03:00.0");
+    CHECK(cb_gpu_order("test_gpus.tmp", n) == 2 && n[0] == 129 && n[1] == 128);
+    /* the same without the table, and numbered the other way around */
+    fake_gpu(128, "0x1002\n", "17095983104\n", 0, "0000:03:00.0");
+    fake_gpu(129, "0x1002\n", "536870912\n", 0, "0000:0d:00.0");
+    CHECK(cb_gpu_order("test_gpus.tmp", n) == 2 && n[0] == 128 && n[1] == 129);
+    /* two cards: the larger one */
+    fake_gpu(129, "0x1002\n", "25753026560\n", 1, "0000:04:00.0");
+    CHECK(cb_gpu_order("test_gpus.tmp", n) == 2 && n[0] == 129 && n[1] == 128);
+    /* Intel, built in and as a card */
+    fake_gpu(128, "0x8086\n", "", 0, "0000:00:02.0");
+    fake_gpu(129, "0x8086\n", "", 0, "0000:03:00.0");
+    CHECK(cb_gpu_order("test_gpus.tmp", n) == 2 && n[0] == 129 && n[1] == 128);
+}
+
 int main(void)
 {
+    test_gpus();
     test_hotkey();
     test_ring();
     test_config();

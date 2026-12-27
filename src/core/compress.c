@@ -5,6 +5,7 @@
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
+#include <libavutil/cpu.h>
 #include <libavutil/opt.h>
 #include <math.h>
 #include <stdio.h>
@@ -237,7 +238,7 @@ typedef struct {
 } vcodec;
 
 static const vcodec vcodecs[] = {
-    { "av1", "libsvtav1", "preset=6:svtav1-params=lp=4", { 24, 32, 40 }, 63, 10 },
+    { "av1", "libsvtav1", "preset=6", { 24, 32, 40 }, 63, 10 },
     { "hevc", "libx265", "preset=medium:x265-params=log-level=error", { 19, 23, 28 }, 51, 6 },
     { "h264", "libx264", "preset=slow", { 18, 21, 26 }, 51, 6 },
 };
@@ -265,6 +266,10 @@ static int open_video_encoder(job *j, const AVCodecContext *from, const vcodec *
     AVDictionary *opts = NULL;
     av_dict_parse_string(&opts, vc->opts, "=", ":", 0);
     av_dict_set_int(&opts, "crf", crf, 0);
+    /* How much it does at once, from 1 to 6; the result is the same. Left to
+     * itself it takes 6 on large machines, and many gigabytes with it. */
+    if (!strcmp(vc->name, "libsvtav1"))
+        av_dict_set(&opts, "svtav1-params", av_cpu_count() >= 24 ? "lp=5" : "lp=4", 0);
     int r = avcodec_open2(x, codec, &opts);
     av_dict_free(&opts);
     return r;
