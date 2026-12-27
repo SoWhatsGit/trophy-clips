@@ -124,6 +124,7 @@ if(TROPHY_GUI)
       add_library(clipshare STATIC
         src/share/window.cpp src/share/window.h src/share/player.cpp src/share/player.h
         src/share/timeline.cpp src/share/timeline.h src/share/upload.cpp src/share/upload.h
+        src/share/history.cpp src/share/history.h
         src/core/clip.c)
       target_compile_definitions(clipshare PUBLIC TROPHY_VERSION="${PROJECT_VERSION}")
       target_link_libraries(clipshare PUBLIC clipgui Qt6::Multimedia Qt6::Network PkgConfig::AVPLAY)

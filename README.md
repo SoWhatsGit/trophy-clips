@@ -72,15 +72,16 @@ cuts a part out of it, mixes the tracks you tick, and either saves the copy or
 uploads it and puts the link on your clipboard. Copies are H.264, which plays in
 browsers and chats; the original stays as it is.
 
-Uploads go to a public service without an account, so anyone with the link can
-watch. Nothing is sent before you press "Get a link".
+Links come from [Catbox](https://catbox.moe/faq.php), which takes up to 200 MB
+and keeps a file until nobody has opened it for two years. Larger copies go to
+[Litterbox](https://litterbox.catbox.moe/faq.php) for 3 days, compressed to fit its
+limit of 1 GB if they have to be. Neither needs an account, so anyone with the
+link can watch, and you cannot take an upload back yourself. Nothing is sent before you press "Get a link".
 
-| Service | Largest file | Kept |
-|---|---|---|
-| [Litterbox](https://litterbox.catbox.moe/faq.php) (default) | 1 GB | 3 days |
-| [qu.ax](https://qu.ax/tos) | 256 MB | 7 days, 30 days, or as long as they can |
-| [ayaya.beauty](https://ayaya.beauty) | 2 GB | 14 days |
-| [pomf.lain.la](https://pomf.lain.la/f/faq.html) | 1 GB | for good; removed only by e-mail |
+Trophy remembers what you shared, not the copy itself: the part, its tracks, the
+link and when it expires. Share the same part again and you get the same link
+while it works, or a new upload when it does not. Opening the clip brings back
+its last trim. The list is `~/.local/state/trophy-clips/shared.json`.
 
 ### Audio tracks
 

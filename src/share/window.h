@@ -2,6 +2,7 @@
 // Trim a clip, pick the tracks to hear, and get a link or a file.
 #pragma once
 
+#include "share/history.h"
 #include "share/player.h"
 #include "share/upload.h"
 
@@ -12,7 +13,6 @@
 #include <memory>
 
 class QCheckBox;
-class QComboBox;
 class QHBoxLayout;
 class QLabel;
 class QLineEdit;
@@ -56,6 +56,7 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent *e) override;
+    void changeEvent(QEvent *e) override;
 
 private:
     void playOrPause();
@@ -63,10 +64,15 @@ private:
     unsigned tracks() const;
     void updateTimes();
     void step(int frames);
-    void cut(const QString &to, qint64 maxBytes);
+    void cut(const Shared &part, const QString &to, qint64 maxBytes);
     void share();
+    void upload(); // cut first, unless that is done
     void saveAs();
     void send(const QString &file);
+    Shared selection() const;
+    void showLink(const Shared &s, const QString &text);
+    void updateButton();
+    void copy(const QString &link);
     void setBusy(bool busy, const QString &what = QString());
     void say(const QString &text);
 
@@ -76,16 +82,20 @@ private:
     std::atomic<bool> m_cancel{false};
     QTemporaryDir m_dir;
     QString m_file;
-    QString m_ready, m_readyKey, m_key; // a finished copy, in case sending it fails
+    QString m_print;    // the clip's fingerprint
+    History m_history;
+    Shared m_now;       // what is being shared; the controls may change meanwhile
+    QString m_ready;    // a finished copy, in case sending it fails
+    Shared m_readyPart;
+    QString m_uncopied; // a link the clipboard may have refused
     bool m_sharing = false, m_busy = false, m_silent = false;
 
     View *m_view;
     Timeline *m_line;
-    QPushButton *m_play, *m_share, *m_save, *m_stop, *m_copy;
+    QPushButton *m_play, *m_share, *m_save, *m_stop, *m_copy, *m_other;
     QLabel *m_times, *m_message;
     QHBoxLayout *m_trackRow;
     QList<QCheckBox *> m_tracks;
-    QComboBox *m_host;
     QProgressBar *m_progress;
     QLineEdit *m_link;
 };

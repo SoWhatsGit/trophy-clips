@@ -3,32 +3,19 @@
 
 #include <QFile>
 #include <QHttpMultiPart>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QNetworkReply>
 #include <QUrl>
 
-const QList<Host> &hosts()
-{
-    // What each allows: qu.ax/tos, ayaya.beauty, pomf.lain.la/f/faq.html and
-    // litterbox.catbox.moe/tools.php
-    static const qint64 mb = 1 << 20;
-    static const char quax[] = "https://qu.ax/upload";
-    static const QList<Host> list = {
-        { "litterbox-3", "Litterbox", "for 3 days",
-          "https://litterbox.catbox.moe/resources/internals/api.php",
-          { { "reqtype", "fileupload" }, { "time", "72h" } }, "fileToUpload", Answer::Link, 950 * mb },
-        { "quax-7", "qu.ax", "for 7 days", quax, { { "expiry", "7" } }, "files[]", Answer::Files, 240 * mb },
-        { "quax-30", "qu.ax", "for 30 days", quax, { { "expiry", "30" } }, "files[]", Answer::Files, 240 * mb },
-        { "quax-ever", "qu.ax", "for good", quax, { { "expiry", "-1" } }, "files[]", Answer::Files, 240 * mb },
-        { "ayaya-14", "ayaya.beauty", "for 14 days", "https://ayaya.beauty/-/upload", {}, "file",
-          Answer::Object, 1900 * mb },
-        { "pomf-ever", "pomf.lain.la", "for good", "https://pomf.lain.la/upload.php", {}, "files[]",
-          Answer::Files, 1000 * mb },
-    };
-    return list;
-}
+// catbox.moe/tools.php, catbox.moe/faq.php and litterbox.catbox.moe/tools.php
+static const Host catbox = { "Catbox", 0, "https://catbox.moe/user/api.php",
+                             { { "reqtype", "fileupload" } }, 199000000 };
+static const Host litterbox = { "Litterbox", 3,
+                                "https://litterbox.catbox.moe/resources/internals/api.php",
+                                { { "reqtype", "fileupload" }, { "time", "72h" } }, 990000000 };
+
+const Host &hostFor(qint64 bytes) { return bytes <= catbox.maxBytes ? catbox : litterbox; }
+
+qint64 largestUpload() { return litterbox.maxBytes; }
 
 void Upload::start(const Host &host, const QString &path)
 {
@@ -49,7 +36,7 @@ void Upload::start(const Host &host, const QString &path)
     QHttpPart p;
     // Not the real name, which says when it was recorded.
     p.setRawHeader("Content-Disposition",
-                   "form-data; name=\"" + host.fileField + "\"; filename=\"clip.mp4\"");
+                   "form-data; name=\"fileToUpload\"; filename=\"clip.mp4\"");
     p.setRawHeader("Content-Type", "video/mp4");
     p.setBodyDevice(file);
     file->setParent(form);
@@ -67,6 +54,25 @@ void Upload::start(const Host &host, const QString &path)
             emit progress(int(sent * 100 / total));
     });
     connect(m_reply, &QNetworkReply::finished, this, &Upload::finish);
+}
+
+void Upload::check(const QString &link)
+{
+    cancel();
+    QByteArray test = qgetenv("TROPHY_UPLOAD_URL");
+    QNetworkRequest r(QUrl(test.isEmpty() ? link : QString::fromUtf8(test)));
+    r.setHeader(QNetworkRequest::UserAgentHeader, "trophy-clips/" TROPHY_VERSION);
+    r.setTransferTimeout(8000);
+    // One byte, not HEAD: Catbox answers that with 200 for files it does not have.
+    r.setRawHeader("Range", "bytes=0-0");
+    m_reply = m_net.get(r);
+    auto answered = [this] {
+        int code = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        cancel(); // in case the whole file is on its way
+        emit checked(code == 404 || code == 410);
+    };
+    connect(m_reply, &QNetworkReply::metaDataChanged, this, answered);
+    connect(m_reply, &QNetworkReply::finished, this, answered); // without any answer
 }
 
 void Upload::cancel()
@@ -92,13 +98,7 @@ void Upload::finish()
                          : tr("Cannot reach %1: %2").arg(m_host->name, r->errorString()));
         return;
     }
-    QString text = QString::fromUtf8(body).trimmed();
-    QJsonObject o = QJsonDocument::fromJson(body).object();
-    if (m_host->answer == Answer::Files)
-        text = o["files"].toArray().at(0).toObject()["url"].toString();
-    else if (m_host->answer == Answer::Object)
-        text = o["link"].toString();
-    QUrl link(text, QUrl::StrictMode);
+    QUrl link(QString::fromUtf8(body).trimmed(), QUrl::StrictMode);
     if (!link.isValid() || link.scheme() != "https" || link.host().isEmpty()) {
         emit failed(tr("%1 did not return a link.").arg(m_host->name));
         return;

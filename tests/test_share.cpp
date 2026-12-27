@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Cuts a made-up clip whose pictures are numbered by brightness and whose tracks
 // are tones, and shares it with a server of our own. Makes no sound.
+#include "gui/core.h"
 #include "share/timeline.h"
 #include "share/window.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
-#include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QProcess>
@@ -61,22 +61,30 @@ class TestShare : public QObject {
     }
 
     struct Server : QTcpServer {
-        QByteArray got, answer;
-        int requests = 0;
+        QByteArray got, answer, forCheck = "206 Partial Content";
+        int requests = 0, checks = 0;
+        bool ranged = false;
         Server()
         {
             listen(QHostAddress::LocalHost);
             connect(this, &QTcpServer::newConnection, this, [this] {
                 QTcpSocket *s = nextPendingConnection();
                 got.clear();
-                requests++;
                 connect(s, &QTcpSocket::readyRead, this, [this, s] {
                     got += s->readAll();
                     qsizetype head = got.indexOf("\r\n\r\n");
+                    if (head > 0 && got.startsWith("GET")) {
+                        checks++;
+                        s->write("HTTP/1.1 " + forCheck + "\r\nContent-Length: 1\r\nConnection: close\r\n\r\n.");
+                        ranged = got.contains("bytes=0-0");
+                        s->disconnectFromHost();
+                        return;
+                    }
                     static const QRegularExpression len("content-length: (\\d+)",
                                                         QRegularExpression::CaseInsensitiveOption);
                     auto m = len.match(QString::fromLatin1(got.left(head)));
                     if (head > 0 && got.size() >= head + 4 + m.captured(1).toLongLong()) {
+                        requests++;
                         s->write(answer);
                         s->disconnectFromHost();
                     }
@@ -98,6 +106,7 @@ private slots:
 #else
         qputenv("XDG_CONFIG_HOME", m_dir.path().toUtf8());
         qputenv("XDG_CACHE_HOME", m_dir.path().toUtf8());
+        qputenv("XDG_STATE_HOME", m_dir.path().toUtf8());
 #endif
         if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
             QSKIP("needs the ffmpeg program to make a clip");
@@ -246,10 +255,6 @@ private slots:
         QVERIFY(box(0)->isChecked() && !box(1)->isChecked() && !box(2)->isChecked());
         box(2)->click();
 
-        auto *host = w.findChild<QComboBox *>("host");
-        QCOMPARE(host->currentData().toString(), "litterbox-3");
-        host->setCurrentIndex(host->findData("quax-7"));
-
         w.findChild<Timeline *>("timeline")->setPart(1, 2);
         QTest::qWait(300);
         QString shots = qEnvironmentVariable("SHOTS");
@@ -268,18 +273,18 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(message->text().contains("did not return a link"), 20000);
         QCOMPARE(QApplication::clipboard()->text(), "before");
 
-        server.say("200 OK", "{\"success\":true,\"files\":[{\"url\":\"https://qu.ax/x/abc.mp4\"}]}");
+        server.say("200 OK", "https://files.catbox.moe/abc.mp4\n");
         w.findChild<QPushButton *>("share")->click();
         QTRY_VERIFY_WITH_TIMEOUT(link->isVisible(), 20000);
-        QCOMPARE(link->text(), "https://qu.ax/x/abc.mp4");
-        QCOMPARE(QApplication::clipboard()->text(), "https://qu.ax/x/abc.mp4");
+        QCOMPARE(link->text(), "https://files.catbox.moe/abc.mp4");
+        QCOMPARE(QApplication::clipboard()->text(), "https://files.catbox.moe/abc.mp4");
         QCOMPARE(server.requests, 3);
         if (!shots.isEmpty())
             w.grab().save(shots + "/qt_shared.png");
 
         // what was sent: the fields, no trace of the real name, and a whole clip
-        QVERIFY(server.got.contains("name=\"expiry\""));
-        QVERIFY(server.got.contains("name=\"files[]\"; filename=\"clip.mp4\""));
+        QVERIFY(server.got.contains("name=\"reqtype\"\r\n") && !server.got.contains("72h"));
+        QVERIFY(server.got.contains("name=\"fileToUpload\"; filename=\"clip.mp4\""));
         QVERIFY(!server.got.contains("clip \xc3\xbc"));
         qsizetype from = server.got.indexOf("ftyp") - 4;
         QVERIFY(from > 0);
@@ -294,17 +299,96 @@ private slots:
         QVERIFY(loud(s, 0, .3, 1500) > .1 && loud(s, 0, .3, 440) < .01 && loud(s, 0, .3, 800) < .01);
         cb_clip_sound_free(&s);
 
-        // the other kinds of answer
-        host->setCurrentIndex(host->findData("ayaya-14"));
-        server.say("200 OK", "{\"link\":\"https://ayaya.beauty/abc.mp4\",\"deleteKey\":\"k\"}");
-        w.findChild<QPushButton *>("share")->click();
-        QTRY_VERIFY_WITH_TIMEOUT(link->isVisible() && link->text() == "https://ayaya.beauty/abc.mp4", 20000);
-        QVERIFY(server.got.contains("name=\"file\"; filename=\"clip.mp4\""));
-        host->setCurrentIndex(host->findData("litterbox-3"));
-        server.say("200 OK", "https://litter.catbox.moe/abc.mp4\n");
-        w.findChild<QPushButton *>("share")->click();
-        QTRY_VERIFY_WITH_TIMEOUT(link->isVisible() && link->text().contains("litter"), 20000);
-        QVERIFY(server.got.contains("name=\"reqtype\"") && server.got.contains("72h"));
+        // too large for Catbox
+        QCOMPARE(hostFor(199000000).name, "Catbox");
+        QCOMPARE(hostFor(199000001).name, "Litterbox");
+        QVERIFY(largestUpload() > 900000000);
+        {
+            Upload up;
+            QString got;
+            connect(&up, &Upload::done, this, [&](const QString &l) { got = l; });
+            server.say("200 OK", "https://litter.catbox.moe/abc.mp4\n");
+            up.start(hostFor(300000000), f.fileName());
+            QTRY_COMPARE(got, "https://litter.catbox.moe/abc.mp4");
+            QVERIFY(server.got.contains("72h") && server.got.contains("name=\"fileToUpload\""));
+        }
+
+        // the first part again: same link, without another upload
+        auto *button = w.findChild<QPushButton *>("share");
+        const int before = server.requests;
+        QCOMPARE(button->text(), "Copy the link");
+        QApplication::clipboard()->setText("other");
+        button->click();
+        QTRY_COMPARE(QApplication::clipboard()->text(), "https://files.catbox.moe/abc.mp4");
+        QVERIFY(message->text().startsWith("Already shared"));
+        QCOMPARE(server.requests, before);
+        QCOMPARE(server.checks, 1);
+        QVERIFY(server.ranged);
+
+        // a slightly different one is new, and so is one with other tracks
+        w.findChild<Timeline *>("timeline")->setPart(1, 2.1);
+        QCOMPARE(button->text(), "Get a link");
+        w.findChild<Timeline *>("timeline")->setPart(1, 2);
+        QCOMPARE(button->text(), "Copy the link");
+        box(1)->click();
+        QCOMPARE(button->text(), "Get a link");
+        box(1)->click();
+
+        // the host lost it: upload again
+        server.forCheck = "404 Not Found";
+        server.say("200 OK", "https://files.catbox.moe/new.mp4");
+        button->click();
+        QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), "https://files.catbox.moe/new.mp4", 20000);
+        QCOMPARE(server.requests, before + 1);
+        server.forCheck = "206 Partial Content";
+
+        // renamed, and in a new window: the trim is back, with its link
+        QString renamed = m_dir.filePath("renamed.mp4");
+        QVERIFY(QFile::copy(m_clip, renamed));
+        {
+            ShareWindow again;
+            again.silence();
+            again.show();
+            QVERIFY(again.open(renamed));
+            auto *line = again.findChild<Timeline *>("timeline");
+            QCOMPARE(line->start(), 1.);
+            QCOMPARE(line->end(), 2.);
+            QVERIFY(again.findChild<QCheckBox *>("track2")->isChecked());
+            QVERIFY(!again.findChild<QCheckBox *>("track0")->isChecked());
+            QCOMPARE(again.findChild<QLineEdit *>("link")->text(), "https://files.catbox.moe/new.mp4");
+            QCOMPARE(again.findChild<QPushButton *>("share")->text(), "Copy the link");
+            if (!shots.isEmpty()) {
+                QTest::qWait(300);
+                again.grab().save(shots + "/qt_again.png");
+            }
+        }
+
+        // a week later: no need to ask, it has expired
+        char dir[512];
+        cb_state_dir(dir, sizeof dir);
+        QFile list(QString::fromUtf8(dir) + "/shared.json");
+        QVERIFY(list.open(QIODevice::ReadWrite));
+        QByteArray json = list.readAll();
+        static const QRegularExpression when("\"expires\": \\d+");
+        json = QString::fromUtf8(json).replace(when, "\"expires\": 1000").toUtf8();
+        list.resize(0);
+        list.seek(0);
+        list.write(json);
+        list.close();
+        {
+            ShareWindow later;
+            later.silence();
+            later.show();
+            QVERIFY(later.open(renamed));
+            QVERIFY(later.findChild<QLabel *>("message")->text().contains("expired"));
+            QCOMPARE(later.findChild<Timeline *>("timeline")->start(), 1.);
+            QCOMPARE(later.findChild<QPushButton *>("share")->text(), "Get a link");
+            int checks = server.checks;
+            server.say("200 OK", "https://files.catbox.moe/later.mp4");
+            later.findChild<QPushButton *>("share")->click();
+            QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), "https://files.catbox.moe/later.mp4", 20000);
+            QCOMPARE(server.checks, checks);
+        }
 
         // closing in the middle of the work must not hang or crash
         box(1)->click();
