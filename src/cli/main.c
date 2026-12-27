@@ -57,7 +57,7 @@ static const char usage[] =
     "  --save_codec av1|hevc|h264|copy   how clips are stored (av1); copy keeps the\n"
     "                            recording: instant, and larger or not as good. It then\n"
     "                            uses the best codec of the GPU, at a bitrate that suits\n"
-    "                            save_mb\n"
+    "                            save_mb. Some video editors cannot open av1\n"
     "  --save_quality high|balanced|small   (balanced)\n"
     "  --save_effort fast|normal|slow   slower makes smaller files (normal)\n"
     "  --save_passes N           tries at getting close to save_mb, 1 to 9; more only if\n"

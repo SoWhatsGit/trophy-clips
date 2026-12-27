@@ -467,7 +467,9 @@ QWidget *SettingsDialog::videoPage()
                          "the size limit."));
     m_codec = choice("codec", { { tr("AV1 (best quality for its size)"), "av1" },
                                 { tr("HEVC"), "hevc" },
-                                { tr("H.264 (plays everywhere)"), "h264" } }, instant ? "av1" : m_cfg.save_codec);
+                                { tr("H.264 (opens everywhere)"), "h264" } }, instant ? "av1" : m_cfg.save_codec);
+    m_codec->setToolTip(tr("Some video editors cannot open AV1, Premiere Pro among them. H.264 is the "
+                           "safe choice for editing; its files are larger."));
     m_quality = choice("quality", { { tr("High"), "high" }, { tr("Balanced"), "balanced" },
                                     { tr("Small files"), "small" } }, m_cfg.save_quality);
     m_quality->setToolTip(tr("The most a clip gets. It gets less if it would not fit the size limit."));

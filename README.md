@@ -150,6 +150,9 @@ one click in the GUI. That also works while recording:
   constant quality and the lowest priority. With a size limit it searches for
   the best quality that fits; `save_effort` and `save_passes` decide how long it
   may take. Clips always keep the monitor's resolution.
+* Some video editors cannot open AV1, Premiere Pro among them. For those, set
+  `save_codec = h264` (or "Codec" in the settings), and with "Instant" saving
+  `codec = h264`.
 * "Instant" saving (`save_codec = copy`) skips all this: the recording is the
   clip. It then uses the best codec your GPU has, at a bitrate that keeps
   a full clip under `save_mb`. Files are larger or look less good than the
