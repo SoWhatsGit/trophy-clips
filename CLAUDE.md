@@ -17,6 +17,9 @@ demand. README.md explains use and design; this is what else to know.
 * Sharing: Catbox up to 200 MB, Litterbox above, no account, no choice of host.
   The real file name is never sent. Shared copies are temporary; the trim and
   its link are remembered.
+* The link people get is for Discord, through x266.mov (`discordLink`); in a browser
+  that page shows no video, so the plain link has its own button. Remember and
+  check only the plain one.
 
 ## Build and test
 

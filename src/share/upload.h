@@ -19,6 +19,9 @@ struct Host {
 };
 
 const Host &hostFor(qint64 bytes);
+// Discord no longer plays plain links to these hosts, but does play them through
+// a page that names the video. Only for Discord: a browser shows no video there.
+QString discordLink(const QString &link, int width, int height);
 qint64 largestUpload();
 
 class Upload : public QObject {

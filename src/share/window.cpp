@@ -129,7 +129,9 @@ ShareWindow::ShareWindow() : m_dir(copyTemplate())
     m_share->setObjectName("share");
     m_share->setDefault(true);
     m_share->setToolTip(tr("Uploads this part to catbox.moe, or litterbox.catbox.moe if it is over "
-                           "200 MB. Anyone who has the link can watch it."));
+                           "200 MB. Anyone who has the link can watch it.\n"
+                           "The link is made for Discord and goes through x266.mov, which keeps the "
+                           "IP addresses of those who open it for 30 days."));
     m_save = new QPushButton(tr("Save a copy…"));
     m_save->setObjectName("saveAs");
     auto *send = new QHBoxLayout;
@@ -151,11 +153,16 @@ ShareWindow::ShareWindow() : m_dir(copyTemplate())
     m_link = new QLineEdit;
     m_link->setObjectName("link");
     m_link->setReadOnly(true);
-    m_copy = new QPushButton(tr("Copy"));
+    m_copy = new QPushButton(tr("Copy for Discord"));
+    m_copy->setObjectName("copyDiscord");
+    m_copyPlain = new QPushButton(tr("Copy plain link"));
+    m_copyPlain->setObjectName("copyPlain");
+    m_copyPlain->setToolTip(tr("For everywhere else: opens the video itself, straight from the host."));
     auto *result = new QHBoxLayout;
     result->addWidget(m_message, 1);
     result->addWidget(m_link, 1);
     result->addWidget(m_copy);
+    result->addWidget(m_copyPlain);
     box->addLayout(result);
     say(QString());
     resize(900, 700);
@@ -179,6 +186,7 @@ ShareWindow::ShareWindow() : m_dir(copyTemplate())
     connect(m_copy, &QPushButton::clicked, this, [this] {
         copy(m_link->text());
     });
+    connect(m_copyPlain, &QPushButton::clicked, this, [this] { copy(m_plain); });
     connect(this, &ShareWindow::cutProgress, m_progress, &QProgressBar::setValue,
             Qt::QueuedConnection);
     connect(this, &ShareWindow::cutDone, this, [this](const QString &path, const QString &error) {
@@ -209,8 +217,8 @@ ShareWindow::ShareWindow() : m_dir(copyTemplate())
         setBusy(false);
         m_now.link = link;
         m_history.remember(m_now);
-        copy(link);
-        showLink(m_now, tr("The link is on your clipboard."));
+        copy(forDiscord(link));
+        showLink(m_now, tr("The link for Discord is on your clipboard."));
         updateButton();
     });
     connect(&m_upload, &Upload::checked, this, [this](bool gone) {
@@ -220,8 +228,8 @@ ShareWindow::ShareWindow() : m_dir(copyTemplate())
             return;
         }
         setBusy(false);
-        copy(old->link);
-        showLink(*old, tr("Already shared, so the same link is on your clipboard."));
+        copy(forDiscord(old->link));
+        showLink(*old, tr("Already shared, so the same link for Discord is on your clipboard."));
     });
 
     auto key = [this](QKeySequence k, auto what) {
@@ -243,7 +251,7 @@ ShareWindow::ShareWindow() : m_dir(copyTemplate())
     m_line->setToolTip(tr("Drag the ends to trim, or press I and O at the right moments. "
                           "Space plays, the arrow keys go picture by picture."));
     // The keys above are for the clip, so buttons do not take the keyboard.
-    for (QPushButton *b : { m_play, m_other, m_save, m_share, m_stop, m_copy })
+    for (QPushButton *b : { m_play, m_other, m_save, m_share, m_stop, m_copy, m_copyPlain })
         b->setFocusPolicy(Qt::NoFocus);
     setFocusPolicy(Qt::StrongFocus);
     setBusy(false);
@@ -391,6 +399,7 @@ void ShareWindow::say(const QString &text)
     m_message->setText(text);
     m_link->hide();
     m_copy->hide();
+    m_copyPlain->hide();
 }
 
 void ShareWindow::setBusy(bool busy, const QString &what)
@@ -457,9 +466,18 @@ void ShareWindow::showLink(const Shared &s, const QString &text)
     say(s.expires ? tr("%1 It works until %2.").arg(text,
                         QLocale().toString(QDateTime::fromSecsSinceEpoch(s.expires), QLocale::ShortFormat))
                   : text);
-    m_link->setText(s.link);
+    m_plain = s.link;
+    m_link->setText(forDiscord(s.link));
+    m_link->setCursorPosition(0);
     m_link->show();
     m_copy->show();
+    m_copyPlain->show();
+}
+
+QString ShareWindow::forDiscord(const QString &link) const
+{
+    const cb_clip_info &i = m_player->info();
+    return discordLink(link, i.width, i.height);
 }
 
 void ShareWindow::copy(const QString &link)

@@ -15,6 +15,14 @@ static const Host litterbox = { "Litterbox", 3,
 
 const Host &hostFor(qint64 bytes) { return bytes <= catbox.maxBytes ? catbox : litterbox; }
 
+QString discordLink(const QString &link, int width, int height)
+{
+    QString s = "https://x266.mov/e/" + link;
+    if (width > 0 && height > 0 && width * 9 != height * 16) // it assumes 1920x1080
+        s += QString("?w=%1&h=%2").arg(width).arg(height);
+    return s;
+}
+
 qint64 largestUpload() { return litterbox.maxBytes; }
 
 void Upload::start(const Host &host, const QString &path)

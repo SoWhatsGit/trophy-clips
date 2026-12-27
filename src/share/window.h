@@ -72,6 +72,7 @@ private:
     Shared selection() const;
     void showLink(const Shared &s, const QString &text);
     void updateButton();
+    QString forDiscord(const QString &link) const;
     void copy(const QString &link);
     void setBusy(bool busy, const QString &what = QString());
     void say(const QString &text);
@@ -87,12 +88,13 @@ private:
     Shared m_now;       // what is being shared; the controls may change meanwhile
     QString m_ready;    // a finished copy, in case sending it fails
     Shared m_readyPart;
+    QString m_plain;    // the link shown, without the page for Discord
     QString m_uncopied; // a link the clipboard may have refused
     bool m_sharing = false, m_busy = false, m_silent = false;
 
     View *m_view;
     Timeline *m_line;
-    QPushButton *m_play, *m_share, *m_save, *m_stop, *m_copy, *m_other;
+    QPushButton *m_play, *m_share, *m_save, *m_stop, *m_copy, *m_copyPlain, *m_other;
     QLabel *m_times, *m_message;
     QHBoxLayout *m_trackRow;
     QList<QCheckBox *> m_tracks;

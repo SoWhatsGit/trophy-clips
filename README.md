@@ -83,6 +83,13 @@ limit of 1 GB if they have to be. Neither needs an account, so anyone with the
 link can watch, and you cannot take an upload back yourself. Nothing is sent
 before you press "Get a link".
 
+Discord stopped playing plain links to these hosts, so the link you get goes
+through [x266.mov](https://x266.mov/discord-embed), a page that tells Discord where
+the video is. The preview is black until you press play. That site is not ours: it
+[keeps](https://x266.mov/privacy) the links and the IP addresses of those who open
+them for 30 days, and if it closes, posted links stop working. Anywhere but in
+Discord use "Copy plain link", which opens the video itself.
+
 Trophy remembers what you shared, not the copy itself: the part, its tracks, the
 link and when it expires. Share the same part again and you get the same link
 while it works, or a new upload when it does not. Opening the clip brings back

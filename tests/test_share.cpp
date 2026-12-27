@@ -24,6 +24,9 @@ extern "C" {
 
 #include <cmath>
 
+// What people get to paste, for the made-up clip.
+static QString forDiscord(const QString &link) { return discordLink(link, 320, 180); }
+
 static const int kTone[] = { 440, 800, 1500 }; // mix (which is not one here), game, mic
 
 class TestShare : public QObject {
@@ -370,8 +373,12 @@ private slots:
         server.say("200 OK", "https://files.catbox.moe/abc.mp4\n");
         w.findChild<QPushButton *>("share")->click();
         QTRY_VERIFY_WITH_TIMEOUT(link->isVisible(), 20000);
-        QCOMPARE(link->text(), "https://files.catbox.moe/abc.mp4");
+        QCOMPARE(link->text(), forDiscord("https://files.catbox.moe/abc.mp4"));
+        QCOMPARE(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/abc.mp4"));
+        w.findChild<QPushButton *>("copyPlain")->click();
         QCOMPARE(QApplication::clipboard()->text(), "https://files.catbox.moe/abc.mp4");
+        w.findChild<QPushButton *>("copyDiscord")->click();
+        QCOMPARE(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/abc.mp4"));
         QCOMPARE(server.requests, 3);
         if (!shots.isEmpty())
             w.grab().save(shots + "/qt_shared.png");
@@ -393,6 +400,10 @@ private slots:
         QVERIFY(loud(s, 0, .3, 1500) > .1 && loud(s, 0, .3, 440) < .01 && loud(s, 0, .3, 800) < .01);
         cb_clip_sound_free(&s);
 
+        const QString plain = "https://files.catbox.moe/a.mp4";
+        QCOMPARE(discordLink(plain, 2560, 1440), "https://x266.mov/e/" + plain);
+        QCOMPARE(discordLink(plain, 3440, 1440), "https://x266.mov/e/" + plain + "?w=3440&h=1440");
+
         // too large for Catbox
         QCOMPARE(hostFor(199000000).name, "Catbox");
         QCOMPARE(hostFor(199000001).name, "Litterbox");
@@ -413,7 +424,7 @@ private slots:
         QCOMPARE(button->text(), "Copy the link");
         QApplication::clipboard()->setText("other");
         button->click();
-        QTRY_COMPARE(QApplication::clipboard()->text(), "https://files.catbox.moe/abc.mp4");
+        QTRY_COMPARE(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/abc.mp4"));
         QVERIFY(message->text().startsWith("Already shared"));
         QCOMPARE(server.requests, before);
         QCOMPARE(server.checks, 1);
@@ -432,7 +443,7 @@ private slots:
         server.forCheck = "404 Not Found";
         server.say("200 OK", "https://files.catbox.moe/new.mp4");
         button->click();
-        QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), "https://files.catbox.moe/new.mp4", 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/new.mp4"), 20000);
         QCOMPARE(server.requests, before + 1);
         server.forCheck = "206 Partial Content";
 
@@ -449,7 +460,7 @@ private slots:
             QCOMPARE(line->end(), 2.);
             QVERIFY(again.findChild<QCheckBox *>("track2")->isChecked());
             QVERIFY(!again.findChild<QCheckBox *>("track0")->isChecked());
-            QCOMPARE(again.findChild<QLineEdit *>("link")->text(), "https://files.catbox.moe/new.mp4");
+            QCOMPARE(again.findChild<QLineEdit *>("link")->text(), forDiscord("https://files.catbox.moe/new.mp4"));
             QCOMPARE(again.findChild<QPushButton *>("share")->text(), "Copy the link");
             if (!shots.isEmpty()) {
                 QTest::qWait(300);
@@ -480,7 +491,7 @@ private slots:
             int checks = server.checks;
             server.say("200 OK", "https://files.catbox.moe/later.mp4");
             later.findChild<QPushButton *>("share")->click();
-            QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), "https://files.catbox.moe/later.mp4", 20000);
+            QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/later.mp4"), 20000);
             QCOMPARE(server.checks, checks);
         }
 
