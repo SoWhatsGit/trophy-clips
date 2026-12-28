@@ -30,7 +30,7 @@ typedef struct {
 
 typedef struct {
     int seconds;
-    int max_mb; /* 0: derive from bitrate and seconds */
+    int max_mb; /* memory for the buffer; 0: what the bitrate needs */
 
     char codec[16];   /* auto | h264 | hevc | av1 */
     char encoder[32]; /* auto | nvenc | vaapi | software | FFmpeg encoder name */
@@ -81,10 +81,15 @@ int cb_config_set(cb_config *c, const char *key, const char *value, char *err, s
 int cb_config_add_track(cb_config *c, const char *spec, char *err, size_t errn);
 /* Checks the settings as a whole and lays out the tracks. */
 int cb_config_resolve(cb_config *c, char *err, size_t errn);
-/* The recording's video bitrate. With `save_codec = copy` the recording is the
- * clip, so it is no higher than what keeps a full one under save_mb. Both need
- * a resolved configuration. */
+/* The recording's video bitrate: the one set, or the best that fits into max_mb,
+ * as clips that are compressed again gain from it. With `save_codec = copy` the
+ * recording is the clip, so it is no higher than what keeps a full one under
+ * save_mb. All need a resolved configuration. */
 int cb_config_video_kbps(const cb_config *c);
+/* The max_mb that gives this bitrate. */
+int cb_config_memory_mb(const cb_config *c, int video_kbps);
+/* From here on more hardly shows in the compressed clip: 0.75 bits per pixel. */
+int cb_config_plenty_kbps(int width, int height, int fps);
 size_t cb_config_max_bytes(const cb_config *c);
 
 /* Index of the track an application's audio belongs to, or -1. The first

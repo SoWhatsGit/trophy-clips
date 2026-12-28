@@ -76,6 +76,14 @@ private slots:
         d.show();
         d.findChild<QSpinBox *>("seconds")->setValue(90);
         d.findChild<QSpinBox *>("limit")->setValue(25);
+        auto *memory = d.findChild<QSpinBox *>("memory");
+        auto *plenty = d.findChild<QLabel *>("plenty");
+        QCOMPARE(memory->text(), "Automatic");
+        memory->setValue(64); // this screen is small, so little is enough
+        QVERIFY(plenty->text().contains(" Mb/s. Almost lossless from about "));
+        memory->setValue(50000);
+        QCOMPARE(plenty->text(), "Almost lossless.");
+        memory->setValue(1024);
         auto *codec = d.findChild<QComboBox *>("codec");
         codec->setCurrentIndex(codec->findData("h264"));
         auto *how = d.findChild<QComboBox *>("how"), *effort = d.findChild<QComboBox *>("effort");
@@ -138,6 +146,7 @@ private slots:
         cb_config c = read();
         QCOMPARE(c.seconds, 90);
         QCOMPARE(c.save_mb, 25);
+        QCOMPARE(c.max_mb, 1024);
         QCOMPARE(c.save_codec, "h264");
         QCOMPARE(c.save_effort, "slow");
         QCOMPARE(c.save_passes, 4);

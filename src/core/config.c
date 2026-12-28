@@ -351,16 +351,39 @@ static int audio_kbps(const cb_config *c)
     return (strcmp(c->audio_codec, "flac") ? c->audio_kbps : 1500) * c->n_tracks;
 }
 
+/* The ring also holds up to a GOP and a second more than asked for, and encoders
+ * do not hit the bitrate exactly. Too much would make clips shorter. */
+static double ring_seconds(const cb_config *c) { return (c->seconds + c->keyint + 1) / 0.85; }
+
+int cb_config_memory_mb(const cb_config *c, int video_kbps)
+{
+    return (int)((video_kbps + audio_kbps(c)) * 125. * ring_seconds(c) / (1 << 20)) + 1;
+}
+
+int cb_config_plenty_kbps(int width, int height, int fps)
+{
+    double kbps = width * (double)height * fps * 0.75 / 1000;
+    return kbps < 400000 ? (int)kbps : 400000;
+}
+
 int cb_config_video_kbps(const cb_config *c)
 {
-    if (strcmp(c->save_codec, "copy") || !c->save_mb)
-        return c->bitrate_kbps;
+    const bool copy = !strcmp(c->save_codec, "copy");
+    int most = c->bitrate_kbps;
+    if (c->max_mb) {
+        double fits = c->max_mb * (double)(1 << 20) / 125 / ring_seconds(c) - audio_kbps(c);
+        fits = fits < 500 ? 500 : fits > 500000 ? 500000 : fits;
+        if (!copy || fits < most)
+            most = (int)fits;
+    }
+    if (!copy || !c->save_mb)
+        return most;
     /* A clip starts at a keyframe, so it can be that much longer. The rest is
      * for the container, and for encoders that do not hit the bitrate exactly. */
     double kbps = (c->save_mb * 8000. / (c->seconds + c->keyint) - audio_kbps(c)) * 0.92;
     if (kbps < 500)
         kbps = 500;
-    return kbps < c->bitrate_kbps ? (int)kbps : c->bitrate_kbps;
+    return kbps < most ? (int)kbps : most;
 }
 
 size_t cb_config_max_bytes(const cb_config *c)

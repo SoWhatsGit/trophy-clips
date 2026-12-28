@@ -211,7 +211,10 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     x->sample_aspect_ratio = (AVRational){ 1, 1 };
     x->gop_size = cfg->fps * cfg->keyint;
     x->max_b_frames = 0;
-    x->bit_rate = cb_config_video_kbps(cfg) * 1000LL;
+    int kbps = cb_config_video_kbps(cfg);
+    if (cfg->max_mb) /* all that memory would be a waste */
+        kbps = FFMIN(kbps, FFMAX(cb_config_plenty_kbps(w, h, cfg->fps) * 4 / 3, 20000));
+    x->bit_rate = kbps * 1000LL;
     if (strcmp(c->name, "libsvtav1")) { /* which only takes a maximum in CRF mode */
         x->rc_max_rate = x->bit_rate * 3 / 2;
         x->rc_buffer_size = (int)FFMIN(x->bit_rate * 2, INT32_MAX);
@@ -272,6 +275,15 @@ static int open_candidate(cb_venc *v, const cb_config *cfg, const candidate *c, 
         }
         LOGD("%s: %s", c->name, av_err2str(r));
         reset(v);
+        /* Not every encoder takes a bitrate that only memory limits. */
+        cb_config less = *cfg;
+        less.max_mb = 0;
+        less.bitrate_kbps = 100000;
+        if (cfg->max_mb && r != AVERROR_ENCODER_NOT_FOUND && cb_config_video_kbps(cfg) > 100000) {
+            if ((r = try_open(v, &less, c, w, h, gpu[d])) >= 0)
+                break;
+            reset(v);
+        }
     }
     av_log_set_level(level);
     return r;

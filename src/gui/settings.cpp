@@ -15,6 +15,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
+#include <QScreen>
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QSpinBox>
@@ -447,7 +448,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
     box->addWidget(m_error);
     box->addWidget(note);
     box->addWidget(buttons);
-    resize(620, 620);
+    resize(620, 700);
 }
 
 // Only what people choose. The resolution is the monitor's; everything else has
@@ -482,6 +483,37 @@ QWidget *SettingsDialog::videoPage()
                             "quality. It takes more only if the clip does not fit yet."));
     m_limit = number("limit", 0, 100000, 25, m_cfg.save_mb, tr(" MB"));
     m_limit->setSpecialValueText(tr("No limit"));
+    m_memory = number("memory", 0, 1 << 17, 256, m_cfg.max_mb, tr(" MB"));
+    m_memory->setSpecialValueText(tr("Automatic"));
+    m_memory->setToolTip(tr("How much the recording may take in memory while it waits to be saved. "
+                            "This does not change the size of the files: with more, \"Efficient\" "
+                            "clips are made from a better picture.\n"
+                            "While a clip is being saved, it needs up to twice as much."));
+    auto *plenty = new QLabel;
+    plenty->setObjectName("plenty");
+    plenty->setWordWrap(true);
+    auto explain = [this, plenty] {
+        cb_config c = m_cfg;
+        char err[256];
+        c.seconds = m_seconds->value();
+        c.fps = m_fps->value();
+        c.max_mb = m_memory->value();
+        qstrncpy(c.save_codec, "hevc", sizeof c.save_codec);
+        cb_config_resolve(&c, err, sizeof err);
+        const QScreen *s = QGuiApplication::primaryScreen();
+        const QSize px = s ? s->size() * s->devicePixelRatio() : QSize(1920, 1080);
+        const int enough = cb_config_plenty_kbps(px.width(), px.height(), c.fps);
+        plenty->setText(cb_config_video_kbps(&c) >= enough
+            ? tr("Almost lossless.")
+            : tr("%1 Mb/s. Almost lossless from about %2 MB on.")
+                  .arg(cb_config_video_kbps(&c) / 1000)
+                  .arg((cb_config_memory_mb(&c, enough) + 99) / 100 * 100));
+        plenty->setVisible(m_how->currentData() != "copy");
+    };
+    for (QSpinBox *x : { m_seconds, m_fps, m_memory })
+        connect(x, &QSpinBox::valueChanged, this, explain);
+    connect(m_how, &QComboBox::currentIndexChanged, this, explain);
+    explain();
     auto fit = [this] {
         const bool again = m_how->currentData() != "copy";
         for (QWidget *x : { static_cast<QWidget *>(m_codec), static_cast<QWidget *>(m_quality),
@@ -506,6 +538,8 @@ QWidget *SettingsDialog::videoPage()
     row->addWidget(browse);
     f->addRow(tr("Clip length:"), m_seconds);
     f->addRow(tr("Frame rate:"), m_fps);
+    f->addRow(tr("Memory:"), m_memory);
+    f->addRow(QString(), plenty);
     f->addRow(tr("Keep files under:"), m_limit);
     f->addRow(tr("Saving:"), m_how);
     f->addRow(tr("Codec:"), m_codec);
@@ -685,6 +719,7 @@ void SettingsDialog::accept()
     setText(c.save_effort, m_effort->currentData().toString());
     c.save_passes = m_passes->value();
     c.save_mb = m_limit->value();
+    c.max_mb = m_memory->value();
     setText(c.dir, m_dir->text());
     setText(c.name, m_name->text());
     setText(c.game_folders, m_folders->currentData().toString());

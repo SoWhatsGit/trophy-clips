@@ -27,6 +27,7 @@ saved in a row must fit together. Decide open questions by that.
   next frame (`cut` in `recorder.c`), and sound is cut to the sample (`mux.c`). If
   that fails they must overlap: lost footage between two clips is the worst case.
 * Sharing: Catbox up to 200 MB, Litterbox above, no account, no choice of host.
+  Copies are made to fit into Catbox wherever that looks good (`uploadLimit`).
   The real file name is never sent. Shared copies are temporary; the trim and
   its link are remembered.
 * The link people get is for Discord, through x266.mov (`discordLink`); in a browser
@@ -65,6 +66,10 @@ People may be using the computer meanwhile:
 
 ## Easy to get wrong
 
+* Litterbox answers 403 to programs it does not know, by their User-Agent, even an
+  honest one (December 2026). Do not pretend to be another program.
+* Windows threads do not inherit priorities: `cb_background_workers` around whatever
+  starts threads for saving. x265 takes every core unless told otherwise.
 * `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte.
 * A GPU decoder may fail at any picture; every use must be able to go on with
   the processor without losing or repeating one (`src/core/decoder.h`).

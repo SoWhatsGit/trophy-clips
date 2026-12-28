@@ -271,6 +271,24 @@ static void test_bitrate(void)
     CHECK(cb_config_video_kbps(&c) == 8000);
     c.save_mb = 1; /* hopeless, but never zero or less */
     CHECK(cb_config_video_kbps(&c) == 500);
+
+    /* Memory decides, but not over the size of an instant clip. */
+    cb_config_defaults(&c);
+    c.seconds = 90;
+    c.max_mb = 2000;
+    CHECK(cb_config_resolve(&c, err, sizeof err) == 0);
+    kbps = cb_config_video_kbps(&c);
+    CHECK(kbps > 130000 && kbps < 160000);
+    mb = (kbps + c.audio_kbps * c.n_tracks) * 125. * (c.seconds + c.keyint + 1) / (1 << 20);
+    CHECK(mb < 1750 && cb_config_max_bytes(&c) == (size_t)2000 << 20);
+    CHECK(abs(cb_config_memory_mb(&c, kbps) - 2000) <= 1);
+    c.max_mb = 100; /* less of everything, but no shorter */
+    CHECK(cb_config_video_kbps(&c) < 8000 && cb_config_video_kbps(&c) > 5000);
+    c.max_mb = 2000;
+    strcpy(c.save_codec, "copy");
+    CHECK(cb_config_video_kbps(&c) == c.bitrate_kbps);
+    c.save_mb = 100;
+    CHECK(cb_config_video_kbps(&c) < 9000);
 }
 
 static void test_hotkey(void)

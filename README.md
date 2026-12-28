@@ -146,6 +146,8 @@ one click in the GUI. That also works while recording:
     capture -> fast GPU encode -> packets in memory -> slow, efficient encode -> file
 
 * Recording uses a high bitrate and a cheap encoder, because it only costs RAM.
+  Give it more with `max_mb` ("Memory" in the settings): "Efficient" clips then
+  start from an almost lossless copy. The size of the files does not depend on it.
 * "Efficient" saving re-encodes with a slow software encoder (H.265 by default) at
   constant quality and the lowest priority. With a size limit it searches for
   the best quality that fits; `save_effort` and `save_passes` decide how long it
