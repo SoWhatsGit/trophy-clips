@@ -140,20 +140,15 @@ private slots:
         memory->setValue(1024);
         auto *codec = d.findChild<QComboBox *>("codec");
         codec->setCurrentIndex(codec->findData("h264"));
-        auto *how = d.findChild<QComboBox *>("how"), *effort = d.findChild<QComboBox *>("effort");
-        auto *passes = d.findChild<QSpinBox *>("passes");
+        auto *how = d.findChild<QComboBox *>("how"), *quality = d.findChild<QComboBox *>("quality");
         QCOMPARE(how->currentData().toString(), "compress"); // the default
-        effort->setCurrentIndex(effort->findData("slow"));
-        passes->setValue(4);
-        QVERIFY(passes->isEnabled());
-        d.findChild<QSpinBox *>("limit")->setValue(0);
-        QVERIFY(!passes->isEnabled());
-        d.findChild<QSpinBox *>("limit")->setValue(25);
+        QCOMPARE(quality->currentText(), "Medium");
+        quality->setCurrentIndex(quality->findText("Low"));
         how->setCurrentIndex(how->findData("copy"));
-        QVERIFY(!passes->isEnabled() && !codec->isEnabled() && !effort->isEnabled());
+        QVERIFY(!codec->isEnabled() && !quality->isEnabled());
         shot(&d, "instant");
         how->setCurrentIndex(how->findData("compress"));
-        QVERIFY(passes->isEnabled() && codec->isEnabled() && effort->isEnabled());
+        QVERIFY(codec->isEnabled() && quality->isEnabled());
         auto *tabs = d.findChild<QTabWidget *>("tabs");
         shot(&d, "video");
         tabs->setCurrentIndex(1);
@@ -203,8 +198,7 @@ private slots:
         QCOMPARE(c.save_mb, 25);
         QCOMPARE(c.max_mb, 1024);
         QCOMPARE(c.save_codec, "h264");
-        QCOMPARE(c.save_effort, "slow");
-        QCOMPARE(c.save_passes, 4);
+        QCOMPARE(c.save_quality, "small");
         QCOMPARE(c.n_extra, 1);
         QCOMPARE(c.extra[0].name, "discord");
         QCOMPARE(c.extra[0].match, "discord, vesktop");
@@ -241,6 +235,21 @@ private slots:
         light->setChecked(false);
         again.accept();
         QVERIFY(!read().light);
+    }
+
+    void keepsWhatItDoesNotShow()
+    {
+        cb_config c = read();
+        const cb_config before = c;
+        char err[768] = "";
+        QCOMPARE(cb_config_set(&c, "save_effort", "slow", err, sizeof err), 0);
+        QCOMPARE(cb_config_set(&c, "save_passes", "4", err, sizeof err), 0);
+        QCOMPARE(cb_config_write(&c, configPath().toUtf8(), err, sizeof err), 0);
+        SettingsDialog d;
+        d.accept();
+        QCOMPARE(read().save_effort, "slow");
+        QCOMPARE(read().save_passes, 4);
+        QCOMPARE(cb_config_write(&before, configPath().toUtf8(), err, sizeof err), 0);
     }
 
     void shortcut()

@@ -9,8 +9,10 @@ major.minor.patch; the ones here are tags in the repository and
 ### Changed
 
 * A clip that fills 80% of the size limit is done. Before, Trophy went on trying to get to 90%,
-  which could take many more minutes and was hardly seen. "Passes" in the settings still
-  gets closer.
+  which could take many more minutes and was hardly seen.
+* The settings have one choice for how clips look: High, Medium or Low. "Effort" and "Passes"
+  are gone from there. If you changed them, that stays, and `save_effort`
+  and `save_passes` still work in the settings file.
 
 ### Fixed
 

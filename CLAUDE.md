@@ -62,6 +62,9 @@ with VAAPI is fine on that machine, unlike on the laptop.
   (`trophy` is taken on the AUR). The C prefix `cb_` is internal and stays.
 * "Efficient" (processor) is the default way to save, "Instant" (GPU) the other.
   A size limit always holds, whichever is used.
+* The window has one choice for how clips look: High, Medium, Low (`balanced` and `small` in the
+  file), with nothing about size, which the limit decides. `save_effort` and `save_passes`
+  are only in the file and the CLI.
 * Clips are compressed right when they are saved, never put off until the game ends.
 * Clips are H.265 by default, both ways: Premiere Pro cannot open AV1, and H.264 is
   larger. AV1 is a choice.

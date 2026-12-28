@@ -146,13 +146,13 @@ private:
     cb_config m_cfg;
     RunningApps *m_running;
     QLabel *m_error;
-    QComboBox *m_how, *m_codec, *m_quality, *m_effort;
+    QComboBox *m_how, *m_codec, *m_quality;
     QLineEdit *m_dir, *m_name;
     QComboBox *m_folders;
     QLabel *m_example;
     ShortcutEdit *m_keys;
     QCheckBox *m_login, *m_light;
-    QSpinBox *m_seconds, *m_fps, *m_limit, *m_passes, *m_memory;
+    QSpinBox *m_seconds, *m_fps, *m_limit, *m_memory;
     QRadioButton *m_multi, *m_single;
     QWidget *m_tracks;
     QVBoxLayout *m_rowsLayout;

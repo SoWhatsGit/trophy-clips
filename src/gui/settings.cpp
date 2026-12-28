@@ -516,14 +516,8 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     m_codec = choice("codec", { { tr("H.265 (small, for editing)"), "hevc" }, { tr("AV1 (smallest)"), "av1" }, { tr("H.264 (opens everywhere)"), "h264" } }, instant ? "hevc" : m_cfg.save_codec);
     m_codec->setToolTip(tr("Some video editors cannot open AV1, Premiere Pro among them. H.264 opens "
                            "everywhere, but its files are larger."));
-    m_quality = choice("quality", { { tr("High"), "high" }, { tr("Balanced"), "balanced" }, { tr("Small files"), "small" } }, m_cfg.save_quality);
-    m_quality->setToolTip(tr("The most a clip gets. It gets less if it would not fit the size limit."));
-    m_effort = choice("effort", { { tr("Fast"), "fast" }, { tr("Normal"), "normal" }, { tr("Slow (smallest files)"), "slow" } }, m_cfg.save_effort);
-    m_effort->setToolTip(tr("How long the processor searches for ways to make the file smaller."));
-    m_passes = number("passes", 0, 9, 1, m_cfg.save_passes, QString());
-    m_passes->setSpecialValueText(tr("Automatic"));
-    m_passes->setToolTip(tr("How often to try again to get close to the size limit with the best "
-                            "quality. It takes more only if the clip does not fit yet."));
+    m_quality = choice("quality", { { tr("High"), "high" }, { tr("Medium"), "balanced" }, { tr("Low"), "small" } }, m_cfg.save_quality);
+    m_quality->setToolTip(tr("How good a clip may look. It gets less if it would not fit the size limit."));
     m_limit = number("limit", 0, 100000, 25, m_cfg.save_mb, tr(" MB"));
     m_limit->setSpecialValueText(tr("No limit"));
     m_memory = number("memory", 0, 1 << 17, 256, m_cfg.max_mb, tr(" MB"));
@@ -561,13 +555,10 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     auto fit = [this]
     {
         const bool again = m_how->currentData() != "copy";
-        for (QWidget *x : { static_cast<QWidget *>(m_codec), static_cast<QWidget *>(m_quality),
-                            static_cast<QWidget *>(m_effort) })
+        for (QWidget *x : { static_cast<QWidget *>(m_codec), static_cast<QWidget *>(m_quality) })
             x->setEnabled(again);
-        m_passes->setEnabled(again && m_limit->value());
     };
     connect(m_how, &QComboBox::currentIndexChanged, this, fit);
-    connect(m_limit, &QSpinBox::valueChanged, this, fit);
     fit();
     m_dir = new QLineEdit(QString::fromUtf8(m_cfg.dir));
     m_dir->setObjectName("dir");
@@ -592,8 +583,6 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     f->addRow(tr("Saving:"), m_how);
     f->addRow(tr("Codec:"), m_codec);
     f->addRow(tr("Quality:"), m_quality);
-    f->addRow(tr("Effort:"), m_effort);
-    f->addRow(tr("Passes:"), m_passes);
     m_keys = new ShortcutEdit(QKeySequence(QString::fromUtf8(m_cfg.shortcut),
                                            QKeySequence::PortableText));
     m_keys->setObjectName("keys");
@@ -769,8 +758,6 @@ void SettingsDialog::accept()
     const bool instant = m_how->currentData() == "copy";
     setText(c.save_codec, (instant ? m_how : m_codec)->currentData().toString());
     setText(c.save_quality, m_quality->currentData().toString());
-    setText(c.save_effort, m_effort->currentData().toString());
-    c.save_passes = m_passes->value();
     c.save_mb = m_limit->value();
     c.max_mb = m_memory->value();
     setText(c.dir, m_dir->text());
