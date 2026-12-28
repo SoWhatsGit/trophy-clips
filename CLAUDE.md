@@ -93,11 +93,17 @@ it would tear apart are between `clang-format off` and `on`.
   by their User-Agent (December 2026). Do not pretend to be another program.
 * Windows threads do not inherit priorities: `cb_background_workers` around whatever
   starts threads for saving. x265 takes every core unless told otherwise.
-* Low priority does not protect a game from the encoder; sharing its cache costs the
-  frames. So saving takes few threads, on the part of the processor with the smaller
-  L3 cache where there are two (`cb_thread_background`). Measured on a 7950X3D: the
-  worst 1% of frames fell by 93% with every core, by 40% with 8 threads, and by
-  next to nothing with those 8 on the other part.
+* Low priority does not protect a game from the encoder; sharing its cache and cores costs
+  the frames. So saving stays on the part of the processor with the smaller L3 cache where
+  there are two, else on an eighth of the cores (`cb_thread_background`), and on Linux gets
+  only time nobody wants (`SCHED_IDLE`). It never asks whether a game runs. Measured on a
+  7950X3D: the worst 1% of frames fell by 93% with every core, by 40% with 8 threads, and by
+  next to nothing with those 8 on the other part. On a 5800HS, with a made-up game of 6 / 16
+  threads: 29% / 32% fewer frames with 4 low-priority threads, 22% / 16% with one core.
+  Runs differ a lot: take the median of several, alternating.
+  That takes twice as long, so with more clips waiting it takes the 4 threads.
+* On Linux a picture is skipped if the screen shows the same buffer (`unchanged` in `kms.c`),
+  but only on Wayland: an X server may draw on what is being shown.
 * `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte.
 * A GPU decoder may fail at any picture; every use must be able to go on with
   the processor without losing or repeating one (`src/core/decoder.h`).

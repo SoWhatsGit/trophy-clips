@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* What a clip's file is called: "{title}_{date}_{time}". */
+/* What a clip's file is called: "{title} {date}_{time}". */
 #ifndef CB_NAME_H
 #define CB_NAME_H
 

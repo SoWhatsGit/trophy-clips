@@ -47,7 +47,7 @@ int main(int argc, char **argv)
         r = cb_ring_snapshot(ring, 3600 * 1000000LL, CB_RING_ALL, &s);
     cb_mux_stream out = { x, "video" };
     cb_compress_opts o = { argv[3], argv[4], argv[5], 0, (int64_t)(atof(argv[6]) * 1e6) };
-    cb_thread_background();
+    cb_thread_background(getenv("HURRY") != NULL);
     int64_t t = cb_now_ns();
     if (r >= 0)
         r = cb_compress(&s, &out, 1, &o, NULL, err, sizeof err);

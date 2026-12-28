@@ -72,7 +72,7 @@ static const char usage[] =
     "  --discard 0|1             empty the buffer after saving it (1); the next clip then\n"
     "                            goes on with the very next frame\n"
     "  --dir PATH                where clips go (~/Videos/Clips)\n"
-    "  --name PATTERN            file names ({title}_{date}_{time}); also {year} {month} {day}\n"
+    "  --name PATTERN            file names ({title} {date}_{time}); also {year} {month} {day}\n"
     "                            {hour} {minute} {second} and {app}. {title} is the name of\n"
     "                            the game in front on the recorded monitor, from its window,\n"
     "                            and {app} its program; \"clip\" if none. A game is what is in\n"

@@ -126,8 +126,8 @@ folder instead, if that has room.
 
 ### File names
 
-Clips are called `{title}_{date}_{time}` and each game gets a folder:
-`Clips/Team Fortress 2/Team Fortress 2_2026-12-27_08-24-31.mp4`. Change that in the
+Clips are called `{title} {date}_{time}` and each game gets a folder:
+`Clips/Team Fortress 2/Team Fortress 2 2026-12-27_08-24-31.mp4`. Change that in the
 settings, or with `name` and `game_folders` (`title`, `app` or `off`). There are also
 `{app}` for the game's program (`hl2`), `{year}`, `{month}`, `{day}`, `{hour}`,
 `{minute}` and `{second}`.
@@ -198,8 +198,9 @@ one click in the GUI. That also works while recording:
 * Without a GPU that can record, the processor does (x264). `light = 1` ("Lighter" in the
   settings, which show it only then) takes less of it, for a picture a little less sharp.
 * "Efficient" saving re-encodes with a slow software encoder (H.265 by default) at
-  constant quality, with few threads, the lowest priority and, on processors with
-  two L3 caches, away from the one that games prefer. With a size limit it searches for
+  constant quality, at the lowest priority and on a small part of the
+  processor: one core of eight or, with two L3 caches, the part that games do not
+  prefer. With a size limit it searches for
   the best quality that fits; `save_effort` and `save_passes` decide how long it
   may take. Clips always keep the monitor's resolution.
 * AV1 makes smaller files (`save_codec = av1`, or "Codec" in the settings), but

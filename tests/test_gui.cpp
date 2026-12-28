@@ -292,9 +292,9 @@ private slots:
         d.show();
         auto *name = d.findChild<QLineEdit *>("name");
         auto *example = d.findChild<QLabel *>("example");
-        QCOMPARE(name->text(), "{title}_{date}_{time}");
-        QVERIFY(example->text().startsWith("Team Fortress 2/Team Fortress 2_20"));
-        QVERIFY(example->text().contains("\nclip_20"));
+        QCOMPARE(name->text(), "{title} {date}_{time}");
+        QVERIFY(example->text().startsWith("Team Fortress 2/Team Fortress 2 20"));
+        QVERIFY(example->text().contains("\nclip 20"));
         shot(&d, "names");
         name->setText("{titel}");
         QVERIFY(example->text().contains("'{titel}' is not one of"));

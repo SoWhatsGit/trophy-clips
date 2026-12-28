@@ -165,19 +165,53 @@ int cb_events_wait(intptr_t listen_socket, int timeout_ms)
     return ev;
 }
 
-/* The processors that share the smallest of several L3 caches; the last of equals. */
-static bool spare_part(cpu_set_t *part)
+/* Adds those of a list such as 0-3,8 that are allowed. */
+static void add_list(const char *list, const cpu_set_t *allowed, cpu_set_t *to)
 {
-    cpu_set_t allowed;
+    for (char *p = (char *)list; *p && *p != '\n';)
+    {
+        long a = strtol(p, &p, 10), b = a;
+        if (*p == '-')
+            b = strtol(p + 1, &p, 10);
+        for (; a <= b && a < CPU_SETSIZE; a++)
+            if (CPU_ISSET((int)a, allowed))
+                CPU_SET((int)a, to);
+        if (*p != ',')
+            break;
+        p++;
+    }
+}
+
+/* The last cores, whole ones, until there are n threads. Where some cores are small, the
+ * last are. */
+static void last_cores(const cpu_set_t *allowed, int n, cpu_set_t *part)
+{
+    CPU_ZERO(part);
+    for (int cpu = CPU_SETSIZE - 1; cpu >= 0 && CPU_COUNT(part) < n; cpu--)
+    {
+        char path[96], list[256] = "";
+        if (!CPU_ISSET(cpu, allowed) || CPU_ISSET(cpu, part))
+            continue;
+        CPU_SET(cpu, part);
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list", cpu);
+        FILE *f = fopen(path, "r");
+        if (f && fgets(list, sizeof list, f))
+            add_list(list, allowed, part);
+        if (f)
+            fclose(f);
+    }
+}
+
+/* The processors that share the smallest of several L3 caches; the last of equals. */
+static bool spare_part(const cpu_set_t *allowed, cpu_set_t *part)
+{
     long best = 0;
     int parts = 0;
-    if (sched_getaffinity(0, sizeof allowed, &allowed))
-        return false;
     for (int cpu = 0; cpu < CPU_SETSIZE; cpu++)
     {
         char path[96], list[256] = "";
         long kb = 0;
-        if (!CPU_ISSET(cpu, &allowed))
+        if (!CPU_ISSET(cpu, allowed))
             continue;
         snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cache/index3/size", cpu);
         FILE *f = fopen(path, "r");
@@ -195,18 +229,7 @@ static bool spare_part(cpu_set_t *part)
             continue;
         cpu_set_t these;
         CPU_ZERO(&these);
-        for (char *p = list; *p && *p != '\n';)
-        {
-            long a = strtol(p, &p, 10), b = a;
-            if (*p == '-')
-                b = strtol(p + 1, &p, 10);
-            for (; a <= b && a < CPU_SETSIZE; a++)
-                if (CPU_ISSET((int)a, &allowed))
-                    CPU_SET((int)a, &these);
-            if (*p != ',')
-                break;
-            p++;
-        }
+        add_list(list, allowed, &these);
         if (!parts++ || kb <= best)
         {
             best = kb;
@@ -216,20 +239,51 @@ static bool spare_part(cpu_set_t *part)
     return parts > 1 && CPU_COUNT(part) >= 4;
 }
 
-void cb_thread_background(void)
+static int background_threads; /* 0: nothing is in the background */
+
+void cb_thread_background(bool hurry)
 {
-    cpu_set_t part;
-    if (spare_part(&part))
-        sched_setaffinity(0, sizeof part, &part);
+    cpu_set_t all, part;
+    if (!sched_getaffinity(getpid(), sizeof all, &all)) /* the main thread's, never changed */
+    {
+        int n = CPU_COUNT(&all), many = n / 4 < 2 ? 2 : n / 4 > 8 ? 8
+                                                                  : n / 4;
+        if (spare_part(&all, &part))
+            background_threads = many < CPU_COUNT(&part) ? many : CPU_COUNT(&part);
+        else if (hurry)
+        {
+            part = all;
+            background_threads = many;
+        }
+        else
+        {
+            last_cores(&all, n > 4 && n < 16 ? 2 : n < 16 ? 1
+                                                          : n / 8,
+                       &part);
+            background_threads = CPU_COUNT(&part);
+        }
+        if (CPU_COUNT(&part))
+            sched_setaffinity(0, sizeof part, &part);
+    }
     /* On Linux both apply to the thread, not the whole process. */
     struct sched_param sp = { 0 };
     setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 19);
     sched_setscheduler(0, SCHED_BATCH, &sp);
 }
 
+int cb_background_threads(void)
+{
+    return background_threads;
+}
+
+/* Threads inherit it. The calling one must not stay that way: it takes locks that the
+ * recorder needs too. */
 void cb_background_workers(bool on)
 {
-} /* threads inherit it */
+    struct sched_param sp = { 0 };
+    if (background_threads)
+        sched_setscheduler(0, on ? SCHED_IDLE : SCHED_BATCH, &sp);
+}
 void cb_background_settle(void)
 {
 }

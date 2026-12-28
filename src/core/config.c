@@ -32,7 +32,7 @@ void cb_config_defaults(cb_config *c)
     strcpy(c->container, "mp4");
     strcpy(c->shortcut, "Alt+F10"); /* as in ShadowPlay */
     cb_default_clip_dir(c->dir, sizeof c->dir);
-    strcpy(c->name, "{title}_{date}_{time}");
+    strcpy(c->name, "{title} {date}_{time}");
     strcpy(c->game_folders, "title");
 }
 

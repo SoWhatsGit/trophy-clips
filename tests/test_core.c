@@ -385,11 +385,11 @@ static void test_name(void)
     cb_focus none = { "", "" }, tf = { "hl2", "Team Fortress 2" };
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
         CHECK(cb_name_check(bad[i], err, sizeof err) == -1);
-    CHECK(cb_name_check("{title}_{date}_{time}", err, sizeof err) == 0);
+    CHECK(cb_name_check("{title} {date}_{time}", err, sizeof err) == 0);
     CHECK(!cb_name_wants_focus("clip {date}") && cb_name_wants_focus("{app}"));
 
-    check_name("{title}_{date}_{time}", &tf, "Team Fortress 2_2026-12-07_08-24-03");
-    check_name("{title}_{date}_{time}", &none, "clip_2026-12-07_08-24-03");
+    check_name("{title} {date}_{time}", &tf, "Team Fortress 2 2026-12-07_08-24-03");
+    check_name("{title} {date}_{time}", &none, "clip 2026-12-07_08-24-03");
     check_name("{app} {year}{month}{day}-{hour}{minute}{second}", &tf, "hl2 20261207-082403");
     check_name("...", &none, "clip");
     check_name("50% {day}", &none, "50% 07");

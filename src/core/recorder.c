@@ -435,7 +435,7 @@ static int run_job(cb_recorder *r, save_job *j)
 static void *save_thread(void *arg)
 {
     cb_recorder *r = arg;
-    cb_thread_background();
+    cb_thread_background(false);
     cb_lock(&r->job_lock);
     for (int next = 1;;)
     {
@@ -449,7 +449,10 @@ static void *save_thread(void *arg)
         save_job *j = &r->jobs[next++ % JOBS];
         j->state = CB_SAVE_RUNNING;
         r->progress = 0;
+        /* Waiting clips fill the memory. */
+        bool hurry = next <= r->last_id || r->job_stop;
         cb_unlock(&r->job_lock);
+        cb_thread_background(hurry);
         int e = run_job(r, j);
         cb_trim_memory();
         cb_lock(&r->job_lock);

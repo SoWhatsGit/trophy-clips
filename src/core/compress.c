@@ -294,11 +294,10 @@ static int pick(const char *const *names, const char *name)
     return i;
 }
 
-/* Somebody is playing meanwhile. Low priority alone hardly helps: what runs on the
- * other cores still takes cache, memory bandwidth and clock speed. */
 static int workers(void)
 {
-    return av_clip(av_cpu_count() / 4, 2, 8);
+    int n = cb_background_threads();
+    return n ? n : av_clip(av_cpu_count() / 4, 2, 8);
 }
 
 static int open_video_encoder(job *j, const AVCodecContext *from, const vcodec *vc, int crf,

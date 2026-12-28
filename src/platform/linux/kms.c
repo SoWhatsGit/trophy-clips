@@ -57,6 +57,9 @@ struct cb_kms
     uint32_t connector;
     float peak; /* of a screen in HDR, in cd/m2; 0: not in HDR */
     int64_t peak_due;
+    bool wayland;
+    cb_kms_reply seen; /* what the last picture was made of */
+    int64_t seen_until;
     int64_t ts[SLOTS]; /* 0: empty */
     int slot, w, h;
     AVFrame *frame;
@@ -471,6 +474,38 @@ static int take_picture(cb_kms *k, int64_t ts)
     return drawn && glGetError() == GL_NO_ERROR ? 0 : -1;
 }
 
+/* Whether the screen still shows the last picture, which the recorder repeats itself. A
+ * Wayland desktop never draws on what is being shown; an X server may. */
+static bool unchanged(cb_kms *k, int64_t now)
+{
+    cb_kms_reply *re = &k->re;
+    uint32_t n = 0;
+    bool known = k->wayland;
+    for (uint32_t i = 0; i < re->n_layers; i++)
+    {
+        if (re->layers[i].cursor && !k->cfg->cursor)
+            continue;
+        known = known && re->layers[i].fb;
+        re->layers[n++] = re->layers[i];
+    }
+    re->n_layers = n;
+    if (known && now < k->seen_until && re->w == k->seen.w && re->h == k->seen.h && n == k->seen.n_layers &&
+        !memcmp(re->layers, k->seen.layers, n * sizeof *re->layers))
+        return true;
+    k->seen = *re;
+    /* Numbers are used again, and a cursor may be drawn in place. */
+    k->seen_until = now + CB_NS / 4;
+    return false;
+}
+
+/* Those on their way still have to be handed on. */
+static void no_picture(cb_kms *k)
+{
+    k->ts[k->slot] = 0;
+    k->slot = (k->slot + 1) % SLOTS;
+    deliver(k, k->slot);
+}
+
 /* ---- */
 
 static void *kms_thread(void *arg)
@@ -507,7 +542,10 @@ static void *kms_thread(void *arg)
             continue;
         }
         look_for_hdr(k, now);
-        bad = take_picture(k, now) ? bad + 1 : 0;
+        if (unchanged(k, now))
+            no_picture(k);
+        else
+            bad = take_picture(k, now) ? bad + 1 : 0;
         drop_fds(k);
         if (bad == 3 * k->cfg->fps)
         {
@@ -527,6 +565,7 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
     k->cfg = cfg;
     k->rec = rec;
     k->sock = k->card = k->screen = -1;
+    k->wayland = getenv("WAYLAND_DISPLAY") != NULL;
     int r = start_helper(k);
     if (r < 0)
     {

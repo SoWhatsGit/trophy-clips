@@ -121,7 +121,8 @@ void cb_thread_urgent(void)
 }
 
 /* The processors that share the smallest of several L3 caches; the last of equals. */
-static GROUP_AFFINITY spare;
+static GROUP_AFFINITY spare, mine; /* mine: where the background thread works */
+static int background_threads;
 
 static void find_spare_part(void)
 {
@@ -153,18 +154,65 @@ static void find_spare_part(void)
         spare = part;
 }
 
+/* The last cores, whole ones, until there are n threads. Where some cores are small, the
+ * last are. */
+static GROUP_AFFINITY last_cores(int n)
+{
+    GROUP_AFFINITY part = { 0 };
+    DWORD size = 0;
+    GetLogicalProcessorInformationEx(RelationProcessorCore, NULL, &size);
+    char *all = size ? malloc(size) : NULL;
+    if (all && GetLogicalProcessorInformationEx(RelationProcessorCore, (void *)all, &size))
+    {
+        /* They come in order: keep only as many of the latest as are needed. */
+        GROUP_AFFINITY core[64];
+        int cores = 0;
+        for (DWORD at = 0; at < size;)
+        {
+            SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *x = (void *)(all + at);
+            at += x->Size;
+            core[cores++ % 64] = x->Processor.GroupMask[0];
+        }
+        for (int i = cores - 1; i >= 0 && i > cores - 64 && __builtin_popcountll(part.Mask) < n; i--)
+        {
+            if (part.Mask && core[i % 64].Group != part.Group)
+                break;
+            part.Group = core[i % 64].Group;
+            part.Mask |= core[i % 64].Mask;
+        }
+    }
+    free(all);
+    return part;
+}
+
 static void step_back(HANDLE thread)
 {
     SetThreadPriority(thread, THREAD_PRIORITY_LOWEST);
     /* Not a CPU set: the system may ignore those while it saves power there. */
-    if (spare.Mask)
-        SetThreadGroupAffinity(thread, &spare, NULL);
+    if (mine.Mask)
+        SetThreadGroupAffinity(thread, &mine, NULL);
 }
 
-void cb_thread_background(void)
+void cb_thread_background(bool hurry)
 {
+    static GROUP_AFFINITY all;
+    int n = (int)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS), many = n / 4 < 2 ? 2 : n / 4 > 8 ? 8
+                                                                                                 : n / 4;
+    if (!all.Mask)
+        GetThreadGroupAffinity(GetCurrentThread(), &all);
     find_spare_part();
+    mine = spare.Mask ? spare : hurry ? all
+                                      : last_cores(n > 4 && n < 16 ? 2 : n < 16 ? 1
+                                                                                : n / 8);
+    int there = __builtin_popcountll(mine.Mask);
+    background_threads = !spare.Mask && !hurry && there ? there : there && there < many ? there
+                                                                                        : many;
     step_back(GetCurrentThread());
+}
+
+int cb_background_threads(void)
+{
+    return background_threads;
 }
 
 static volatile LONG background_workers, n_workers;
