@@ -2,6 +2,7 @@
 /* Checks every value of pictures converted on the "GPU" against the formulas of BT.709.
  * Mesa does it on the processor here (LIBGL_ALWAYS_SOFTWARE), and any machine can. */
 #include "platform/linux/nv12.h"
+#include "platform/linux/white.h"
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -43,7 +44,7 @@ static void check(int w, int h, bool noise)
     glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgb);
     int stride = cb_nv12_stride(w), bad = cb_nv12_resize(&n, w, h) ? 1 : 0;
-    cb_nv12_draw(&n, tex, 0);
+    cb_nv12_draw(&n, tex, 0, 0);
     glReadPixels(0, 0, stride / 4, cb_nv12_rows(h), GL_RGBA, GL_UNSIGNED_BYTE, out);
     bad += glGetError() != GL_NO_ERROR;
 
@@ -89,7 +90,7 @@ static double pq(double nits)
 
 /* What a desktop in HDR makes of a normal colour (0 to 1 each) at the given brightness of
  * white, shown on a screen that reaches `peak`, and what the clip has: Y, U and V */
-static void through_hdr(const double *rgb, double white, double peak, double *yuv)
+static void through_hdr(const double *rgb, double white, double white_told, double peak, double *yuv)
 {
     static const double to2020[3][3] = { { .627404, .329283, .043313 }, { .069097, .919540, .011362 }, { .016391, .088013, .895595 } };
     double l[3], v[3];
@@ -110,7 +111,7 @@ static void through_hdr(const double *rgb, double white, double peak, double *yu
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 8, 8, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, in);
     if (cb_nv12_resize(&n, 8, 8))
         failed++;
-    cb_nv12_draw(&n, tex, (float)peak);
+    cb_nv12_draw(&n, tex, (float)peak, (float)white_told);
     glReadPixels(0, 0, 2, 12, GL_RGBA, GL_UNSIGNED_BYTE, out);
     yuv[0] = out[27];
     yuv[1] = out[8 * 9 + 2];
@@ -125,7 +126,7 @@ static void check_hdr(void)
     for (size_t i = 0; i < sizeof colours / sizeof *colours; i++)
     {
         const double *c = colours[i];
-        through_hdr(c, CB_HDR_WHITE, 1000, got);
+        through_hdr(c, CB_HDR_WHITE, 0, 1000, got);
         worst = fmax(worst, fabs(got[0] - (16 + 219 * luma(c))));
         worst = fmax(worst, fabs(got[1] - (128 + 224 * (c[2] - luma(c)) / 1.8556)));
         worst = fmax(worst, fabs(got[2] - (128 + 224 * (c[0] - luma(c)) / 1.5748)));
@@ -139,7 +140,7 @@ static void check_hdr(void)
     printf("HDR, brightness:");
     for (int i = 0; i < 7; i++)
     {
-        through_hdr(grey, nits[i], 1000, got);
+        through_hdr(grey, nits[i], 0, 1000, got);
         printf(" %.0f cd/m2 -> %.0f", nits[i], got[0]);
         bool bad = got[0] <= last || fabs(got[1] - 128) > 1 || fabs(got[2] - 128) > 1 ||
                    (nits[i] == 203 && (got[0] < 215 || got[0] > 230)) || (nits[i] == 1000 && got[0] < 234);
@@ -149,6 +150,30 @@ static void check_hdr(void)
             printf("  FAILED");
     }
     puts("");
+
+    /* However bright somebody has their screen, the clip is the same. */
+    double same[3];
+    for (size_t i = 0; i < sizeof colours / sizeof *colours; i++)
+    {
+        through_hdr(colours[i], CB_HDR_WHITE, CB_HDR_WHITE, 1000, same);
+        through_hdr(colours[i], 80, 80, 1000 * 80 / CB_HDR_WHITE, got);
+        for (int k = 0; k < 3; k++)
+            if (fabs(got[k] - same[k]) > 3) /* 10 bits are not much for dark colours */
+            {
+                printf("HDR, darker screen: %.0f, not %.0f  FAILED\n", got[k], same[k]);
+                failed++;
+            }
+    }
+}
+
+/* KDE at 50%: white was 188 of 255 in what it had put together. */
+static void check_gain(void)
+{
+    float g = cb_white_gain_of(200, 102.5);
+    bool bad = fabs(188 * g - 255) > 1 || cb_white_gain_of(200, 200) != 1 || cb_white_gain_of(0, 0) != 1 ||
+               cb_white_gain_of(200, 300) != 1 || cb_white_gain_of(200, 0) != 1 || cb_white_gain_of(1e9, 1) > 8;
+    printf("darkened by the desktop: times %.3f%s\n", g, bad ? "  FAILED" : "");
+    failed += bad;
 }
 
 int main(void)
@@ -170,6 +195,7 @@ int main(void)
     check(101, 57, true);
     check(3, 3, true);
     check_hdr();
+    check_gain();
     eglTerminate(d);
     return failed != 0;
 }

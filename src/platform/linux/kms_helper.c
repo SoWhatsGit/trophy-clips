@@ -18,6 +18,9 @@
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 
+#ifndef DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE /* libdrm before 2.4.130 */
+#define DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE 7
+#endif
 #define CARDS 8
 #define PLANES 64
 #define LOOK_AGAIN 60 /* pictures; for which monitor is where */
@@ -38,9 +41,10 @@ enum
     CRTC_H,
     ROTATION,
     ZPOS,
+    COLOURS,
     N_PROPS
 };
-static const char *const prop_names[N_PROPS] = { "type", "SRC_X", "SRC_Y", "SRC_W", "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H", "rotation", "zpos" };
+static const char *const prop_names[N_PROPS] = { "type", "SRC_X", "SRC_Y", "SRC_W", "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H", "rotation", "zpos", "COLOR_PIPELINE" };
 
 static struct
 {
@@ -252,6 +256,7 @@ static void look(const cb_kms_request *rq, cb_kms_reply *re, int *fds)
         l->rotation = (uint32_t)v[ROTATION];
         l->cursor = v[TYPE] == DRM_PLANE_TYPE_CURSOR;
         l->order = (uint32_t)v[ZPOS];
+        l->coloured = v[COLOURS] != 0;
         int e = fb->handles[0] ? export_fb(fd, fb, l, fds, &re->n_fds) : EPERM;
         if (!e)
             re->n_layers++;
@@ -310,7 +315,11 @@ int main(void)
             drmSetClientCap(fd, DRM_CLIENT_CAP_ATOMIC, 1))
             close(fd);
         else
+        {
+            /* Not every kernel has this. Without it, no plane tells of colours. */
+            drmSetClientCap(fd, DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE, 1);
             cards[n_cards++] = fd;
+        }
     }
     cb_kms_request rq;
     while (recv(CB_KMS_SOCKET, &rq, sizeof rq, 0) == sizeof rq)

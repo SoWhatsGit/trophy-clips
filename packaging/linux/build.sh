@@ -18,13 +18,13 @@ debian | ubuntu)
     apt-get install -qy --no-install-recommends cmake g++ pkg-config dpkg-dev file ffmpeg \
         libavcodec-dev libavformat-dev libavfilter-dev libavutil-dev libswscale-dev \
         libswresample-dev libpipewire-0.3-dev libsystemd-dev libdrm-dev libgbm-dev libegl-dev \
-        libgles-dev libxcb1-dev libxcb-randr0-dev qt6-base-dev qt6-multimedia-dev
+        libgles-dev libxcb1-dev libxcb-randr0-dev libwayland-dev qt6-base-dev qt6-multimedia-dev
     ;;
 fedora)
     kind=RPM
     dnf install -qy cmake gcc-c++ pkgconf-pkg-config rpm-build ffmpeg-free ffmpeg-free-devel \
         pipewire-devel systemd-devel libdrm-devel mesa-libgbm-devel libglvnd-devel \
-        libxcb-devel qt6-qtbase-devel qt6-qtmultimedia-devel
+        libxcb-devel wayland-devel qt6-qtbase-devel qt6-qtmultimedia-devel
     ;;
 *)
     echo "do not know how to make packages for $ID" >&2

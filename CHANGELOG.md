@@ -35,6 +35,9 @@ major.minor.patch; the ones here are tags in the repository and
 
 * With AMD graphics cards on Linux, H.265 clips saved with "Instant" as MP4 were nothing but
   green and coloured garbage.
+* With KDE on Linux, clips were as dark as the screen: its brightness setting darkens the
+  picture itself where a monitor cannot be told. At 50%, white came out as light grey. A clip
+  now has the colours the game made, whatever the brightness.
 * The window takes any number of seconds to save, and says so if that is more than Trophy
   keeps. Before, it refused to let you type it.
 

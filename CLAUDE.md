@@ -12,7 +12,7 @@ saved in a row must fit together. Decide open questions by that.
 Start with this when a conversation begins there, and take out what is done. Encoding
 with VAAPI is fine on that machine, unlike on the laptop.
 
-1. Numbers from before step 3, with a demanding game running. Trophy must not be running,
+1. Numbers from before the picture stays on the graphics card (step 4), with a demanding game running. Trophy must not be running,
    and `setcap` is needed after every build (the user has to type the password):
 
        git pull
@@ -28,16 +28,16 @@ with VAAPI is fine on that machine, unlike on the laptop.
 2. Look at what never ran on real hardware: NV12 into VAAPI (`venc.c`), the helper with its
    permission (it remembers monitors and planes), a real desktop's shared screen (`capture = portal`), and
    HDR if the monitor has it. Colours, no frozen or missing pictures.
-3. Keep the picture on the graphics card all the way to the encoder on AMD and Intel: no
-   copy to memory and back. Then the numbers again, also a game's average and worst 1% of
-   frames with Trophy off and on.
-4. Release v0.1.3, with one more installer, `trophy-clips-setup-0.1.3-nvidia-test.exe`: in it
-   Trophy hands its pictures to NVENC through Direct3D 11, not CUDA (see "On a busy NVIDIA
-   GPU" below). What the game itself uses does not matter: the picture is the finished
-   screen, from Desktop Duplication. Somebody with an NVIDIA card on Windows, who has
-   v0.1.2, compares the two, with a DirectX 11 game and a DirectX 12 or Vulkan one, as
-   those may share the card differently. The 6 to 10% were only measured on Linux.
-5. If that goes well, it becomes the normal installer, and that is v0.2.0.
+3. Release v0.1.3, with one more installer, `trophy-clips-setup-0.1.3-nvidia-test.exe`: in it
+   Trophy hands its pictures to NVENC through Direct3D 11 every other time it starts, not
+   CUDA (see "On a busy NVIDIA GPU" below), and measures games meanwhile. The people who get
+   it are not technical and cannot be asked to test anything: they play, and once send what
+   "Copy report" gives. What the game itself uses does not matter: the picture is the
+   finished screen, from Desktop Duplication. The 6 to 10% were only measured on Linux.
+4. If that goes well, it becomes the normal way, and that is v0.2.0. Also for v0.2.0: keep
+   the picture on the graphics card all the way to the encoder, no copy to memory and back.
+   Then the numbers again, also a game's average and worst 1% of frames with Trophy off and
+   on.
 
 ## Decided
 
@@ -147,6 +147,10 @@ it would tear apart are between `clang-format off` and `on`.
 * An encoder's `extradata` may be wrong: on an RX 9070 Mesa corrects FFmpeg's H.265 settings
   and says so only in the first picture, and MP4 (`hvc1`) drops that. `cb_venc_real_headers`
   takes them from there. No error shows while recording: decode a clip to know.
+* KDE puts its brightness setting into the picture for monitors it cannot tell, so what the
+  graphics driver shows is dark (188 of 255 for white at 50%). `white.c` asks the desktop how
+  bright white is, over Wayland. Layers whose plane has a colour pipeline are not dark: there
+  the graphics card does it. Never seen running yet: that case, and HDR with a brightness.
 * `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte.
 * A GPU decoder may fail at any picture; every use must be able to go on with
   the processor without losing or repeating one (`src/core/decoder.h`).

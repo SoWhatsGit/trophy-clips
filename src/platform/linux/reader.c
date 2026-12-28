@@ -22,7 +22,7 @@ struct cb_reader
     EGLDisplay dpy;
     EGLContext ctx;
     GLuint prog, tex, target, fbo;
-    GLint u_pos, u_src;
+    GLint u_pos, u_src, u_gain;
     cb_nv12 nv12;
     int w, h, drawn;
     struct
@@ -54,9 +54,10 @@ static const char fragment[] =
     "#extension GL_OES_EGL_image_external_essl3 : require\n"
     "precision highp float;\n"
     "uniform samplerExternalOES tex;\n"
+    "uniform float gain;\n"
     "in vec2 uv;\n"
     "out vec4 color;\n"
-    "void main() { color = texture(tex, uv); }\n";
+    "void main() { vec4 c = texture(tex, uv); color = vec4(min(c.rgb * gain, 1.0), c.a); }\n";
 
 bool cb_reader_use(cb_reader *r, bool on)
 {
@@ -88,6 +89,7 @@ cb_reader *cb_reader_open(const char *node, cb_recorder *rec)
         goto fail;
     r->u_pos = glGetUniformLocation(r->prog, "pos");
     r->u_src = glGetUniformLocation(r->prog, "src");
+    r->u_gain = glGetUniformLocation(r->prog, "gain");
     glGenTextures(1, &r->tex);
     glGenFramebuffers(1, &r->fbo);
     for (int i = 0; i < CB_READER_SLOTS; i++)
@@ -239,19 +241,20 @@ int cb_reader_add(cb_reader *r, const cb_dmabuf *b, const cb_place *l)
     /* Rows are read from the bottom of GL's picture, so the top goes there. */
     glUniform4f(r->u_pos, 2.f * l->x / r->w - 1, 2.f * l->y / r->h - 1,
                 2.f * (l->x + l->dw) / r->w - 1, 2.f * (l->y + l->dh) / r->h - 1);
+    glUniform1f(r->u_gain, l->gain);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     r->destroy_image(r->dpy, img);
     r->drawn++;
     return 0;
 }
 
-int cb_reader_end(cb_reader *r, float peak, int64_t ts)
+int cb_reader_end(cb_reader *r, float peak, float white, int64_t ts)
 {
     if (r->waiting == CB_READER_SLOTS)
         cb_reader_hand_on(r, true);
     int i = (r->first + r->waiting) % CB_READER_SLOTS;
     glDisable(GL_BLEND);
-    cb_nv12_draw(&r->nv12, r->target, peak);
+    cb_nv12_draw(&r->nv12, r->target, peak, white);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, r->slot[i].pbo);
     glReadPixels(0, 0, cb_nv12_stride(r->w) / 4, cb_nv12_rows(r->h), GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);

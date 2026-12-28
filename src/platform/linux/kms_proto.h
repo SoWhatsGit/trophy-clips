@@ -25,6 +25,7 @@ typedef struct
     int32_t x, y, dw, dh;   /* and where on the screen */
     uint32_t rotation;      /* DRM_MODE_ROTATE_*, DRM_MODE_REFLECT_* */
     uint32_t cursor, order; /* drawn from the lowest order up */
+    uint32_t coloured;      /* the graphics card changes its colours on the way to the screen */
 } cb_kms_layer;
 
 typedef struct

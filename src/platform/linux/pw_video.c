@@ -223,7 +223,7 @@ static bool take_picture(cb_pw_video *v, struct pw_buffer *pb, uint32_t x, uint3
         pw_stream_queue_buffer(v->stream, v->held[0]);
         memmove(v->held, v->held + 1, sizeof v->held - sizeof *v->held);
     }
-    cb_place at = { x, y, w, h, 0, 0, (int)w, (int)h, DRM_MODE_ROTATE_0 };
+    cb_place at = { x, y, w, h, 0, 0, (int)w, (int)h, DRM_MODE_ROTATE_0, 1 };
     int n;
     if (cb_reader_begin(v->reader, (int)w, (int)h) || (n = cb_reader_waiting(v->reader), cb_reader_add(v->reader, &d, &at)))
     {
@@ -241,7 +241,7 @@ static bool take_picture(cb_pw_video *v, struct pw_buffer *pb, uint32_t x, uint3
         }
         return false;
     }
-    cb_reader_end(v->reader, 0, ts);
+    cb_reader_end(v->reader, 0, 0, ts);
     v->held[n] = pb;
     pw_loop_update_timer(v->loop, v->timer, &(struct timespec){ 0, CHECK_NS }, NULL, false);
     return true;

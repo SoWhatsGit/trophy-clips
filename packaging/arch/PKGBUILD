@@ -8,7 +8,7 @@ arch=('x86_64')
 license=('GPL-3.0-or-later')
 depends=('ffmpeg' 'glibc' 'hicolor-icon-theme' 'libcap' 'libdrm' 'libgcc' 'libglvnd' 'libpipewire'
          'libstdc++' 'libxcb' 'mesa' 'pipewire' 'qt6-base' 'qt6-multimedia'
-         'systemd-libs')
+         'systemd-libs' 'wayland')
 makedepends=('cmake' 'git')
 optdepends=('xdg-desktop-portal: shortcuts, and choosing a screen without the helper'
             'nvidia-utils: encoding on NVIDIA GPUs')

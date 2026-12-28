@@ -38,7 +38,7 @@ are welcome.
 ## Build
 
 Needs CMake, a C17 compiler, FFmpeg, PipeWire, libsystemd (or elogind/basu),
-libdrm, gbm, EGL, GLES and xcb-randr with their headers. Qt 6 is optional, for the GUI,
+libdrm, gbm, EGL, GLES, xcb-randr and libwayland with their headers. Qt 6 is optional, for the GUI,
 and its Multimedia module for the sharing window.
 
     cmake -B build && cmake --build build -j

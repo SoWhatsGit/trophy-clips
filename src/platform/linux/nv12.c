@@ -41,12 +41,12 @@ static const char fragment[] = HEAD "vec3 shown(vec3 c) { return c; }\n" BODY;
  * to what a normal screen takes. The brightest of the three colours decides how much a
  * pixel is dimmed, so that its hue stays. */
 static const char hdr_fragment[] = HEAD
-    "uniform float peak;\n" /* 1 is white */
+    "uniform float peak, white;\n" /* in units of white, and in cd/m2 */
     "vec3 shown(vec3 c) {\n"
     "  vec3 e = pow(c, vec3(1.0 / 78.84375));\n"
     "  vec3 l = pow(max(e - 0.8359375, 0.0) / (18.8515625 - 18.6875 * e), vec3(1.0 / 0.1593017578125));\n"
     "  l = max(mat3(1.660491, -0.124550, -0.018151, -0.587641, 1.132900, -0.100579,\n"
-    "               -0.072850, -0.008349, 1.118730) * l * 10000.0 / 203.0, 0.0);\n"
+    "               -0.072850, -0.008349, 1.118730) * l * 10000.0 / white, 0.0);\n"
     "  float m = max(max(l.r, l.g), l.b);\n"
     "  if (m > 0.75) {\n"
     "    float t = (m - 0.75) / 0.25, p = max((peak - 0.75) / 0.25, 1.0);\n"
@@ -99,6 +99,7 @@ int cb_nv12_resize(cb_nv12 *n, int w, int h)
             return -1;
         n->u_hdr_size = glGetUniformLocation(n->hdr_prog, "size");
         n->u_peak = glGetUniformLocation(n->hdr_prog, "peak");
+        n->u_white = glGetUniformLocation(n->hdr_prog, "white");
         glGenFramebuffers(1, &n->fbo);
     }
     if (n->target)
@@ -113,7 +114,7 @@ int cb_nv12_resize(cb_nv12 *n, int w, int h)
     return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE ? 0 : -1;
 }
 
-void cb_nv12_draw(cb_nv12 *n, GLuint rgb, float peak)
+void cb_nv12_draw(cb_nv12 *n, GLuint rgb, float peak, float white)
 {
     glBindFramebuffer(GL_FRAMEBUFFER, n->fbo);
     glViewport(0, 0, cb_nv12_stride(n->w) / 4, cb_nv12_rows(n->h));
@@ -121,7 +122,11 @@ void cb_nv12_draw(cb_nv12 *n, GLuint rgb, float peak)
     glUseProgram(peak > 0 ? n->hdr_prog : n->prog);
     glUniform2i(peak > 0 ? n->u_hdr_size : n->u_size, n->w, n->h);
     if (peak > 0)
-        glUniform1f(n->u_peak, peak / (float)CB_HDR_WHITE);
+    {
+        white = white > 0 ? white : (float)CB_HDR_WHITE;
+        glUniform1f(n->u_peak, peak / white);
+        glUniform1f(n->u_white, white);
+    }
     glBindTexture(GL_TEXTURE_2D, rgb);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);

@@ -6,6 +6,7 @@
 #include "platform/linux/internal.h"
 #include "platform/linux/kms_proto.h"
 #include "platform/linux/reader.h"
+#include "platform/linux/white.h"
 
 #include <drm_mode.h>
 #include <errno.h>
@@ -43,6 +44,8 @@ struct cb_kms
     uint32_t connector;
     float peak; /* of a screen in HDR, in cd/m2; 0: not in HDR */
     int64_t peak_due;
+    cb_white *white;
+    float gain; /* what the desktop has darkened the picture by, see white.h */
 };
 
 /* ---- helper ---- */
@@ -226,6 +229,16 @@ static void look_for_hdr(cb_kms *k, int64_t now)
     k->peak = peak;
 }
 
+/* So can the brightness. */
+static void look_for_white(cb_kms *k)
+{
+    cb_white_look(k->white);
+    float gain = cb_white_gain(k->white);
+    if ((gain > 1) != (k->gain > 1))
+        LOGI(gain > 1 ? "the desktop darkens the picture; clips get it as it was" : "the desktop no longer darkens the picture");
+    k->gain = gain;
+}
+
 static int by_order(const void *a, const void *b)
 {
     const cb_kms_layer *x = a, *y = b;
@@ -258,9 +271,12 @@ static int take_picture(cb_kms *k, int64_t ts)
         if (l->cursor && !k->cfg->cursor)
             continue;
         cb_dmabuf b = buffer(k, l);
-        cb_reader_add(k->reader, &b, &(cb_place){ l->sx, l->sy, l->sw, l->sh, l->x, l->y, l->dw, l->dh, l->rotation });
+        /* Where the graphics card does it, the buffer has the colours from before. In HDR
+         * white is a number of its own. */
+        float gain = l->coloured || k->peak > 0 ? 1 : cb_white_gain(k->white);
+        cb_reader_add(k->reader, &b, &(cb_place){ l->sx, l->sy, l->sw, l->sh, l->x, l->y, l->dw, l->dh, l->rotation, gain });
     }
-    return cb_reader_end(k->reader, k->peak, ts);
+    return cb_reader_end(k->reader, k->peak, cb_white_level(k->white), ts);
 }
 
 /* ---- */
@@ -299,6 +315,7 @@ static void *kms_thread(void *arg)
             continue;
         }
         look_for_hdr(k, now);
+        look_for_white(k);
         bad = take_picture(k, now) ? bad + 1 : 0;
         /* The one from last time, which the GPU has finished by now. */
         if (cb_reader_waiting(k->reader) > 1)
@@ -365,6 +382,7 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
     }
     drop_fds(k);
     find_screen(k);
+    k->white = cb_white_open(k->re.monitor);
     cb_reader_use(k->reader, false);
     if (!works)
     {
@@ -394,6 +412,7 @@ void cb_kms_stop(cb_kms **pk)
         cb_thread_join(k->thread);
     drop_fds(k);
     cb_reader_free(&k->reader);
+    cb_white_free(&k->white);
     if (k->screen >= 0)
         close(k->screen);
     if (k->sock >= 0)

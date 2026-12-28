@@ -34,10 +34,23 @@ else()
   set(OS_DEFS _GNU_SOURCE)
   set(PLATFORM_SOURCES src/platform/linux/capture.c src/platform/linux/pw_audio.c
     src/platform/linux/pw_video.c src/platform/linux/portal.c src/platform/linux/shortcut.c
-    src/platform/linux/kms.c src/platform/linux/nv12.c src/platform/linux/reader.c src/platform/linux/focus.c)
+    src/platform/linux/kms.c src/platform/linux/nv12.c src/platform/linux/reader.c src/platform/linux/focus.c
+    src/platform/linux/white.c)
   pkg_check_modules(PW REQUIRED IMPORTED_TARGET libpipewire-0.3)
   pkg_search_module(SDBUS REQUIRED IMPORTED_TARGET libsystemd libelogind basu)
-  pkg_check_modules(GPU REQUIRED IMPORTED_TARGET libdrm gbm egl glesv2 xcb xcb-randr)
+  pkg_check_modules(GPU REQUIRED IMPORTED_TARGET libdrm gbm egl glesv2 xcb xcb-randr wayland-client)
+  # Our own copy of the protocol: Debian and Ubuntu have older ones.
+  find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+  set(COLOURS ${CMAKE_CURRENT_BINARY_DIR}/color-management-v1)
+  foreach(PART client-header=-client-protocol.h private-code=-protocol.c)
+    string(REPLACE "=" ";" PART ${PART})
+    list(GET PART 0 KIND)
+    list(GET PART 1 END)
+    add_custom_command(OUTPUT ${COLOURS}${END}
+      COMMAND ${WAYLAND_SCANNER} ${KIND} ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/linux/color-management-v1.xml ${COLOURS}${END}
+      DEPENDS src/platform/linux/color-management-v1.xml VERBATIM)
+    list(APPEND PLATFORM_SOURCES ${COLOURS}${END})
+  endforeach()
   set(PLATFORM_LIBS PkgConfig::PW PkgConfig::SDBUS PkgConfig::GPU)
 endif()
 
@@ -45,7 +58,7 @@ add_library(clipcore STATIC
   ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/name.c src/core/pool.c src/core/ring.c src/core/venc.c
   src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c
   ${PLATFORM_SOURCES})
-target_include_directories(clipcore PUBLIC src)
+target_include_directories(clipcore PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(clipcore PUBLIC ${OS_DEFS} TROPHY_VERSION="${PROJECT_VERSION}")
 if(SDBUS_MODULE_NAME STREQUAL "basu")
   target_compile_definitions(clipcore PRIVATE HAVE_BASU)

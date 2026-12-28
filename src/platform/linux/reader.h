@@ -24,6 +24,7 @@ typedef struct
     double sx, sy, sw, sh; /* the part of it that is shown */
     int x, y, dw, dh;      /* and where */
     uint32_t rotation;     /* DRM_MODE_ROTATE_*, DRM_MODE_REFLECT_* */
+    float gain;            /* what to multiply its colours with: 1, or see white.h */
 } cb_place;
 
 typedef struct cb_reader cb_reader;
@@ -40,8 +41,8 @@ bool cb_reader_can(cb_reader *r, const cb_dmabuf *b);
 /* A picture: begin, add what it consists of from the bottom up, end. */
 int cb_reader_begin(cb_reader *r, int w, int h);
 int cb_reader_add(cb_reader *r, const cb_dmabuf *b, const cb_place *p);
-/* peak: see cb_nv12_draw. Hands on the oldest first if there is no room. */
-int cb_reader_end(cb_reader *r, float peak, int64_t ts);
+/* peak, white: see cb_nv12_draw. Hands on the oldest first if there is no room. */
+int cb_reader_end(cb_reader *r, float peak, float white, int64_t ts);
 
 int cb_reader_waiting(const cb_reader *r);
 /* Gives the oldest one to the recorder. Without `wait` only if the GPU has finished it. */
