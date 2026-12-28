@@ -258,7 +258,7 @@ flowchart LR
     H["A look every 2 seconds:<br/>memory, processor, drive,<br/>is it still recording?"] --> D
     X["A crash:<br/>where in the program"] --> D
     D --> S(["Save report"])
-    P["Your computer: processor,<br/>graphics cards, drivers,<br/>blue screens on Windows"] --> S
+    P["Your computer: processor,<br/>graphics cards, drivers,<br/>blue screens on Windows"] ---> S
     S --> F["One .log file<br/>in your Documents"]
 
     classDef you fill:#f6c945,stroke:#8a6d00,color:#1b1b1b
