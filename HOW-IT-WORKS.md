@@ -282,7 +282,7 @@ notes when it was last heard of, and how much memory it had then.
   recorded for 5 seconds.
 * **In the report** each clip is a line: when it was asked for, how many were before it, how long it waited and
   worked, how many tries it took, how large it became, and how it ended.
-* **Left out** are your name, the folder for clips in the settings, links of shared clips, serial numbers, and titles of
+* **Left out** are your name, the folder for clips, links of shared clips, serial numbers, and titles of
   windows that are no games. The names of games and clips are in it.
 * The diary takes 4 MB at most: two files, of which the older one is replaced.
 

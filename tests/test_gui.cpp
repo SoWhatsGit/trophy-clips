@@ -423,7 +423,7 @@ private slots:
             "2026-12-28 20:10:00.100 recorder: clip 1: it is its turn after 0.1 s; 0 more waiting; 8 threads for it\n"
             "2026-12-28 20:10:09.000 recorder: try 1: libx265, crf 23, preset medium, at most 99.0 MB, decoding on the processor; 280 s left of 300\n"
             "2026-12-28 20:10:20.000 recorder: clip 2: asked for; 20.0 s, 500 MB in memory, at most 0 MB as a file; 1 before it; cutting took 3 ms; called 'Some Game' in 'Some Game'\n"
-            "2026-12-28 20:12:00.000 recorder: saved HOME/Videos/a.mp4: 98.7 MB, from 1500.0 MB in memory, in 119.0 s\n"
+            "2026-12-28 20:12:00.000 recorder: saved /secret/place/a.mp4: 98.7 MB, from 1500.0 MB in memory, in 119.0 s\n"
             "2026-12-28 20:12:00.100 recorder: clip 1: finished after 119.9 s of work, 120.0 s after it was asked for; giving back its memory took 90 ms\n"
             "2026-12-28 20:12:00.100 recorder: clip 2: it is its turn after 100.1 s; 0 more waiting; 8 threads for it\n"
             "2026-12-28 20:12:01.000 recorder: warning: fell behind; skipped 3 frames\n"
@@ -449,6 +449,7 @@ private slots:
         QVERIFY(r.contains("fell behind; skipped 3 frames (2 times, until 2026-12-28 20:12:05)"));
         QVERIFY(r.contains("error: crashed: signal 11 (bad memory) at (nil), in the thread save\n trophy-clips(+0x834e)"));
         QVERIFY(r.contains("Some GPU\nerror: no space in ~/Videos"));
+        QVERIFY(r.contains(" saved (folder)/a.mp4: 98.7 MB, from "));
         QVERIFY(!r.contains(QDir::homePath()) && !r.contains("secret") && r.contains("dir = (left out)"));
         QString path = saveReport(r, m_dir.path() + "/Documents", &why);
         QVERIFY2(path.endsWith(".log") && QFileInfo(path).size() > 1000, qPrintable(why));

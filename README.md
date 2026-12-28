@@ -107,7 +107,7 @@ If something is wrong, "Save report" in the tray icon's menu makes one `.log` fi
 Documents folder, to be sent to whoever helps you. It has the computer and its drivers, what went
 wrong, every clip with its place in the queue, memory and load over time, the settings, and Trophy's
 diary: what all its programs did, over restarts and crashes. Nothing is sent by itself. Your
-name is taken out; the names of clips and games are in it, so have a look before you post it
+name and the folder for clips are left out; the names of clips and games are in it, so have a look before you post it
 in public. The diary is `diary.log` (and `diary-before.log`, 2 MB each) in `~/.local/state/trophy-clips` or
 `%LOCALAPPDATA%\trophy-clips`.
 

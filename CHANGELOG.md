@@ -20,8 +20,8 @@ major.minor.patch; the ones here are tags in the repository and
 * "Save report" in the tray icon's menu replaces "Copy report". It saves a `.log` file in your Documents
   folder, ready to be sent to somebody who helps you: your computer and its drivers, what went wrong, all
   clips, memory over time, your settings and the diary. On Windows also blue screens and
-  graphics driver failures of the last two weeks. Your name and the folder for clips are taken out of the
-  settings and paths; the names of clips and games are in it.
+  graphics driver failures of the last two weeks. Your name and the folder for clips are left out; the
+  names of clips and games are in it.
 
 ## 0.1.4 (2026-12-28)
 

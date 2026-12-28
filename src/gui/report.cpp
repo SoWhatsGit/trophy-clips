@@ -269,12 +269,26 @@ static QStringList settings()
     return out;
 }
 
+// Not where the clips go, now or when they were saved: that may have anything in it.
+static QString withoutFolder(QString text)
+{
+    static const QRegularExpression setting("^dir ?= ?.*$", QRegularExpression::MultilineOption),
+        saved("( saved ).*[/\\\\]([^/\\\\\n]+: [\\d.]+ MB, from )");
+    text.replace(setting, "dir = (left out)").replace(saved, "\\1(folder)/\\2");
+    cb_config c;
+    char err[768];
+    cb_config_defaults(&c);
+    cb_config_load(&c, configPath().toUtf8(), 1, err, sizeof err);
+    QString dir = QDir::fromNativeSeparators(QString::fromUtf8(c.dir));
+    if (dir.size() > 3) // not a whole drive
+        text.replace(dir, "(folder)").replace(QDir::toNativeSeparators(dir), "(folder)");
+    return text;
+}
+
 // The titles are left alone: somebody may be called "what".
 static void section(QStringList &out, const QString &title, const QStringList &content)
 {
-    // Not where the clips go: that may have anything in it.
-    static const QRegularExpression dir("^dir ?= ?.*$", QRegularExpression::MultilineOption);
-    QString lines = withoutNames(content.join('\n').replace(dir, "dir = (left out)"), QDir::homePath(), QFileInfo(QDir::homePath()).fileName());
+    QString lines = withoutNames(withoutFolder(content.join('\n')), QDir::homePath(), QFileInfo(QDir::homePath()).fileName());
     out << "" << QString(100, '=') << title << QString(100, '=') << (lines.isEmpty() ? QString("unknown") : lines);
 }
 
