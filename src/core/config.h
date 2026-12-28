@@ -39,6 +39,7 @@ typedef struct
     char encoder[32]; /* auto | nvenc | vaapi | software | FFmpeg encoder name */
     int fps;
     int bitrate_kbps;
+    int light;  /* spend less of the processor where it has to record, for a worse picture */
     int keyint; /* seconds between keyframes: the precision of a clip's start */
     int cursor;
     char capture[8];     /* Linux: auto | driver | portal */

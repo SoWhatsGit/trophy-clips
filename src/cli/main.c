@@ -44,6 +44,9 @@ static const char usage[] =
     "  --encoder NAME            auto, nvenc, vaapi, software or an FFmpeg name (auto)\n"
     "  --fps N                   frame rate (60)\n"
     "  --bitrate KBPS            video bitrate in memory (40000)\n"
+    "  --light 0|1               without a GPU that can record: take a third less of the\n"
+    "                            processor, for a picture a little less sharp (0).\n"
+    "                            With --fps 30 it is about a third of the work\n"
     "  --keyint SECONDS          keyframe interval (2)\n"
     "  --cursor 0|1              record the mouse cursor (1)\n"
     "  --audio_codec aac|opus|flac, --audio_bitrate KBPS   (aac, 160)\n"
@@ -93,6 +96,7 @@ static const struct option options[] = {
     { "encoder", 1, 0, 's' },
     { "fps", 1, 0, 's' },
     { "bitrate", 1, 0, 's' },
+    { "light", 1, 0, 's' },
     { "keyint", 1, 0, 's' },
     { "cursor", 1, 0, 's' },
     { "audio_codec", 1, 0, 's' },

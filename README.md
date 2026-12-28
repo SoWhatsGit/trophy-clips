@@ -195,6 +195,8 @@ one click in the GUI. That also works while recording:
 * Recording uses a high bitrate and a cheap encoder, because it only costs RAM.
   Give it more with `max_mb` ("Memory" in the settings): "Efficient" clips then
   start from an almost lossless copy. The size of the files does not depend on it.
+* Without a GPU that can record, the processor does (x264). `light = 1` ("Lighter" in the
+  settings, which show it only then) takes less of it, for a picture a little less sharp.
 * "Efficient" saving re-encodes with a slow software encoder (H.265 by default) at
   constant quality, with few threads, the lowest priority and, on processors with
   two L3 caches, away from the one that games prefer. With a size limit it searches for

@@ -458,7 +458,7 @@ static QSpinBox *number(const char *name, int lo, int hi, int step, int value, c
     return s;
 }
 
-SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
+SettingsDialog::SettingsDialog(QWidget *parent, const QString &encoder) : QDialog(parent)
 {
     char err[768] = "";
     setWindowTitle(tr("Trophy settings"));
@@ -468,7 +468,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
     m_running = new RunningApps(this);
     auto *tabs = new QTabWidget;
     tabs->setObjectName("tabs");
-    tabs->addTab(videoPage(), tr("Video"));
+    tabs->addTab(videoPage(encoder), tr("Video"));
     tabs->addTab(audioPage(), tr("Audio tracks"));
     m_error = new QLabel(QString::fromUtf8(err));
     m_error->setObjectName("error");
@@ -491,12 +491,22 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
 
 // Only what people choose. The resolution is the monitor's; everything else has
 // a default that suits, and can be set in the config file.
-QWidget *SettingsDialog::videoPage()
+QWidget *SettingsDialog::videoPage(const QString &encoder)
 {
     auto *w = new QWidget;
     auto *f = new QFormLayout(w);
     m_seconds = number("seconds", 5, 3600, 5, m_cfg.seconds, tr(" seconds"));
     m_fps = number("fps", 10, 240, 5, m_cfg.fps, tr(" fps"));
+    m_light = new QCheckBox(tr("Lighter, for slower computers"));
+    m_light->setObjectName("light");
+    m_light->setChecked(m_cfg.light);
+    m_light->setToolTip(tr("No graphics card here can record, so the processor does. This takes less "
+                           "of it, for a picture that is a little less sharp, and records 30 pictures "
+                           "a second, which you can change."));
+    connect(m_light, &QCheckBox::toggled, this, [this, before = m_cfg.fps](bool on)
+    {
+        m_fps->setValue(on ? qMin(m_fps->value(), 30) : qMax(m_fps->value(), before));
+    });
     const bool instant = !strcmp(m_cfg.save_codec, "copy");
     m_how = choice("how", { { tr("Efficient"), "compress" }, { tr("Instant"), "copy" } }, instant ? "copy" : "compress");
     m_how->setToolTip(tr("Efficient: the processor compresses the clip again after you save. Smaller "
@@ -574,6 +584,8 @@ QWidget *SettingsDialog::videoPage()
     row->addWidget(browse);
     f->addRow(tr("Clip length:"), m_seconds);
     f->addRow(tr("Frame rate:"), m_fps);
+    f->addRow(tr("Recording:"), m_light);
+    f->setRowVisible(m_light, m_cfg.light || encoder == "libx264"); // the only one it is for
     f->addRow(tr("Memory:"), m_memory);
     f->addRow(QString(), plenty);
     f->addRow(tr("Keep files under:"), m_limit);
@@ -753,6 +765,7 @@ void SettingsDialog::accept()
     m_error->hide();
     c.seconds = m_seconds->value();
     c.fps = m_fps->value();
+    c.light = m_light->isChecked();
     const bool instant = m_how->currentData() == "copy";
     setText(c.save_codec, (instant ? m_how : m_codec)->currentData().toString());
     setText(c.save_quality, m_quality->currentData().toString());

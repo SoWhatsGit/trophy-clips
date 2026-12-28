@@ -10,6 +10,8 @@ major.minor.patch; the ones here are tags in the repository and
 
 * Screens in HDR: clips get the normal colours that players and editors expect,
   and bright highlights keep their detail.
+* "Lighter, for slower computers" in the settings, where no graphics card can record: takes
+  about a third of the processor time, at 30 pictures a second.
 
 ### Changed
 
@@ -18,6 +20,8 @@ major.minor.patch; the ones here are tags in the repository and
   moving picture takes less than half as much.
 * Without a GPU that can encode, recording takes about half as much of the processor as
   before and looks the same.
+* Reading the screen from the graphics driver costs next to nothing any more: the helper
+  took 4% of a processor core, and now 0.3%.
 
 ## 0.1.2 (2026-12-28)
 

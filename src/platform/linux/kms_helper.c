@@ -19,8 +19,44 @@
 #include <xf86drmMode.h>
 
 #define CARDS 8
+#define PLANES 64
+#define LOOK_AGAIN 60 /* pictures; for which monitor is where */
 
 static int cards[CARDS], n_cards;
+
+/* Asked for with every picture, so the names are looked up only once. */
+enum
+{
+    TYPE,
+    SRC_X,
+    SRC_Y,
+    SRC_W,
+    SRC_H,
+    CRTC_X,
+    CRTC_Y,
+    CRTC_W,
+    CRTC_H,
+    ROTATION,
+    ZPOS,
+    N_PROPS
+};
+static const char *const prop_names[N_PROPS] = { "type", "SRC_X", "SRC_Y", "SRC_W", "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H", "rotation", "zpos" };
+
+static struct
+{
+    int card; /* -1: not known */
+    uint32_t crtc;
+    char want[32];
+    int age;
+    cb_kms_reply re; /* the monitor's name and size, and the render node */
+    int n_planes;
+    struct
+    {
+        uint32_t id;
+        bool named;
+        uint32_t prop[N_PROPS]; /* their ids; 0: it has none */
+    } planes[PLANES];
+} at = { .card = -1 };
 
 static bool get_prop(int fd, uint32_t obj, uint32_t type, const char *name, uint64_t *v)
 {
@@ -40,11 +76,24 @@ static bool get_prop(int fd, uint32_t obj, uint32_t type, const char *name, uint
     return found;
 }
 
-static uint64_t prop(int fd, uint32_t plane, const char *name, uint64_t fallback)
+/* All that is asked of a plane, in one go. What it has not keeps its value. */
+static void plane_props(int fd, int n, uint64_t v[N_PROPS])
 {
-    uint64_t v = fallback;
-    get_prop(fd, plane, DRM_MODE_OBJECT_PLANE, name, &v);
-    return v;
+    drmModeObjectProperties *o = drmModeObjectGetProperties(fd, at.planes[n].id, DRM_MODE_OBJECT_PLANE);
+    for (uint32_t i = 0; o && i < o->count_props && !at.planes[n].named; i++)
+    {
+        drmModePropertyRes *p = drmModeGetProperty(fd, o->props[i]);
+        for (int k = 0; p && k < N_PROPS; k++)
+            if (!strcmp(p->name, prop_names[k]))
+                at.planes[n].prop[k] = o->props[i];
+        drmModeFreeProperty(p);
+    }
+    at.planes[n].named |= o != NULL;
+    for (uint32_t i = 0; o && i < o->count_props; i++)
+        for (int k = 0; k < N_PROPS; k++)
+            if (o->props[i] == at.planes[n].prop[k])
+                v[k] = o->prop_values[i];
+    drmModeFreeObjectProperties(o);
 }
 
 /* The CRTC of the wanted monitor, or of the first that is on. */
@@ -128,58 +177,88 @@ static int export_fb(int fd, const drmModeFB2 *fb, cb_kms_layer *l, int *fds, ui
     return e;
 }
 
+/* Finds the monitor, or checks that it is still where it was. */
+static bool find(const cb_kms_request *rq, cb_kms_reply *re)
+{
+    if (at.card >= 0 && at.age++ < LOOK_AGAIN && !strcmp(at.want, rq->monitor))
+    {
+        drmModeCrtc *m = drmModeGetCrtc(at.card, at.crtc);
+        bool same = m && m->mode_valid && m->mode.hdisplay == at.re.w && m->mode.vdisplay == at.re.h;
+        drmModeFreeCrtc(m);
+        if (same)
+        {
+            *re = at.re;
+            return true;
+        }
+    }
+    int before = at.card;
+    at.card = -1;
+    if (!(at.crtc = find_monitor(rq->monitor, &at.card, re)))
+        return false;
+    if (at.card != before)
+    {
+        drmModePlaneRes *all = drmModeGetPlaneResources(at.card);
+        memset(at.planes, 0, sizeof at.planes);
+        for (at.n_planes = 0; all && at.n_planes < (int)all->count_planes && at.n_planes < PLANES; at.n_planes++)
+            at.planes[at.n_planes].id = all->planes[at.n_planes];
+        drmModeFreePlaneResources(all);
+    }
+    char *node = drmGetRenderDeviceNameFromFd(at.card);
+    snprintf(re->render_node, sizeof re->render_node, "%s", node ? node : "");
+    drmFree(node);
+    snprintf(at.want, sizeof at.want, "%s", rq->monitor);
+    at.re = *re;
+    at.age = 0;
+    return true;
+}
+
 static void look(const cb_kms_request *rq, cb_kms_reply *re, int *fds)
 {
-    int fd = -1;
-    uint32_t crtc = find_monitor(rq->monitor, &fd, re);
-    if (!crtc)
+    if (!find(rq, re))
     {
         re->error = ENODATA;
         return;
     }
-    char *node = drmGetRenderDeviceNameFromFd(fd);
-    snprintf(re->render_node, sizeof re->render_node, "%s", node ? node : "");
-    drmFree(node);
-
-    drmModePlaneRes *all = drmModeGetPlaneResources(fd);
-    for (uint32_t i = 0; all && i < all->count_planes && re->n_layers < CB_KMS_LAYERS; i++)
+    int fd = at.card;
+    for (int i = 0; i < at.n_planes && re->n_layers < CB_KMS_LAYERS; i++)
     {
-        drmModePlane *p = drmModeGetPlane(fd, all->planes[i]);
-        drmModeFB2 *fb = p && p->crtc_id == crtc && p->fb_id ? drmModeGetFB2(fd, p->fb_id) : NULL;
-        if (fb)
-        {
-            uint32_t id = p->plane_id;
-            uint64_t type = prop(fd, id, "type", DRM_PLANE_TYPE_OVERLAY);
-            cb_kms_layer *l = &re->layers[re->n_layers];
-            memset(l, 0, sizeof *l);
-            l->w = fb->width;
-            l->h = fb->height;
-            l->fourcc = fb->pixel_format;
-            l->modifier = fb->flags & DRM_MODE_FB_MODIFIERS ? fb->modifier : DRM_FORMAT_MOD_INVALID;
-            l->sx = prop(fd, id, "SRC_X", 0) / 65536.0;
-            l->sy = prop(fd, id, "SRC_Y", 0) / 65536.0;
-            l->sw = prop(fd, id, "SRC_W", (uint64_t)fb->width << 16) / 65536.0;
-            l->sh = prop(fd, id, "SRC_H", (uint64_t)fb->height << 16) / 65536.0;
-            l->x = (int32_t)prop(fd, id, "CRTC_X", 0);
-            l->y = (int32_t)prop(fd, id, "CRTC_Y", 0);
-            l->dw = (int32_t)prop(fd, id, "CRTC_W", fb->width);
-            l->dh = (int32_t)prop(fd, id, "CRTC_H", fb->height);
-            l->rotation = (uint32_t)prop(fd, id, "rotation", DRM_MODE_ROTATE_0);
-            l->cursor = type == DRM_PLANE_TYPE_CURSOR;
-            /* Drivers without zpos stack them in this order. */
-            l->order = (uint32_t)prop(fd, id, "zpos",
-                                      type == DRM_PLANE_TYPE_PRIMARY ? 0 : l->cursor ? 255
-                                                                                     : 1);
-            int e = fb->handles[0] ? export_fb(fd, fb, l, fds, &re->n_fds) : EPERM;
-            if (!e)
-                re->n_layers++;
-            else
-                re->error = e;
-        }
+        /* drmModeGetPlane would ask twice, for formats too. */
+        struct drm_mode_get_plane p = { .plane_id = at.planes[i].id };
+        if (drmIoctl(fd, DRM_IOCTL_MODE_GETPLANE, &p) || p.crtc_id != at.crtc || !p.fb_id)
+            continue;
+        drmModeFB2 *fb = drmModeGetFB2(fd, p.fb_id);
+        if (!fb)
+            continue;
+        uint64_t v[N_PROPS] = { [TYPE] = DRM_PLANE_TYPE_OVERLAY, [SRC_W] = (uint64_t)fb->width << 16, [SRC_H] = (uint64_t)fb->height << 16, [CRTC_W] = fb->width, [CRTC_H] = fb->height, [ROTATION] = DRM_MODE_ROTATE_0, [ZPOS] = UINT64_MAX };
+        plane_props(fd, i, v);
+        /* Drivers without zpos stack them in this order. */
+        if (v[ZPOS] == UINT64_MAX)
+            v[ZPOS] = v[TYPE] == DRM_PLANE_TYPE_PRIMARY ? 0 : v[TYPE] == DRM_PLANE_TYPE_CURSOR ? 255
+                                                                                               : 1;
+        cb_kms_layer *l = &re->layers[re->n_layers];
+        memset(l, 0, sizeof *l);
+        l->w = fb->width;
+        l->h = fb->height;
+        l->fourcc = fb->pixel_format;
+        l->modifier = fb->flags & DRM_MODE_FB_MODIFIERS ? fb->modifier : DRM_FORMAT_MOD_INVALID;
+        l->sx = v[SRC_X] / 65536.0;
+        l->sy = v[SRC_Y] / 65536.0;
+        l->sw = v[SRC_W] / 65536.0;
+        l->sh = v[SRC_H] / 65536.0;
+        l->x = (int32_t)v[CRTC_X];
+        l->y = (int32_t)v[CRTC_Y];
+        l->dw = (int32_t)v[CRTC_W];
+        l->dh = (int32_t)v[CRTC_H];
+        l->rotation = (uint32_t)v[ROTATION];
+        l->cursor = v[TYPE] == DRM_PLANE_TYPE_CURSOR;
+        l->order = (uint32_t)v[ZPOS];
+        int e = fb->handles[0] ? export_fb(fd, fb, l, fds, &re->n_fds) : EPERM;
+        if (!e)
+            re->n_layers++;
+        else
+            re->error = e;
         drmModeFreeFB2(fb);
-        drmModeFreePlane(p);
     }
-    drmModeFreePlaneResources(all);
     if (re->n_layers)
         re->error = 0;
     else if (!re->error)

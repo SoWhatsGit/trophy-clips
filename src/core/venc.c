@@ -283,6 +283,8 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
 
     AVDictionary *opts = NULL;
     r = av_dict_parse_string(&opts, c->opts, "=", ":", 0);
+    if (r >= 0 && cfg->light && !strcmp(c->name, "libx264"))
+        r = av_dict_set(&opts, "preset", "ultrafast", 0);
     if (r >= 0)
         r = avcodec_open2(x, codec, &opts);
     av_dict_free(&opts);

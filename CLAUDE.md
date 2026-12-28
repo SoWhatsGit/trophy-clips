@@ -23,6 +23,7 @@ saved in a row must fit together. Decide open questions by that.
   (`trophy` is taken on the AUR). The C prefix `cb_` is internal and stays.
 * "Efficient" (processor) is the default way to save, "Instant" (GPU) the other.
   A size limit always holds, whichever is used.
+* Clips are compressed right when they are saved, never put off until the game ends.
 * Clips are H.265 by default, both ways: Premiere Pro cannot open AV1, and H.264 is
   larger. AV1 is a choice.
 * Clips are named after games only, never a browser or other programs. A game is what
@@ -100,6 +101,10 @@ it would tear apart are between `clang-format off` and `on`.
 * `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte.
 * A GPU decoder may fail at any picture; every use must be able to go on with
   the processor without losing or repeating one (`src/core/decoder.h`).
+* On a busy NVIDIA GPU a program that uses CUDA, as NVENC does through FFmpeg, costs the
+  game 6 to 10% of its frames (RTX 3060 Laptop at its power limit), whatever the preset,
+  AQ, picture size or frame rate, and even without encoding. So cheaper encoder settings
+  gain nothing there; a way to NVENC without CUDA might.
 * With several GPUs take the graphics card, not the processor's (`gpu.c`).
 * The GUI does not link FFmpeg or PipeWire. Sharing is a separate program.
 * No signals that must be blocked, such as with `signalfd`: PipeWire and NVIDIA start

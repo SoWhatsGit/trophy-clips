@@ -91,6 +91,8 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
         return set_int(&c->fps, key, v, 1, 500, err, errn);
     if (!strcmp(key, "bitrate"))
         return set_int(&c->bitrate_kbps, key, v, 100, 500000, err, errn);
+    if (!strcmp(key, "light"))
+        return set_int(&c->light, key, v, 0, 1, err, errn);
     if (!strcmp(key, "keyint"))
         return set_int(&c->keyint, key, v, 1, 30, err, errn);
     if (!strcmp(key, "cursor"))
@@ -312,8 +314,8 @@ int cb_config_write(const cb_config *c, const char *path, char *err, size_t errn
         FAIL("%s: %s", tmp, strerror(errno));
     fprintf(f, "# Trophy settings; `trophy-clips help` explains them\n"
                "seconds = %d\nmax_mb = %d\ncodec = %s\nencoder = %s\nfps = %d\nbitrate = %d\n"
-               "keyint = %d\ncursor = %d\naudio_codec = %s\naudio_bitrate = %d\n",
-            c->seconds, c->max_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->keyint,
+               "light = %d\nkeyint = %d\ncursor = %d\naudio_codec = %s\naudio_bitrate = %d\n",
+            c->seconds, c->max_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->light, c->keyint,
             c->cursor, c->audio_codec, c->audio_kbps);
     fprintf(f, "save_codec = %s\nsave_quality = %s\nsave_effort = %s\nsave_passes = %d\n"
                "save_mb = %d\ndiscard = %d\n"

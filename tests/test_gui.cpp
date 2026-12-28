@@ -211,6 +211,38 @@ private slots:
         QVERIFY(!c.single);
     }
 
+    // Offered only where the processor has to record.
+    void lighter()
+    {
+        SettingsDialog gpu(nullptr, "hevc_nvenc");
+        gpu.show();
+        QVERIFY(!gpu.findChild<QCheckBox *>("light")->isVisible());
+        SettingsDialog d(nullptr, "libx264");
+        d.show();
+        auto *light = d.findChild<QCheckBox *>("light");
+        auto *fps = d.findChild<QSpinBox *>("fps");
+        QVERIFY(light->isVisible() && !light->isChecked());
+        QCOMPARE(fps->value(), 60);
+        light->setChecked(true);
+        QCOMPARE(fps->value(), 30);
+        light->setChecked(false);
+        QCOMPARE(fps->value(), 60);
+        light->setChecked(true);
+        fps->setValue(60); // which stays
+        shot(&d, "lighter");
+        d.accept();
+        QVERIFY(read().light);
+        QCOMPARE(read().fps, 60);
+        SettingsDialog again(nullptr, "hevc_nvenc");
+        again.show();
+        light = again.findChild<QCheckBox *>("light");
+        QVERIFY(light->isVisible() && light->isChecked());
+        QCOMPARE(again.findChild<QSpinBox *>("fps")->value(), 60);
+        light->setChecked(false);
+        again.accept();
+        QVERIFY(!read().light);
+    }
+
     void shortcut()
     {
         SettingsDialog d;

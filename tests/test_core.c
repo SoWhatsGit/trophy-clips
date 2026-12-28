@@ -258,13 +258,14 @@ static void test_config(void)
     c.n_extra = 3;
     c.save_mb = 25;
     c.save_passes = 3;
+    c.light = 1;
     strcpy(c.save_effort, "slow");
     strcpy(c.name, "{app} {day}");
     strcpy(c.game_folders, "app");
     CHECK(cb_config_write(&c, "test_config.tmp", err, sizeof err) == 0);
     cb_config_defaults(&d);
     CHECK(cb_config_load(&d, "test_config.tmp", 0, err, sizeof err) == 0);
-    CHECK(d.seconds == c.seconds && d.save_mb == 25 && d.save_passes == 3 && !strcmp(d.save_effort, "slow") && !strcmp(d.dir, c.dir) && d.n_extra == 3 && d.single);
+    CHECK(d.seconds == c.seconds && d.save_mb == 25 && d.save_passes == 3 && d.light == 1 && !strcmp(d.save_effort, "slow") && !strcmp(d.dir, c.dir) && d.n_extra == 3 && d.single);
     CHECK(!strcmp(d.name, "{app} {day}") && !strcmp(d.game_folders, "app"));
     CHECK(!memcmp(&d.extra[1], &c.extra[1], sizeof d.extra[1]));
     remove("test_config.tmp");
@@ -274,7 +275,7 @@ static void test_config(void)
         "seconds=0", "seconds=abc", "seconds", "nonsense=1", "codec=vp8", "track=x",
         "track=x=app", "track=x=foo", "track==rest", "track=a=rest\ntrack=a=desktop", "track=mic=mic", "track=mix=desktop",
         "audio=stereo",
-        "container=avi", "name=", "name=a/b", "name={foo}", "game_folders=1", "save_effort=huge", "save_passes=10", "fps=99999999999999999999",
+        "container=avi", "name=", "name=a/b", "name={foo}", "game_folders=1", "save_effort=huge", "save_passes=10", "light=2", "fps=99999999999999999999",
     };
     /* clang-format on */
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)

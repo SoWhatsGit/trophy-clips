@@ -130,13 +130,14 @@ class SettingsDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit SettingsDialog(QWidget *parent = nullptr);
+    // encoder: what the recorder uses now, if it runs
+    explicit SettingsDialog(QWidget *parent = nullptr, const QString &encoder = QString());
     void accept() override;
 signals:
     void poolChanged();
 
 private:
-    QWidget *videoPage();
+    QWidget *videoPage(const QString &encoder);
     QWidget *audioPage();
     void addTrack(const cb_track_cfg &t);
     void renumber();
@@ -150,7 +151,7 @@ private:
     QComboBox *m_folders;
     QLabel *m_example;
     ShortcutEdit *m_keys;
-    QCheckBox *m_login;
+    QCheckBox *m_login, *m_light;
     QSpinBox *m_seconds, *m_fps, *m_limit, *m_passes, *m_memory;
     QRadioButton *m_multi, *m_single;
     QWidget *m_tracks;
