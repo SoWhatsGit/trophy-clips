@@ -13,7 +13,7 @@ Nothing touches the disk until then, and nothing is ever drawn on the screen.
 
 | | NVIDIA | AMD | Intel |
 |---|---|---|---|
-| **Linux** (PipeWire) | works | untested | untested |
+| **Linux** (PipeWire) | works | works | untested |
 | **Windows** (10 version 2004 or later) | untested | works | untested |
 
 Without a GPU that can encode, the processor does it. Reports about the untested ones
@@ -61,7 +61,7 @@ release of a distribution needs a package of its own, because their FFmpegs diff
 
 ### Reading the screen on Linux
 
-A small helper, `trophy-clips-kms`, gets the picture straight from the graphics
+A small helper, `trophy-clips-kms`, gets the frames straight from the graphics
 driver: no question, on any desktop. The kernel requires a permission for that,
 which has to be given again whenever the file is replaced:
 
@@ -192,18 +192,21 @@ one click in the GUI. That also works while recording:
 
     capture -> fast GPU encode -> packets in memory -> slow, efficient encode -> file
 
+[HOW-IT-WORKS.md](HOW-IT-WORKS.md) shows every step in flowcharts, for everybody. In short:
+
 * Recording uses a high bitrate and a cheap encoder, because it only costs RAM.
   Give it more with `max_mb` ("Memory" in the settings): "Efficient" clips then
   start from an almost lossless copy. The size of the files does not depend on it.
 * Without a GPU that can record, the processor does (x264). `light = 1` ("Lighter" in the
-  settings, which show it only then) takes less of it, for a picture a little less sharp.
+  settings, which show it only then) takes less of it, for an image a little less sharp.
 * "Efficient" saving re-encodes with a slow software encoder (H.265 by default) at
-  constant quality, at the lowest priority and on a small part of the
-  processor: one core of eight or, with two L3 caches, the part that games do not
-  prefer. With a size limit it searches for
-  the best quality that fits; `save_effort` and `save_passes` decide how long it
-  may take. Clips always keep the monitor's resolution. If a game changes that, a clip
-  from before and after becomes two files, one for each size.
+  constant quality, at the lowest priority and on a small part of the processor: one
+  core of eight or, with two L3 caches, the part that games do not prefer. With a size
+  limit it searches for the best quality that fits. It may take 5 times as long as the
+  clip (High), 3 times (Medium) or once (Low); if it would take longer, the encoder gets
+  a faster preset. `save_effort` is the preset to begin with, and `save_passes` lifts
+  the time limit. Clips always keep the monitor's resolution. If a game changes that, a
+  clip from before and after becomes two files, one for each size.
 * AV1 makes smaller files (`save_codec = av1`, or "Codec" in the settings), but
   some video editors cannot open it, Premiere Pro among them. H.264 opens
   everywhere. With "Instant" saving the key is `codec`.

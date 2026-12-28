@@ -32,21 +32,19 @@ with VAAPI is fine on that machine, unlike on the laptop.
    "Copy report" gives. Wait for those. It never ran on an NVIDIA card before the release, nor
    the new Windows code on a real screen. The 6 to 10% were only measured on Linux.
    Clips that wait to be compressed stay in memory, up to 8 of them with up to `max_mb` each, and
-   nothing looks at the sum. Two minutes at 1440p120 are 5.5 GB and take 6 minutes a try as AV1.
-   Ideas: keep the waiting ones on the drive; guess the CRF from short samples, as the first try
-   is often far off; record no more than `cb_config_plenty_kbps`.
-   With that the time limits from "Decided". On the workstation, AV1 at 1440p120: one try takes 2.8
-   to 3.2 times the clip, all of them 9 to 10 times (CRF 24, 36, 41, 42 for one clip). To measure
-   first: what faster presets cost in quality with AV1, and whether 1:1 for Low is possible.
-   Names: Quake Champions puts its version into the window's title ("Quake Champions CLIENT
-   1.31.RETAIL.239135 241448"), so each update would get a folder of its own.
+   nothing looks at the sum. Two minutes at 1440p120 are 5.5 GB.
+   Ideas: keep the waiting ones on the drive; record no more than `cb_config_plenty_kbps`.
+   Time limits, measured with a real AV1 clip of 121 s at 1440p120, under 100 MB: High 404 s,
+   Medium 244 s, Low 104 s; the samples were off by 5 to 6%. Not measured: other computers.
+   65 frames were dropped on 28 December 2026 while clips were compressed, in three stalls of a good
+   second, two of them as a clip was finished. Giving back its memory is not the reason (5 ms). The
+   log now says what took long ("fell behind").
    Saving is felt in the mouse (Quake Champions, 28 December 2026, 7 or 8 clips waiting; not with 2
    or 3). Two causes to deal with:
-   * The part of the processor with the smaller cache is not always the one games avoid. On the
-     7950X3D with `amd_x3d_mode` at "frequency", Linux prefers it (`amd_pstate_prefcore_ranking`), and
-     a thread like a game's main one ran there half the time while a clip was compressed: the
-     worst 1% of its work took 2.1 to 2.8 ms, not 1.0. `spare_part` should take the part that ranks
-     lower. Averages do not show it, so measure the worst 1% of such a thread.
+   * Compressing ran on the part of the processor that Linux prefers when `amd_x3d_mode` is
+     "frequency": the worst 1% of a thread like a game's main one took 2.1 to 2.8 ms, not 1.0.
+     `spare_part` now takes the part that ranks lower (`amd_pstate_prefcore_ranking`). Never tried
+     with a game in that mode. Averages do not show it, so measure the worst 1%.
    * Waiting clips held 34 GB, and 4 GB of the system's memory were in swap.
    The ninth save was refused, and nobody noticed: see the sounds in step 4.
 4. If that goes well, it becomes the normal way, and that is v0.2.0. Also for v0.2.0: keep
@@ -80,7 +78,7 @@ with VAAPI is fine on that machine, unlike on the laptop.
   file), with nothing about size, which the limit decides. `save_effort` and `save_passes`
   are only in the file and the CLI.
 * Saving with "Efficient" may take 5 times as long as the clip with High, 3 times with Medium, as
-  long as the clip with Low (not built yet; see step 3). These are limits, not goals. If it would
+  long as the clip with Low. These are limits, not goals. If it would
   take longer, a faster preset, chosen before it starts, never fewer pictures or pixels. The
   size limit wins over the time. If the fastest preset is too slow, it takes what it takes.
 * Clips are compressed right when they are saved, never put off until the game ends.
@@ -145,6 +143,9 @@ People may be using the computer meanwhile:
 
 ## Style
 
+Say "frame", not "picture", for one image of a video: in the windows, the documents, the CLI and new
+comments. Users may be a bit technical. (Older comments and notes still say picture.)
+
 Curly brackets go on lines of their own; `.clang-format` knows the rest. Run
 `clang-format -i` on what you change (llvm-mingw has one: `.win/llvm/bin`). Lists that
 it would tear apart are between `clang-format off` and `on`.
@@ -156,8 +157,8 @@ it would tear apart are between `clang-format off` and `on`.
 * Windows threads do not inherit priorities: `cb_background_workers` around whatever
   starts threads for saving. x265 takes every core unless told otherwise.
 * Low priority does not protect a game from the encoder; sharing its cache and cores costs
-  the frames. So saving stays on the part of the processor with the smaller L3 cache where
-  there are two, else on an eighth of the cores (`cb_thread_background`), and on Linux gets
+  the frames. So saving stays on the part of the processor that Linux likes less (on
+  Windows, or if it likes both, the one with the smaller L3 cache) where there are two, else on an eighth of the cores (`cb_thread_background`), and on Linux gets
   only time nobody wants (`SCHED_IDLE`). It never asks whether a game runs. Measured on a
   7950X3D: the worst 1% of frames fell by 93% with every core, by 40% with 8 threads, and by
   next to nothing with those 8 on the other part. On a 5800HS, with a made-up game of 6 / 16
@@ -219,6 +220,13 @@ it would tear apart are between `clang-format off` and `on`.
 * Any encoder may be missing. Fedora has no x264 or x265, nor H.264 and H.265 in its AMD
   drivers. `cb_venc_open`, `choose` in `compress.c` and the list in `clip.c` go on with
   another.
+
+## Keeping HOW-IT-WORKS.md right
+
+It shows what happens from the screen to a shared link, for people who know nothing about it and for
+those who do. Mostly flowcharts so far, but any kind of visual is welcome: take what shows the idea best
+(timelines, bars, drawings), as long as GitHub shows it: Mermaid, or an SVG in the repository. A change to a step, a number or an order
+in there belongs into the same commit. What the operating systems do differently stays out.
 
 ## Releases
 

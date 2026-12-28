@@ -1,0 +1,254 @@
+# How Trophy works
+
+This page follows a clip from your screen to a link you can send. Each chart comes with a few
+plain sentences; the *For the curious* parts have the details, and can be skipped.
+
+## The whole idea
+
+Trophy records all the time, but only into memory, and always throws away the oldest part.
+When you press save, it keeps what is there and makes a file of it.
+
+```mermaid
+flowchart LR
+    A["Your screen<br/>and sound"] --> B["Quick recording<br/>on the graphics card"]
+    B --> C[("Memory:<br/>the last 2 minutes")]
+    C -->|"too old"| D["Forgotten"]
+    C -->|"you press save"| E{"How do you<br/>save?"}
+    E -->|"Instant"| F["Keep it as<br/>it was recorded"]
+    E -->|"Efficient"| G["Compress it again,<br/>slowly and well"]
+    F --> H["Clip on<br/>your drive"]
+    G --> H
+
+    classDef you fill:#f6c945,stroke:#8a6d00,color:#1b1b1b
+    classDef mem fill:#7cc4ff,stroke:#1f5f99,color:#1b1b1b
+    classDef done fill:#8fdc9a,stroke:#2b7a38,color:#1b1b1b
+    class E you
+    class C mem
+    class H done
+```
+
+Nothing is written to your drive until you save. How long the memory reaches back is up to you
+("Clip length").
+
+## 1. Recording
+
+Video and sound take separate ways, and meet in memory. A video is a row of still images, the
+*frames*: 60 or 120 of them a second, for example.
+
+```mermaid
+flowchart TD
+    subgraph P["Video"]
+        direction TB
+        A["Take the finished frame<br/>from the main monitor"] --> B["Prepare its colours<br/>(HDR becomes normal, KDE's dimming is undone)"]
+        B --> C["Give it its place in time,<br/>on an even grid"]
+        C --> D{"Is every<br/>place filled?"}
+        D -->|"yes"| F["Encode it on the<br/>graphics card, fast and<br/>with a lot of data"]
+        D -->|"no, the screen<br/>stood still"| E["Repeat the last frame"]
+        E --> F
+        D -->|"no, the computer<br/>was too busy"| G["Leave a gap,<br/>filled when saving"]
+    end
+    subgraph S["Sound"]
+        direction TB
+        H["Listen to each program<br/>and the microphone"] --> I["Sort them into tracks:<br/>mix, game, mic, your own"]
+        I --> J["Encode each track<br/>on its own"]
+    end
+    F --> K[("Memory")]
+    J --> K
+    K --> L{"Older than the clip length,<br/>or more than the memory allowed?"}
+    L -->|"yes"| M["Drop the oldest seconds"]
+    L -->|"no"| N["Keep"]
+
+    classDef mem fill:#7cc4ff,stroke:#1f5f99,color:#1b1b1b
+    class K mem
+```
+
+The recording is large on purpose. Memory is quick and gets used again and again, so Trophy can
+record almost without loss, and that costs a game very little: the graphics card has a part
+of its own for encoding video.
+
+<details>
+<summary><b>For the curious</b></summary>
+
+* **Places in time.** Clips have a constant frame rate, because video editors expect one. Each
+  frame goes to the slot its time belongs to. If two fall into one slot, one is enough.
+* **Keyframes.** Most encoded frames only say what changed since the one before. Every two
+  seconds there is a *keyframe*, which is complete on its own. A clip can only start at one, so
+  the memory always drops everything up to the next keyframe.
+* **Which encoder.** The first that works: NVIDIA's, AMD's or Intel's, else the processor (x264).
+  For "Efficient" it is usually H.264, as that is only an intermediate step. For "Instant" it is
+  H.265 where the card has it, because then the recording is the clip.
+* **The mix** is track 1, since most players only play the first one. It is everything you hear
+  and the microphone.
+* **Another resolution.** If a game changes the screen's, an encoder for the new size takes over.
+  A clip from around then becomes two files, with nothing lost in between.
+
+</details>
+
+## 2. You press save
+
+This takes a moment only. Recording goes on, and the next clip starts with the very next frame, so clips
+saved in a row fit together without a seam.
+
+```mermaid
+flowchart TD
+    A(["You press the shortcut"]) --> B{"Can the folder<br/>be written to?"}
+    B -->|"no"| X["Say so. The footage<br/>stays in memory until<br/>it is too old"]
+    B -->|"yes"| C["Make the cut:<br/>the next frame starts<br/>a new recording"]
+    C --> D{"Are 8 clips<br/>waiting already?"}
+    D -->|"yes"| X
+    D -->|"no"| E["Take everything<br/>before the cut<br/>out of the memory"]
+    E --> F["Name it after<br/>the game in front"]
+    F --> G[/"Line of waiting clips"/]
+    G -->|"one at a time"| H["Save it: Instant or Efficient"]
+    C -.->|"meanwhile"| R["Recording goes on"]
+
+    classDef you fill:#f6c945,stroke:#8a6d00,color:#1b1b1b
+    classDef bad fill:#ff9d8a,stroke:#a33a24,color:#1b1b1b
+    class A you
+    class X bad
+```
+
+<details>
+<summary><b>For the curious</b></summary>
+
+* **The cut.** The encoder is told to make its next frame a keyframe. Everything before it belongs to
+  this clip, everything from it on to the next. Sound is cut at the same time, to the sample.
+* If the cut does not work out in time, the two clips overlap instead. Losing footage between them
+  would be worse.
+* Waiting clips stay in memory until it is their turn.
+* With `discard = 0` nothing is taken out, so clips may show the same moment twice.
+
+</details>
+
+## 3. Instant or Efficient
+
+The difference is **who does the final compressing, and when**.
+
+```mermaid
+flowchart TD
+    A["A clip from the line"] --> B{"Your setting"}
+
+    B -->|"Instant"| C{"Any gaps, or over<br/>the size limit?"}
+    C -->|"no, as usual"| D["Take the recording as it is"]
+    C -->|"yes"| E
+
+    B -->|"Efficient"| E["Compress it again<br/>on the processor"]
+
+    D --> F["Write the file"]
+    E --> F
+    F --> G{"Did that work?"}
+    G -->|"yes"| H(["The clip is on your drive"])
+    G -->|"no: drive full<br/>or unplugged"| I["Keep it in memory,<br/>try again later"]
+    I --> F
+
+    classDef done fill:#8fdc9a,stroke:#2b7a38,color:#1b1b1b
+    classDef inst fill:#ffd9a0,stroke:#9a6200,color:#1b1b1b
+    classDef eff fill:#cdb8ff,stroke:#5b3aa8,color:#1b1b1b
+    class H done
+    class D inst
+    class E eff
+```
+
+| | Instant | Efficient |
+|---|---|---|
+| Final work done by | the graphics card, while you play | the processor, after you save |
+| Time per frame | a few thousandths of a second | as long as it needs, within a limit |
+| Ready after | about a second | minutes |
+| For the same size | looks less good | looks clearly better |
+| What is in memory | the clip itself, already at its final size | an almost lossless recording |
+
+The graphics card has to finish every frame before the next one arrives, so it cannot look for
+the best way to store it. The processor can, once there is no hurry.
+
+## 4. Inside "Efficient"
+
+The goal: the best quality that fits your size limit, in reasonable time.
+
+```mermaid
+flowchart TD
+    A["Take 8 short pieces<br/>from all over the clip"] --> B["Compress only those"]
+    B --> C{"Would the whole clip<br/>fit the size limit?"}
+    C -->|"no"| D["Aim for a bit<br/>less quality"]
+    D --> B
+    C -->|"yes"| E{"Would it be done<br/>in time?"}
+    E -->|"no"| F["Take a faster way<br/>to compress"]
+    F --> B
+    E -->|"yes"| G["Compress the whole clip"]
+    G --> H{"Does it<br/>really fit?"}
+    H -->|"no"| I["A bit less quality"]
+    I --> G
+    H -->|"yes, and it uses<br/>80% of the limit, or looks<br/>as good as you asked"| K["Done: write the file"]
+    H -->|"yes, but there is<br/>much room left"| J{"Time for<br/>another try?"}
+    J -->|"yes"| L["A bit more quality"]
+    L --> G
+    J -->|"no"| K
+
+    classDef done fill:#8fdc9a,stroke:#2b7a38,color:#1b1b1b
+    classDef test fill:#cdb8ff,stroke:#5b3aa8,color:#1b1b1b
+    class K done
+    class A,B test
+```
+
+| Quality | Looks | May take, for a clip of 2 minutes |
+|---|---|---|
+| High | as good as it gets | 5 times its length: 10 minutes |
+| Medium | very good | 3 times: 6 minutes |
+| Low | fine to show somebody | its own length: 2 minutes |
+
+These are limits, not goals: a clip that is done sooner is done. The size limit is stronger than the
+time, and a slow computer may need longer even in the fastest way. The resolution is never
+lowered, and no frame is left out.
+
+<details>
+<summary><b>For the curious</b></summary>
+
+* **Quality is a number**, the CRF: lower looks better and takes more space. Each format has its own
+  scale. High begins at 19 for H.265, 18 for H.264 and 24 for AV1, and only goes up from there if
+  the clip would not fit.
+* **The guess.** The recording already shows which parts of the clip are hard, by how much data they
+  took. So 8 pieces of 96 frames say a lot about the rest. Clips that are too short for this
+  go straight to the first try.
+* **A faster way** is the encoder's preset: it tries fewer ideas for each frame. On a recording of
+  Counter-Strike 2, one step faster cost AV1 about 2 of 100 points of quality (VMAF) at the same size, and
+  H.265 less than 1.
+* **A game comes first.** This runs at the lowest priority, on a small part of the processor: one core of
+  eight, or the half that games do not use where there are two with a cache each.
+* **Gaps** from recording are filled here, by repeating frames, so the frame rate is constant.
+* **Sound** stays as it was recorded, unless it would take more than a fifth of the size limit.
+* If compressing fails altogether, the clip is saved as it was recorded.
+
+</details>
+
+## 5. Sharing a clip
+
+This is a separate window, and nothing leaves your computer before you press "Get a link".
+
+```mermaid
+flowchart LR
+    A["Choose the part<br/>and the sound"] --> B(["Get a link"])
+    B --> C{"Shared exactly<br/>this before?"}
+    C -->|"yes, and the link<br/>still works"| G["The same link again"]
+    C -->|"no"| D["Make a copy of that part,<br/>under 200 MB"]
+    D --> E["Upload it to Catbox,<br/>under a neutral name"]
+    E --> F["A link for Discord,<br/>and a plain one"]
+
+    classDef you fill:#f6c945,stroke:#8a6d00,color:#1b1b1b
+    classDef done fill:#8fdc9a,stroke:#2b7a38,color:#1b1b1b
+    class B you
+    class F,G done
+```
+
+Your clip itself is never changed.
+
+## Where this is in the code
+
+| Step | Files in `src/` |
+|---|---|
+| Screen and sound | `platform/linux`, `platform/windows` |
+| Recording, the cut, the line of clips | `core/recorder.c` |
+| Encoders for recording | `core/venc.c`, `core/atrack.c` |
+| Memory | `core/ring.c` |
+| Efficient | `core/compress.c` |
+| Writing files | `core/mux.c` |
+| Names | `core/name.c` |
+| Sharing | `share/` |
