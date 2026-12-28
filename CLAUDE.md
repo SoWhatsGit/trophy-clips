@@ -72,6 +72,11 @@ People may be using the computer meanwhile:
   honest one (December 2026). Do not pretend to be another program.
 * Windows threads do not inherit priorities: `cb_background_workers` around whatever
   starts threads for saving. x265 takes every core unless told otherwise.
+* Low priority does not protect a game from the encoder; sharing its cache costs the
+  frames. So saving takes few threads, on the part of the processor with the smaller
+  L3 cache where there are two (`cb_thread_background`). Measured on a 7950X3D: the
+  worst 1% of frames fell by 93% with every core, by 40% with 8 threads, and by
+  next to nothing with those 8 on the other part.
 * `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte.
 * A GPU decoder may fail at any picture; every use must be able to go on with
   the processor without losing or repeating one (`src/core/decoder.h`).

@@ -162,6 +162,8 @@ static int run(job *j, const cb_snapshot *in)
             continue;
         if ((r = avcodec_send_packet(j->dec, in->pkts[i])) >= 0)
             r = drain_decoder(j);
+        if (i == 30)
+            cb_background_settle();
         if (j->progress)
             atomic_store(j->progress, (int)(i * 100LL / in->n));
     }
@@ -261,8 +263,8 @@ static int pick(const char *const *names, const char *name)
     return i;
 }
 
-/* Somebody is playing meanwhile. Low priority alone does not help enough: what
- * runs on the other cores still takes cache, memory bandwidth and clock speed. */
+/* Somebody is playing meanwhile. Low priority alone hardly helps: what runs on the
+ * other cores still takes cache, memory bandwidth and clock speed. */
 static int workers(void) { return av_clip(av_cpu_count() / 4, 2, 8); }
 
 static int open_video_encoder(job *j, const AVCodecContext *from, const vcodec *vc, int crf,

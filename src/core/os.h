@@ -43,11 +43,16 @@ void cb_thread_join(cb_thread t);
 void cb_process_recorder(void);
 /* For the threads that must keep up with the screen and the sound. */
 void cb_thread_urgent(void);
-/* Yield to everything else: for the calling thread and threads it starts. */
+/* Yield to everything else: for the calling thread and threads it starts. On
+ * processors made of parts with a cache each, it also stays on the part with the
+ * smallest, as games run best on the other: sharing a cache is what costs them
+ * frames, whatever the priority. */
 void cb_thread_background(void);
 /* Windows threads do not inherit that. Between on and off, every new thread of
  * the process starts that way; for libraries that start their own. */
 void cb_background_workers(bool on);
+/* Once more for the threads from then, as x265 goes its own way at first. */
+void cb_background_settle(void);
 void cb_sleep_ms(int ms);
 /* Hand freed memory back to the system after a big job. */
 void cb_trim_memory(void);

@@ -99,20 +99,83 @@ void cb_thread_urgent(void)
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 }
 
-void cb_thread_background(void)
+/* The processors that share the smallest of several L3 caches; the last of equals. */
+static GROUP_AFFINITY spare;
+
+static void find_spare_part(void)
 {
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    static bool looked;
+    DWORD size = 0;
+    int parts = 0;
+    DWORD best = 0;
+    GROUP_AFFINITY part = { 0 };
+    if (looked)
+        return;
+    looked = true;
+    GetLogicalProcessorInformationEx(RelationCache, NULL, &size);
+    char *all = size ? malloc(size) : NULL;
+    if (all && GetLogicalProcessorInformationEx(RelationCache, (void *)all, &size))
+        for (DWORD at = 0; at < size;) {
+            SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *x = (void *)(all + at);
+            at += x->Size;
+            if (x->Cache.Level != 3)
+                continue;
+            if (!parts++ || x->Cache.CacheSize <= best) {
+                best = x->Cache.CacheSize;
+                part = x->Cache.GroupMask;
+            }
+        }
+    free(all);
+    if (parts > 1 && __builtin_popcountll(part.Mask) >= 4)
+        spare = part;
 }
 
-static volatile LONG background_workers;
+static void step_back(HANDLE thread)
+{
+    SetThreadPriority(thread, THREAD_PRIORITY_LOWEST);
+    /* Not a CPU set: the system may ignore those while it saves power there. */
+    if (spare.Mask)
+        SetThreadGroupAffinity(thread, &spare, NULL);
+}
 
-void cb_background_workers(bool on) { InterlockedExchange(&background_workers, on); }
+void cb_thread_background(void)
+{
+    find_spare_part();
+    step_back(GetCurrentThread());
+}
+
+static volatile LONG background_workers, n_workers;
+static volatile DWORD worker[256];
+
+void cb_background_workers(bool on)
+{
+    if (on)
+        InterlockedExchange(&n_workers, 0);
+    InterlockedExchange(&background_workers, on);
+}
+
+void cb_background_settle(void)
+{
+    LONG n = n_workers < 256 ? n_workers : 256;
+    for (LONG i = 0; i < n; i++) {
+        HANDLE t = OpenThread(THREAD_SET_INFORMATION | THREAD_QUERY_INFORMATION, FALSE, worker[i]);
+        if (!t)
+            continue;
+        if (GetProcessIdOfThread(t) == GetCurrentProcessId()) /* numbers are used again */
+            step_back(t);
+        CloseHandle(t);
+    }
+}
 
 /* Windows calls this in every thread that starts, before anything else. */
 static void NTAPI new_thread(void *module, DWORD why, void *reserved)
 {
-    if (why == DLL_THREAD_ATTACH && background_workers)
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    if (why != DLL_THREAD_ATTACH || !background_workers)
+        return;
+    LONG i = InterlockedIncrement(&n_workers) - 1;
+    if (i < 256)
+        worker[i] = GetCurrentThreadId();
+    step_back(GetCurrentThread());
 }
 __attribute__((section(".CRT$XLE"), used))
 static const PIMAGE_TLS_CALLBACK new_thread_entry = new_thread;

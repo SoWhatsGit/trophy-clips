@@ -110,8 +110,59 @@ int cb_events_wait(intptr_t listen_socket, int timeout_ms)
     return ev;
 }
 
+/* The processors that share the smallest of several L3 caches; the last of equals. */
+static bool spare_part(cpu_set_t *part)
+{
+    cpu_set_t allowed;
+    long best = 0;
+    int parts = 0;
+    if (sched_getaffinity(0, sizeof allowed, &allowed))
+        return false;
+    for (int cpu = 0; cpu < CPU_SETSIZE; cpu++) {
+        char path[96], list[256] = "";
+        long kb = 0;
+        if (!CPU_ISSET(cpu, &allowed))
+            continue;
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cache/index3/size", cpu);
+        FILE *f = fopen(path, "r");
+        if (!f || fscanf(f, "%ld", &kb) != 1)
+            kb = 0;
+        if (f)
+            fclose(f);
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cache/index3/shared_cpu_list", cpu);
+        if (!kb || !(f = fopen(path, "r")))
+            return false;
+        if (!fgets(list, sizeof list, f))
+            list[0] = 0;
+        fclose(f);
+        if (strtol(list, NULL, 10) != cpu) /* seen with the first of its part */
+            continue;
+        cpu_set_t these;
+        CPU_ZERO(&these);
+        for (char *p = list; *p && *p != '\n';) {
+            long a = strtol(p, &p, 10), b = a;
+            if (*p == '-')
+                b = strtol(p + 1, &p, 10);
+            for (; a <= b && a < CPU_SETSIZE; a++)
+                if (CPU_ISSET((int)a, &allowed))
+                    CPU_SET((int)a, &these);
+            if (*p != ',')
+                break;
+            p++;
+        }
+        if (!parts++ || kb <= best) {
+            best = kb;
+            *part = these;
+        }
+    }
+    return parts > 1 && CPU_COUNT(part) >= 4;
+}
+
 void cb_thread_background(void)
 {
+    cpu_set_t part;
+    if (spare_part(&part))
+        sched_setaffinity(0, sizeof part, &part);
     /* On Linux both apply to the thread, not the whole process. */
     struct sched_param sp = { 0 };
     setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 19);
@@ -119,6 +170,7 @@ void cb_thread_background(void)
 }
 
 void cb_background_workers(bool on) { } /* threads inherit it */
+void cb_background_settle(void) { }
 
 void cb_trim_memory(void)
 {
