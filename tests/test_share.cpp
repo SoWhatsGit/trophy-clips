@@ -17,6 +17,7 @@ extern "C" {
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QSlider>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -272,6 +273,16 @@ private slots:
         QVERIFY(loud(s, 0, .3, 440) < .01);
         QVERIFY(loud(s, 0, .3, 800) > .1);
         QVERIFY(loud(s, 0, .3, 1500) > .1);
+        const double game = loud(s, 0, .3, 800), mic = loud(s, 0, .3, 1500);
+        cb_clip_sound_free(&s);
+
+        // the game at half, the mic at one and a half
+        int volume[CB_CLIP_TRACKS] = { 100, 50, 150 };
+        c.volume = volume;
+        QVERIFY2(!cb_clip_export(&c, err, sizeof err), err);
+        QVERIFY(!cb_clip_sound_load(&s, to, err, sizeof err));
+        QVERIFY(qAbs(loud(s, 0, .3, 800) / game - .5) < .03);
+        QVERIFY(qAbs(loud(s, 0, .3, 1500) / mic - 1.5) < .08);
         cb_clip_sound_free(&s);
     }
 
@@ -408,6 +419,10 @@ private slots:
         QCOMPARE(hostFor(199000000).name, "Catbox");
         QCOMPARE(hostFor(199000001).name, "Litterbox");
         QVERIFY(largestUpload() > 900000000);
+        // but a copy is made to fit into Catbox if the clip does, or looks good there
+        QCOMPARE(hostFor(uploadLimit(150000000, 600, 2560, 1440, 60)).name, "Catbox");
+        QCOMPARE(hostFor(uploadLimit(500000000, 90, 2560, 1440, 60)).name, "Catbox");
+        QCOMPARE(hostFor(uploadLimit(500000000, 600, 2560, 1440, 60)).name, "Litterbox");
         {
             Upload up;
             QString got;
@@ -416,6 +431,11 @@ private slots:
             up.start(hostFor(300000000), f.fileName());
             QTRY_COMPARE(got, "https://litter.catbox.moe/abc.mp4");
             QVERIFY(server.got.contains("72h") && server.got.contains("name=\"fileToUpload\""));
+            QString why;
+            connect(&up, &Upload::failed, this, [&](const QString &w) { why = w; });
+            server.say("403 Forbidden", "<html>");
+            up.start(hostFor(300000000), f.fileName());
+            QTRY_VERIFY(why.contains("does not take uploads from Trophy"));
         }
 
         // the first part again: same link, without another upload
@@ -439,12 +459,35 @@ private slots:
         QCOMPARE(button->text(), "Get a link");
         box(1)->click();
 
+        // so is another volume, but only of a track that is heard
+        auto volume = [&](int i) { return w.findChild<QSlider *>(QString("volume%1").arg(i)); };
+        QVERIFY(volume(2)->isEnabled() && !volume(1)->isEnabled());
+        volume(1)->setValue(30);
+        QCOMPARE(button->text(), "Copy the link");
+        volume(2)->setValue(60);
+        QCOMPARE(button->text(), "Get a link");
+        if (!shots.isEmpty())
+            w.grab().save(shots + "/qt_volume.png");
+        server.say("200 OK", "https://files.catbox.moe/quiet.mp4");
+        button->click();
+        QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/quiet.mp4"), 20000);
+        {
+            ShareWindow again;
+            again.silence();
+            QVERIFY(again.open(m_clip));
+            QCOMPARE(again.findChild<QSlider *>("volume2")->value(), 60);
+            QCOMPARE(again.findChild<QPushButton *>("share")->text(), "Copy the link");
+        }
+        volume(2)->setValue(98); // close enough to be meant
+        QCOMPARE(volume(2)->value(), 100);
+        QCOMPARE(button->text(), "Copy the link");
+
         // the host lost it: upload again
         server.forCheck = "404 Not Found";
         server.say("200 OK", "https://files.catbox.moe/new.mp4");
         button->click();
         QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/new.mp4"), 20000);
-        QCOMPARE(server.requests, before + 1);
+        QCOMPARE(server.requests, before + 2);
         server.forCheck = "206 Partial Content";
 
         // renamed, and in a new window: the trim is back, with its link

@@ -6,6 +6,7 @@
 #include <QAudioSink>
 #include <QMediaDevices>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -21,8 +22,10 @@ qint64 Mixer::readData(char *data, qint64 max)
 {
     int frames = int(qMin<qint64>(max / 4, 1 << 16));
     qint64 from = at.fetch_add(frames);
+    int percent[CB_CLIP_TRACKS];
+    std::copy(std::begin(volume), std::end(volume), percent);
     if (const cb_clip_sound *s = sound)
-        cb_clip_sound_mix(s, tracks, from, reinterpret_cast<int16_t *>(data), frames);
+        cb_clip_sound_mix(s, tracks, percent, from, reinterpret_cast<int16_t *>(data), frames);
     else
         memset(data, 0, size_t(frames) * 4);
     return frames * 4;

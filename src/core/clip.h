@@ -42,13 +42,16 @@ typedef struct {
 
 int cb_clip_sound_load(cb_clip_sound *s, const char *path, char *err, size_t errn);
 void cb_clip_sound_free(cb_clip_sound *s);
-/* Adds up the tracks whose bit is set. Outside the clip there is silence. */
-void cb_clip_sound_mix(const cb_clip_sound *s, unsigned tracks, int64_t at, int16_t *out, int frames);
+/* Adds up the tracks whose bit is set. Outside the clip there is silence.
+ * volume: percent, for each of CB_CLIP_TRACKS; NULL: as recorded. */
+void cb_clip_sound_mix(const cb_clip_sound *s, unsigned tracks, const int *volume, int64_t at,
+                       int16_t *out, int frames);
 
 typedef struct {
     const char *from, *to; /* `to` appears only once it is complete */
     double start, end;
     unsigned tracks;   /* bits; mixed into one. 0: no sound */
+    const int *volume; /* as for cb_clip_sound_mix */
     int64_t max_bytes; /* 0: no limit */
     int (*progress)(void *ud, int percent); /* may be NULL; non-zero cancels */
     void *ud;

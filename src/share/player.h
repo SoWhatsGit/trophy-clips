@@ -24,8 +24,14 @@ class QAudioSink;
 
 class Mixer : public QIODevice {
 public:
+    Mixer()
+    {
+        for (auto &v : volume)
+            v = 100;
+    }
     std::atomic<const cb_clip_sound *> sound{nullptr};
     std::atomic<unsigned> tracks{0};
+    std::atomic<int> volume[CB_CLIP_TRACKS]; // percent
     std::atomic<qint64> at{0};
 
 protected:
@@ -48,6 +54,7 @@ public:
     void pause();
     void seek(double t);
     void setTracks(unsigned tracks) { m_mixer.tracks = tracks; }
+    void setVolume(int track, int percent) { m_mixer.volume[track] = percent; }
     void setSize(QSize pixels); // to draw at
     void silence() { m_silent = true; } // for tests
 signals:

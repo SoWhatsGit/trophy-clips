@@ -11,12 +11,14 @@ struct Shared {
     QString name;  // of the file, for people who look into the list
     qint64 start = 0, end = 0; // milliseconds
     unsigned tracks = 0;
+    QList<int> volume; // percent, for each track; empty: all as recorded
     QString host, link;
     qint64 sent = 0, expires = 0; // seconds since 1970; expires 0: no date
 
     bool samePart(const Shared &o) const
     {
-        return clip == o.clip && start == o.start && end == o.end && tracks == o.tracks;
+        return clip == o.clip && start == o.start && end == o.end && tracks == o.tracks &&
+               volume == o.volume;
     }
     bool online() const; // as far as the host's promise goes
 };

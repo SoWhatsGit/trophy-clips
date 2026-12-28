@@ -350,14 +350,15 @@ void cb_clip_sound_free(cb_clip_sound *s)
     memset(s, 0, sizeof *s);
 }
 
-void cb_clip_sound_mix(const cb_clip_sound *s, unsigned tracks, int64_t at, int16_t *out, int frames)
+void cb_clip_sound_mix(const cb_clip_sound *s, unsigned tracks, const int *volume, int64_t at,
+                       int16_t *out, int frames)
 {
     for (int k = 0; k < frames; k++, at++)
         for (int ch = 0; ch < 2; ch++) {
             int v = 0;
             for (int i = 0; i < s->n; i++)
                 if ((tracks >> i & 1) && at >= 0 && at < s->frames[i])
-                    v += s->pcm[i][at * 2 + ch];
+                    v += s->pcm[i][at * 2 + ch] * (volume ? volume[i] : 100) / 100;
             out[k * 2 + ch] = (int16_t)av_clip_int16(v);
         }
 }
@@ -392,6 +393,8 @@ typedef struct {
     int64_t from, to, next; /* sound: the part, and how far it is, in samples */
     const cb_clip_sound *sound;
     unsigned tracks;
+    const int *volume;
+    int64_t source; /* bits per second of the part's video, as it is */
 } writer;
 
 static int write_packets(writer *w, AVCodecContext *enc, int stream)
@@ -414,7 +417,7 @@ static int write_sound(writer *w, int64_t upto)
     while (w->audio && w->next < upto && r >= 0) {
         int16_t pcm[4096 * 2];
         int n = (int)FFMIN(FFMIN(w->audio->frame_size, 4096), w->to - w->next);
-        cb_clip_sound_mix(w->sound, w->tracks, w->next, pcm, n);
+        cb_clip_sound_mix(w->sound, w->tracks, w->volume, w->next, pcm, n);
         if ((r = av_frame_make_writable(w->snd)) < 0)
             break;
         for (int ch = 0; ch < 2; ch++)
@@ -460,9 +463,13 @@ static int try_encoder(writer *w, const cb_clip *c, const h264_encoder *e, int64
     x->color_range = AVCOL_RANGE_MPEG;
     x->rc_max_rate = rate;
     x->rc_buffer_size = (int)(rate * 2);
-    /* About 31 Mb/s for 1440p at 60 fps. */
+    /* About 31 Mb/s for 1440p at 60 fps, but not many times what the clip has:
+     * that would only be larger. H.264 needs more than the newer formats. */
+    enum AVCodecID from = c->st->codecpar->codec_id;
+    double most = w->source * (from == AV_CODEC_ID_AV1 ? 2.5 : from == AV_CODEC_ID_HEVC ? 2 : 1.25);
     x->bit_rate = e->constant_quality ? 0
-                : (int64_t)FFMIN(rate * .9, x->width * (double)x->height * c->info.fps * .14);
+                : (int64_t)FFMIN3(rate * .9, FFMAX(most, 2000000),
+                                  x->width * (double)x->height * c->info.fps * .14);
     AVDictionary *opts = NULL;
     int r = av_dict_parse_string(&opts, e->opts, "=", ":", 0);
     if (r >= 0)
@@ -556,12 +563,30 @@ static int start_writing(writer *w, const cb_clip *c, const cb_clip_cut *cut, do
     return r;
 }
 
+/* Bits per second of the video in this part. Reads, but decodes nothing. */
+static int64_t source_rate(cb_clip *c, double start, double end)
+{
+    const double tb = av_q2d(c->st->time_base);
+    int64_t bytes = 0;
+    cb_clip_seek(c, start);
+    while (av_read_frame(c->f, c->pkt) >= 0) {
+        double t = (c->pkt->pts - c->zero) * tb, dt = (c->pkt->dts - c->zero) * tb;
+        bool ours = c->pkt->stream_index == c->st->index, past = ours && dt >= end;
+        if (ours && t >= start && t < end)
+            bytes += c->pkt->size;
+        av_packet_unref(c->pkt);
+        if (past)
+            break;
+    }
+    return (int64_t)(bytes * 8 / (end - start));
+}
+
 /* 0, or -1 with a message in err. *encoder: the first to try; the one used. */
 static int export(const cb_clip_cut *cut, int *encoder, char *err, size_t errn)
 {
     char tmp[1024] = "";
     cb_clip_sound sound = { 0 };
-    writer w = { .sound = &sound, .tracks = cut->tracks, .encoder = *encoder };
+    writer w = { .sound = &sound, .tracks = cut->tracks, .volume = cut->volume, .encoder = *encoder };
     cb_clip *c = NULL;
     int r = 0, ok = -1;
     int64_t first = 0;
@@ -584,6 +609,7 @@ static int export(const cb_clip_cut *cut, int *encoder, char *err, size_t errn)
     if (!w.pic || !w.snd || !w.pkt)
         FAIL("out of memory");
 
+    w.source = source_rate(c, cut->start, FFMIN(cut->end, c->info.seconds));
     if ((r = cb_clip_seek(c, cut->start)) < 0)
         goto broken;
     const double half = 0.5 / c->info.fps, seconds = cut->end - cut->start;

@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -19,10 +20,12 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QShortcut>
+#include <QSlider>
 #include <QStandardPaths>
 #include <QStorageInfo>
 #include <QVBoxLayout>
 
+#include <array>
 #include <cmath>
 
 // ---- View
@@ -122,14 +125,15 @@ ShareWindow::ShareWindow() : m_dir(copyTemplate())
     row->addWidget(m_other);
     box->addLayout(row);
 
-    m_trackRow = new QHBoxLayout;
-    box->addLayout(m_trackRow);
+    m_trackGrid = new QGridLayout;
+    m_trackGrid->setColumnStretch(9, 1);
+    box->addLayout(m_trackGrid);
 
     m_share = new QPushButton(tr("Get a link"));
     m_share->setObjectName("share");
     m_share->setDefault(true);
-    m_share->setToolTip(tr("Uploads this part to catbox.moe, or litterbox.catbox.moe if it is over "
-                           "200 MB. Anyone who has the link can watch it.\n"
+    m_share->setToolTip(tr("Uploads this part to catbox.moe, or litterbox.catbox.moe if it does "
+                           "not fit into 200 MB. Anyone who has the link can watch it.\n"
                            "The link is made for Discord and goes through x266.mov, which keeps the "
                            "IP addresses of those who open it for 30 days."));
     m_save = new QPushButton(tr("Save a copy…"));
@@ -301,22 +305,47 @@ bool ShareWindow::open(const QString &path)
     setWindowTitle(tr("Trim and share: %1").arg(QFileInfo(path).fileName()));
 
     const cb_clip_info &i = m_player->info();
-    while (QLayoutItem *item = m_trackRow->takeAt(0)) {
+    while (QLayoutItem *item = m_trackGrid->takeAt(0)) {
         delete item->widget();
         delete item;
     }
     m_tracks.clear();
-    m_trackRow->addWidget(new QLabel(i.n_tracks ? tr("Sound:") : tr("This clip has no sound.")));
+    m_volumes.clear();
+    if (!i.n_tracks)
+        m_trackGrid->addWidget(new QLabel(tr("This clip has no sound.")), 0, 0);
     for (int k = 0; k < i.n_tracks; k++) {
         auto *b = new QCheckBox(QString::fromUtf8(i.track[k]));
         b->setObjectName(QString("track%1").arg(k));
         b->setFocusPolicy(Qt::NoFocus);
         b->setChecked(k == 0); // the mix, or whatever players would play
         connect(b, &QCheckBox::clicked, this, [this, k] { trackClicked(k); });
+        auto *v = new QSlider(Qt::Horizontal);
+        v->setObjectName(QString("volume%1").arg(k));
+        v->setFocusPolicy(Qt::NoFocus);
+        v->setRange(0, 200);
+        v->setPageStep(10);
+        v->setValue(100);
+        v->setMinimumWidth(90);
+        v->setToolTip(tr("How loud this track is in the copy. 100% is as recorded."));
+        auto *percent = new QLabel;
+        percent->setMinimumWidth(percent->fontMetrics().horizontalAdvance("200% "));
+        connect(v, &QSlider::valueChanged, this, [this, k, v](int now) {
+            if (now != 100 && std::abs(now - 100) < 4) { // easy to find again
+                v->setValue(100);
+                return;
+            }
+            showVolume(k);
+            m_player->setVolume(k, now);
+            updateButton();
+        });
         m_tracks << b;
-        m_trackRow->addWidget(b);
+        m_volumes << v;
+        const int row = k / 3, column = k % 3 * 3;
+        m_trackGrid->addWidget(b, row, column);
+        m_trackGrid->addWidget(v, row, column + 1);
+        m_trackGrid->addWidget(percent, row, column + 2);
+        showVolume(k);
     }
-    m_trackRow->addStretch(1);
     m_player->setTracks(tracks());
     m_view->setShape(i.width, i.height);
     m_line->setLength(i.seconds);
@@ -328,6 +357,10 @@ bool ShareWindow::open(const QString &path)
     if (last && last->end <= std::lround(i.seconds * 1000) + 1) {
         for (int k = 0; k < m_tracks.size(); k++)
             m_tracks[k]->setChecked(last->tracks >> k & 1);
+        for (int k = 0; k < m_tracks.size(); k++) {
+            m_volumes[k]->setValue(last->volume.value(k, 100));
+            showVolume(k);
+        }
         m_player->setTracks(tracks());
         m_line->setPart(last->start / 1000., last->end / 1000.);
         m_player->seek(m_line->start());
@@ -349,8 +382,19 @@ void ShareWindow::trackClicked(int i)
         for (int k = 0; k < m_tracks.size(); k++)
             if ((i == 0) != (k == 0))
                 m_tracks[k]->setChecked(false);
+    for (int k = 0; k < m_tracks.size(); k++)
+        showVolume(k);
     m_player->setTracks(tracks());
     updateButton();
+}
+
+void ShareWindow::showVolume(int i)
+{
+    m_volumes[i]->setEnabled(m_tracks[i]->isChecked());
+    auto *percent = qobject_cast<QLabel *>(
+        m_trackGrid->itemAtPosition(i / 3, i % 3 * 3 + 2)->widget());
+    percent->setEnabled(m_tracks[i]->isChecked());
+    percent->setText(tr("%1%").arg(m_volumes[i]->value()));
 }
 
 unsigned ShareWindow::tracks() const
@@ -424,6 +468,9 @@ void ShareWindow::cut(const Shared &part, const QString &to, qint64 maxBytes)
     QByteArray from = m_file.toUtf8(), dest = to.toUtf8();
     double start = part.start / 1000., end = part.end / 1000.;
     unsigned bits = part.tracks;
+    std::array<int, CB_CLIP_TRACKS> volume;
+    for (int k = 0; k < CB_CLIP_TRACKS; k++)
+        volume[k] = part.volume.value(k, 100);
     m_cutter = std::thread([=] {
         char err[768] = "";
         cb_clip_cut c = {};
@@ -432,6 +479,7 @@ void ShareWindow::cut(const Shared &part, const QString &to, qint64 maxBytes)
         c.start = start;
         c.end = end;
         c.tracks = bits;
+        c.volume = volume.data();
         c.max_bytes = maxBytes;
         c.ud = this;
         c.progress = [](void *ud, int percent) -> int {
@@ -452,6 +500,13 @@ Shared ShareWindow::selection() const
     s.start = std::lround(m_line->start() * 1000);
     s.end = std::lround(m_line->end() * 1000);
     s.tracks = tracks();
+    bool changed = false;
+    for (int k = 0; k < m_volumes.size(); k++) { // only what can be heard counts
+        s.volume << (s.tracks >> k & 1 ? m_volumes[k]->value() : 100);
+        changed |= s.volume.last() != 100;
+    }
+    if (!changed)
+        s.volume.clear();
     return s;
 }
 
@@ -518,8 +573,12 @@ void ShareWindow::upload()
 {
     if (!m_ready.isEmpty() && m_readyPart.samePart(m_now) && QFile::exists(m_ready))
         send(m_ready);
-    else
-        cut(m_now, m_dir.filePath("clip.mp4"), largestUpload());
+    else {
+        const cb_clip_info &i = m_player->info();
+        cut(m_now, m_dir.filePath("clip.mp4"),
+            uploadLimit(QFileInfo(m_file).size(), (m_now.end - m_now.start) / 1000., i.width,
+                        i.height, i.fps));
+    }
 }
 
 void ShareWindow::saveAs()

@@ -49,6 +49,8 @@ void History::load()
         s.start = o["start_ms"].toInteger();
         s.end = o["end_ms"].toInteger();
         s.tracks = unsigned(o["tracks"].toInteger());
+        for (const QJsonValue &p : o["volume"].toArray())
+            s.volume << qBound(0, p.toInt(100), 200);
         s.host = o["host"].toString();
         s.link = o["link"].toString();
         s.sent = o["sent"].toInteger();
@@ -86,10 +88,14 @@ void History::remember(const Shared &s)
         m_list.removeFirst();
 
     QJsonArray a;
-    for (const Shared &x : m_list)
+    for (const Shared &x : m_list) {
+        QJsonArray volume;
+        for (int p : x.volume)
+            volume << p;
         a << QJsonObject{ { "clip", x.clip }, { "name", x.name }, { "start_ms", x.start },
-                          { "end_ms", x.end }, { "tracks", qint64(x.tracks) }, { "host", x.host },
+                          { "end_ms", x.end }, { "tracks", qint64(x.tracks) }, { "volume", volume }, { "host", x.host },
                           { "link", x.link }, { "sent", x.sent }, { "expires", x.expires } };
+    }
     QSaveFile f(path());
     if (!f.open(QIODevice::WriteOnly))
         return;

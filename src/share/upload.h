@@ -23,6 +23,9 @@ const Host &hostFor(qint64 bytes);
 // a page that names the video. Only for Discord: a browser shows no video there.
 QString discordLink(const QString &link, int width, int height);
 qint64 largestUpload();
+// How large a copy of a clip may become. Under Catbox's limit wherever that looks
+// good enough: it keeps files, and Litterbox may refuse them.
+qint64 uploadLimit(qint64 clipBytes, double seconds, int width, int height, double fps);
 
 class Upload : public QObject {
     Q_OBJECT

@@ -13,11 +13,12 @@
 #include <memory>
 
 class QCheckBox;
-class QHBoxLayout;
+class QGridLayout;
 class QLabel;
 class QLineEdit;
 class QProgressBar;
 class QPushButton;
+class QSlider;
 class Timeline;
 
 class View : public QWidget { // the picture, as large as fits
@@ -62,6 +63,7 @@ private:
     void playOrPause();
     void trackClicked(int i);
     unsigned tracks() const;
+    void showVolume(int i);
     void updateTimes();
     void step(int frames);
     void cut(const Shared &part, const QString &to, qint64 maxBytes);
@@ -96,8 +98,9 @@ private:
     Timeline *m_line;
     QPushButton *m_play, *m_share, *m_save, *m_stop, *m_copy, *m_copyPlain, *m_other;
     QLabel *m_times, *m_message;
-    QHBoxLayout *m_trackRow;
+    QGridLayout *m_trackGrid;
     QList<QCheckBox *> m_tracks;
+    QList<QSlider *> m_volumes;
     QProgressBar *m_progress;
     QLineEdit *m_link;
 };

@@ -25,6 +25,14 @@ QString discordLink(const QString &link, int width, int height)
 
 qint64 largestUpload() { return litterbox.maxBytes; }
 
+qint64 uploadLimit(qint64 clipBytes, double seconds, int width, int height, double fps)
+{
+    // About 11 Mb/s for 1440p at 60 fps: more than two minutes of that fit.
+    double decent = width * double(height) * fps * .05 / 8 * seconds;
+    return clipBytes <= catbox.maxBytes || decent <= catbox.maxBytes ? catbox.maxBytes
+                                                                     : litterbox.maxBytes;
+}
+
 void Upload::start(const Host &host, const QString &path)
 {
     cancel();
@@ -102,7 +110,12 @@ void Upload::finish()
     QByteArray body = r->read(1 << 16);
     int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (r->error() != QNetworkReply::NoError) {
-        emit failed(code ? tr("%1 refused the clip (error %2).").arg(m_host->name).arg(code)
+        // It turns away programs it does not know, whatever they send.
+        if (m_host == &litterbox && code == 403)
+            emit failed(tr("Litterbox does not take uploads from Trophy at the moment. A shorter "
+                           "part goes to Catbox instead."));
+        else
+            emit failed(code ? tr("%1 refused the clip (error %2).").arg(m_host->name).arg(code)
                          : tr("Cannot reach %1: %2").arg(m_host->name, r->errorString()));
         return;
     }
