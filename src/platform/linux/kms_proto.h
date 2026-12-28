@@ -10,11 +10,13 @@
 #define CB_KMS_LAYERS 8
 #define CB_KMS_FDS (CB_KMS_LAYERS * 4)
 
-typedef struct {
+typedef struct
+{
     char monitor[32]; /* such as DP-1; empty: any */
 } cb_kms_request;
 
-typedef struct {
+typedef struct
+{
     uint32_t w, h, fourcc, n_planes;
     uint64_t modifier;
     uint32_t pitch[4], offset[4];
@@ -25,7 +27,8 @@ typedef struct {
     uint32_t cursor, order; /* drawn from the lowest order up */
 } cb_kms_layer;
 
-typedef struct {
+typedef struct
+{
     int32_t error;    /* errno; EPERM: the helper lacks its permission; ENODATA: screen off */
     int32_t monitors; /* how many are on */
     char monitor[32], render_node[64];

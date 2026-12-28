@@ -11,13 +11,15 @@
 
 typedef struct cb_ring cb_ring;
 
-typedef struct {
+typedef struct
+{
     int64_t duration_us; /* what a save would get right now */
     size_t bytes, max_bytes;
     int packets;
 } cb_ring_stats;
 
-typedef struct {
+typedef struct
+{
     AVPacket **pkts;
     int n;
     AVRational start_tb; /* `start` is the first keyframe's pts in this base */

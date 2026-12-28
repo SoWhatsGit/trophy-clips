@@ -6,9 +6,10 @@
 #include <QList>
 #include <QString>
 
-struct Shared {
-    QString clip;  // fingerprint(), so that it survives renaming and moving
-    QString name;  // of the file, for people who look into the list
+struct Shared
+{
+    QString clip;              // fingerprint(), so that it survives renaming and moving
+    QString name;              // of the file, for people who look into the list
     qint64 start = 0, end = 0; // milliseconds
     unsigned tracks = 0;
     QList<int> volume; // percent, for each track; empty: all as recorded
@@ -24,7 +25,8 @@ struct Shared {
     bool online() const; // as far as the host's promise goes
 };
 
-class History {
+class History
+{
 public:
     static QString fingerprint(const QString &path); // empty if it cannot be read
     void load();

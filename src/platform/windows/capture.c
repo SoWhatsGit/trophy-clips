@@ -5,7 +5,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-struct cb_capture {
+struct cb_capture
+{
     cb_win_video *video;
     cb_win_audio *audio;
 };

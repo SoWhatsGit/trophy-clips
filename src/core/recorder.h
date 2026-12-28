@@ -12,7 +12,8 @@
 
 typedef struct cb_recorder cb_recorder;
 
-typedef struct {
+typedef struct
+{
     cb_ring_stats ring;
     const char *encoder; /* NULL until the first frame arrived */
     int width, height;
@@ -23,14 +24,21 @@ typedef struct {
 /* cfg must outlive the recorder. */
 cb_recorder *cb_recorder_new(const cb_config *cfg);
 void cb_recorder_free(cb_recorder **r); /* stop capture first */
-typedef struct {
-    int seconds; /* 0: the whole buffer */
-    int max_mb;  /* 0: as configured; -1: no limit */
+typedef struct
+{
+    int seconds;    /* 0: the whole buffer */
+    int max_mb;     /* 0: as configured; -1: no limit */
     cb_focus focus; /* for the file's name and folder */
 } cb_save_opts;
 
-typedef enum { CB_SAVE_UNKNOWN, CB_SAVE_WAITING, CB_SAVE_RUNNING, CB_SAVE_DONE,
-               CB_SAVE_FAILED } cb_save_state;
+typedef enum
+{
+    CB_SAVE_UNKNOWN,
+    CB_SAVE_WAITING,
+    CB_SAVE_RUNNING,
+    CB_SAVE_DONE,
+    CB_SAVE_FAILED
+} cb_save_state;
 
 /* Takes the footage out of the buffer, which can take a moment if the next clip
  * is to go on where this one ends, and writes the clip in the background. Returns the save's id, or -1 with a message in err. */

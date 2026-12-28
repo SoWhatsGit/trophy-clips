@@ -21,12 +21,16 @@ class QSpinBox;
 class QVBoxLayout;
 
 // Looks every two seconds which applications are playing sound.
-class RunningApps : public QObject {
+class RunningApps : public QObject
+{
     Q_OBJECT
 public:
     explicit RunningApps(QObject *parent);
     ~RunningApps() override;
-    const QStringList &apps() const { return m_apps; }
+    const QStringList &apps() const
+    {
+        return m_apps;
+    }
 signals:
     void updated(const QStringList &apps);
 
@@ -39,7 +43,8 @@ private:
 };
 
 // Pick a running application or type a name; or several, with commas between.
-class AppPicker : public QComboBox {
+class AppPicker : public QComboBox
+{
     Q_OBJECT
 public:
     explicit AppPicker(bool several, QWidget *parent = nullptr);
@@ -57,7 +62,8 @@ private:
 
 // Takes one shortcut. Qt's own goes blank at any key, even Ctrl by itself, and
 // stays so if the rest never comes because another program has that shortcut.
-class ShortcutEdit : public QKeySequenceEdit {
+class ShortcutEdit : public QKeySequenceEdit
+{
     Q_OBJECT
 public:
     explicit ShortcutEdit(const QKeySequence &keys, QWidget *parent = nullptr);
@@ -76,7 +82,8 @@ private:
 };
 
 // Edits one pool. Changes are saved, and reach a running recorder, at once.
-class PoolEditor : public QWidget {
+class PoolEditor : public QWidget
+{
     Q_OBJECT
 public:
     PoolEditor(const QString &pool, RunningApps *running, QWidget *parent = nullptr);
@@ -99,7 +106,8 @@ private:
 };
 
 // One of the tracks after the fixed ones.
-class TrackRow : public QWidget {
+class TrackRow : public QWidget
+{
     Q_OBJECT
 public:
     TrackRow(const cb_track_cfg &t, RunningApps *running, QWidget *parent = nullptr);
@@ -118,7 +126,8 @@ private:
     QPushButton *m_edit;
 };
 
-class SettingsDialog : public QDialog {
+class SettingsDialog : public QDialog
+{
     Q_OBJECT
 public:
     explicit SettingsDialog(QWidget *parent = nullptr);

@@ -8,7 +8,8 @@
 
 #include <stdatomic.h>
 
-typedef struct {
+typedef struct
+{
     const char *codec;   /* av1 | hevc | h264 */
     const char *quality; /* high | balanced | small */
     const char *effort;  /* fast | normal | slow */

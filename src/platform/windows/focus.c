@@ -9,7 +9,8 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef struct {
+typedef struct
+{
     HMONITOR monitor;
     HWND found;
 } search;

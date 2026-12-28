@@ -21,7 +21,8 @@ class QPushButton;
 class QSlider;
 class Timeline;
 
-class View : public QWidget { // the picture, as large as fits
+class View : public QWidget
+{ // the picture, as large as fits
     Q_OBJECT
 public:
     explicit View(QWidget *parent = nullptr);
@@ -33,24 +34,34 @@ signals:
 
 protected:
     void paintEvent(QPaintEvent *) override;
-    void resizeEvent(QResizeEvent *) override { report(); }
-    void mousePressEvent(QMouseEvent *) override { emit clicked(); }
+    void resizeEvent(QResizeEvent *) override
+    {
+        report();
+    }
+    void mousePressEvent(QMouseEvent *) override
+    {
+        emit clicked();
+    }
 
 private:
     QSize fitted() const;
     void report();
     QImage m_image;
-    QSize m_shape{16, 9};
+    QSize m_shape{ 16, 9 };
 };
 
-class ShareWindow : public QWidget {
+class ShareWindow : public QWidget
+{
     Q_OBJECT
 public:
     ShareWindow();
     ~ShareWindow() override;
     bool open(const QString &path);
     void choose();
-    void silence() { m_silent = true; } // for tests
+    void silence()
+    {
+        m_silent = true;
+    } // for tests
 signals:
     void cutProgress(int percent);
     void cutDone(const QString &path, const QString &error);
@@ -82,7 +93,7 @@ private:
     std::unique_ptr<Player> m_player;
     Upload m_upload;
     std::thread m_cutter;
-    std::atomic<bool> m_cancel{false};
+    std::atomic<bool> m_cancel{ false };
     Copies m_copies;
     QString m_file;
     qint64 m_bytes = 0; // its size

@@ -28,7 +28,8 @@ void Upload::start(const QString &path)
 {
     cancel();
     auto *file = new QFile(path);
-    if (!file->open(QIODevice::ReadOnly)) {
+    if (!file->open(QIODevice::ReadOnly))
+    {
         emit failed(file->errorString());
         delete file;
         return;
@@ -53,7 +54,8 @@ void Upload::start(const QString &path)
     r.setTransferTimeout(300000); // without any progress; some take long to store a large file
     m_reply = m_net.post(r, form);
     form->setParent(m_reply);
-    connect(m_reply, &QNetworkReply::uploadProgress, this, [this](qint64 sent, qint64 total) {
+    connect(m_reply, &QNetworkReply::uploadProgress, this, [this](qint64 sent, qint64 total)
+    {
         if (total > 0)
             emit progress(int(sent * 100 / total));
     });
@@ -70,7 +72,8 @@ void Upload::check(const QString &link)
     // One byte, not HEAD: Catbox answers that with 200 for files it does not have.
     r.setRawHeader("Range", "bytes=0-0");
     m_reply = m_net.get(r);
-    auto answered = [this] {
+    auto answered = [this]
+    {
         int code = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         cancel(); // in case the whole file is on its way
         emit checked(code == 404 || code == 410);
@@ -97,13 +100,15 @@ void Upload::finish()
     r->deleteLater();
     QByteArray body = r->read(1 << 16);
     int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (r->error() != QNetworkReply::NoError) {
+    if (r->error() != QNetworkReply::NoError)
+    {
         emit failed(code ? tr("Catbox refused the clip (error %1).").arg(code)
                          : tr("Cannot reach Catbox: %1").arg(r->errorString()));
         return;
     }
     QUrl link(QString::fromUtf8(body).trimmed(), QUrl::StrictMode);
-    if (!link.isValid() || link.scheme() != "https" || link.host().isEmpty()) {
+    if (!link.isValid() || link.scheme() != "https" || link.host().isEmpty())
+    {
         emit failed(tr("Catbox did not return a link."));
         return;
     }

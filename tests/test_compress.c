@@ -10,12 +10,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { W = 640, H = 360, FPS = 30, SECONDS = 3 };
+enum
+{
+    W = 640,
+    H = 360,
+    FPS = 30,
+    SECONDS = 3
+};
 
 static int failures;
 #define CHECK(x) \
-    do { \
-        if (!(x)) { \
+    do \
+    { \
+        if (!(x)) \
+        { \
             fprintf(stderr, "%s:%d: failed: %s\n", __FILE__, __LINE__, #x); \
             failures++; \
         } \
@@ -27,7 +35,8 @@ static void draw(AVFrame *f, int n)
 {
     static unsigned seed = 1;
     for (int y = 0; y < H; y++)
-        for (int x = 0; x < W; x++) {
+        for (int x = 0; x < W; x++)
+        {
             uint8_t *p = f->data[0] + y * f->linesize[0] + x * 4;
             seed = seed * 1664525 + 1013904223;
             int noise = ((int)(seed >> 24) - 128) * x / (W * 2);
@@ -52,7 +61,8 @@ static int record(const cb_config *c, int hole, cb_venc **v, cb_snapshot *s)
     int e = av_frame_get_buffer(in, 0);
     if (!(*v = cb_venc_open(c, W, H)))
         e = -1;
-    for (int n = 0; e >= 0 && n < c->fps * c->seconds; n++) {
+    for (int n = 0; e >= 0 && n < c->fps * c->seconds; n++)
+    {
         if (n >= FPS && n < FPS + hole)
             continue;
         AVFrame *f = av_frame_alloc();
@@ -83,15 +93,24 @@ int main(void)
     CHECK(cb_config_resolve(&c, err, sizeof err) == 0);
 
     /* Compressing: always under the limit, and closer to it with more passes. */
-    static const struct { int passes; const char *effort, *codec; } how[] = {
-        { 0, "fast", "av1" }, { 1, "fast", "av1" }, { 5, "fast", "av1" }, { 1, "slow", "av1" },
+    static const struct
+    {
+        int passes;
+        const char *effort, *codec;
+    } how[] = {
+        { 0, "fast", "av1" },
+        { 1, "fast", "av1" },
+        { 5, "fast", "av1" },
+        { 1, "slow", "av1" },
         { 0, "normal", "hevc" },
     };
     int64_t size[5] = { 0 }, limit = 0;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 5; i++)
+    {
         cb_venc *v = NULL;
         cb_snapshot s = { 0 };
-        if (record(&c, 0, &v, &s) < 0) {
+        if (record(&c, 0, &v, &s) < 0)
+        {
             fprintf(stderr, "cannot record\n");
             return 1;
         }
@@ -140,15 +159,19 @@ int main(void)
     strcpy(c.save_codec, "copy");
     c.save_mb = 2;
     static const char *const encoders[] = { "nvenc", "software" };
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 2; i++)
+    {
         cb_venc *v = NULL;
         cb_snapshot s = { 0 };
         strcpy(c.encoder, encoders[i]);
         int e = record(&c, 0, &v, &s);
-        if (e < 0) {
+        if (e < 0)
+        {
             CHECK(!strcmp(encoders[i], "nvenc"));
             puts("no NVIDIA encoder here");
-        } else {
+        }
+        else
+        {
             printf("instant with %s: %lld bytes at %d kbps\n", cb_venc_name(v),
                    (long long)cb_snapshot_size(&s), cb_config_video_kbps(&c));
             CHECK(cb_snapshot_size(&s) < 2000000 && cb_snapshot_size(&s) > 500000);

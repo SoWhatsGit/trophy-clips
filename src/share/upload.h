@@ -16,11 +16,15 @@ inline constexpr qint64 kLargestUpload = 199000000;
 // Whether a part of a clip has to lose so much for that that it shows.
 bool suffers(qint64 partBytes, double seconds, int width, int height, double fps);
 
-class Upload : public QObject {
+class Upload : public QObject
+{
     Q_OBJECT
 public:
     using QObject::QObject;
-    ~Upload() override { cancel(); }
+    ~Upload() override
+    {
+        cancel();
+    }
     void start(const QString &file);
     void check(const QString &link);
     void cancel();

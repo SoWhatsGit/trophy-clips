@@ -25,12 +25,30 @@ int64_t cb_now_ns(void)
     return ts.tv_sec * CB_NS + ts.tv_nsec;
 }
 
-void cb_mutex_init(cb_mutex *m) { pthread_mutex_init(m, NULL); }
-void cb_mutex_destroy(cb_mutex *m) { pthread_mutex_destroy(m); }
-void cb_lock(cb_mutex *m) { pthread_mutex_lock(m); }
-void cb_unlock(cb_mutex *m) { pthread_mutex_unlock(m); }
-void cb_cond_destroy(cb_cond *c) { pthread_cond_destroy(c); }
-void cb_signal(cb_cond *c) { pthread_cond_signal(c); }
+void cb_mutex_init(cb_mutex *m)
+{
+    pthread_mutex_init(m, NULL);
+}
+void cb_mutex_destroy(cb_mutex *m)
+{
+    pthread_mutex_destroy(m);
+}
+void cb_lock(cb_mutex *m)
+{
+    pthread_mutex_lock(m);
+}
+void cb_unlock(cb_mutex *m)
+{
+    pthread_mutex_unlock(m);
+}
+void cb_cond_destroy(cb_cond *c)
+{
+    pthread_cond_destroy(c);
+}
+void cb_signal(cb_cond *c)
+{
+    pthread_cond_signal(c);
+}
 
 void cb_cond_init(cb_cond *c)
 {
@@ -56,10 +74,18 @@ int cb_thread_start(cb_thread *t, void *(*fn)(void *), void *arg, const char *na
     return 0;
 }
 
-void cb_thread_join(cb_thread t) { pthread_join(t, NULL); }
+void cb_thread_join(cb_thread t)
+{
+    pthread_join(t, NULL);
+}
 
-void cb_process_recorder(void) { signal(SIGPIPE, SIG_IGN); }
-void cb_thread_urgent(void) { } /* the background ones step aside instead */
+void cb_process_recorder(void)
+{
+    signal(SIGPIPE, SIG_IGN);
+}
+void cb_thread_urgent(void)
+{
+} /* the background ones step aside instead */
 
 void cb_sleep_ms(int ms)
 {
@@ -67,9 +93,18 @@ void cb_sleep_ms(int ms)
     nanosleep(&ts, NULL);
 }
 
-bool cb_exists(const char *path) { return !access(path, F_OK); }
-bool cb_dir_writable(const char *path) { return !access(path, W_OK); }
-int cb_replace_file(const char *from, const char *to) { return rename(from, to) ? -errno : 0; }
+bool cb_exists(const char *path)
+{
+    return !access(path, F_OK);
+}
+bool cb_dir_writable(const char *path)
+{
+    return !access(path, W_OK);
+}
+int cb_replace_file(const char *from, const char *to)
+{
+    return rename(from, to) ? -errno : 0;
+}
 
 int64_t cb_file_size(const char *path)
 {
@@ -83,11 +118,16 @@ static void raise_event(char what)
 {
     int e = errno;
     /* If it is full, plenty of the same is waiting already. */
-    if (write(events[1], &what, 1) < 0) { }
+    if (write(events[1], &what, 1) < 0)
+    {
+    }
     errno = e;
 }
 
-static void on_signal(int sig) { raise_event(sig == SIGUSR1 ? 's' : 'q'); }
+static void on_signal(int sig)
+{
+    raise_event(sig == SIGUSR1 ? 's' : 'q');
+}
 
 /* A handler, not signalfd: that needs the signals blocked in every thread, and the
  * libraries have started some by now. In any of those, the signal ended us.
@@ -106,7 +146,10 @@ int cb_events_init(void)
     return 0;
 }
 
-void cb_events_save(void) { raise_event('s'); }
+void cb_events_save(void)
+{
+    raise_event('s');
+}
 
 int cb_events_wait(intptr_t listen_socket, int timeout_ms)
 {
@@ -130,7 +173,8 @@ static bool spare_part(cpu_set_t *part)
     int parts = 0;
     if (sched_getaffinity(0, sizeof allowed, &allowed))
         return false;
-    for (int cpu = 0; cpu < CPU_SETSIZE; cpu++) {
+    for (int cpu = 0; cpu < CPU_SETSIZE; cpu++)
+    {
         char path[96], list[256] = "";
         long kb = 0;
         if (!CPU_ISSET(cpu, &allowed))
@@ -151,7 +195,8 @@ static bool spare_part(cpu_set_t *part)
             continue;
         cpu_set_t these;
         CPU_ZERO(&these);
-        for (char *p = list; *p && *p != '\n';) {
+        for (char *p = list; *p && *p != '\n';)
+        {
             long a = strtol(p, &p, 10), b = a;
             if (*p == '-')
                 b = strtol(p + 1, &p, 10);
@@ -162,7 +207,8 @@ static bool spare_part(cpu_set_t *part)
                 break;
             p++;
         }
-        if (!parts++ || kb <= best) {
+        if (!parts++ || kb <= best)
+        {
             best = kb;
             *part = these;
         }
@@ -181,8 +227,12 @@ void cb_thread_background(void)
     sched_setscheduler(0, SCHED_BATCH, &sp);
 }
 
-void cb_background_workers(bool on) { } /* threads inherit it */
-void cb_background_settle(void) { }
+void cb_background_workers(bool on)
+{
+} /* threads inherit it */
+void cb_background_settle(void)
+{
+}
 
 void cb_trim_memory(void)
 {
@@ -196,7 +246,8 @@ int cb_mkdir_p(const char *path)
     char buf[1024];
     if (snprintf(buf, sizeof buf, "%s", path) >= (int)sizeof buf)
         return -ENAMETOOLONG;
-    for (char *p = buf + 1; *p; p++) {
+    for (char *p = buf + 1; *p; p++)
+    {
         if (*p != '/')
             continue;
         *p = 0;
@@ -222,9 +273,18 @@ static void xdg(char *out, size_t n, const char *var, const char *fallback)
         snprintf(out, n, "%s/%s/trophy-clips", home(), fallback);
 }
 
-void cb_config_dir(char *out, size_t n) { xdg(out, n, "XDG_CONFIG_HOME", ".config"); }
-void cb_state_dir(char *out, size_t n) { xdg(out, n, "XDG_STATE_HOME", ".local/state"); }
-void cb_default_clip_dir(char *out, size_t n) { snprintf(out, n, "%s/Videos/Clips", home()); }
+void cb_config_dir(char *out, size_t n)
+{
+    xdg(out, n, "XDG_CONFIG_HOME", ".config");
+}
+void cb_state_dir(char *out, size_t n)
+{
+    xdg(out, n, "XDG_STATE_HOME", ".local/state");
+}
+void cb_default_clip_dir(char *out, size_t n)
+{
+    snprintf(out, n, "%s/Videos/Clips", home());
+}
 
 void cb_ipc_path(char *out, size_t n)
 {
@@ -236,4 +296,3 @@ void cb_ipc_path(char *out, size_t n)
     else
         snprintf(out, n, "%s/.trophy-clips.sock", home());
 }
-

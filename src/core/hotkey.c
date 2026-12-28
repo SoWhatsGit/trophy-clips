@@ -9,14 +9,34 @@
 
 /* Qt's name, xkb's name */
 static const char *const named[][2] = {
-    { "Space", "space" }, { "Print", "Print" }, { "Pause", "Pause" }, { "Ins", "Insert" },
-    { "Del", "Delete" }, { "Home", "Home" }, { "End", "End" }, { "PgUp", "Prior" },
-    { "PgDown", "Next" }, { "ScrollLock", "Scroll_Lock" },
+    { "Space", "space" },
+    { "Print", "Print" },
+    { "Pause", "Pause" },
+    { "Ins", "Insert" },
+    { "Del", "Delete" },
+    { "Home", "Home" },
+    { "End", "End" },
+    { "PgUp", "Prior" },
+    { "PgDown", "Next" },
+    { "ScrollLock", "Scroll_Lock" },
 };
-static const struct { char c; const char *xkb; } signs[] = {
-    { '`', "grave" }, { '-', "minus" }, { '=', "equal" }, { '[', "bracketleft" },
-    { ']', "bracketright" }, { '\\', "backslash" }, { ';', "semicolon" }, { '\'', "apostrophe" },
-    { ',', "comma" }, { '.', "period" }, { '/', "slash" }, { '~', "asciitilde" },
+static const struct
+{
+    char c;
+    const char *xkb;
+} signs[] = {
+    { '`', "grave" },
+    { '-', "minus" },
+    { '=', "equal" },
+    { '[', "bracketleft" },
+    { ']', "bracketright" },
+    { '\\', "backslash" },
+    { ';', "semicolon" },
+    { '\'', "apostrophe" },
+    { ',', "comma" },
+    { '.', "period" },
+    { '/', "slash" },
+    { '~', "asciitilde" },
 };
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 
@@ -39,21 +59,33 @@ static const char *sign(char c)
 
 int cb_hotkey_parse(cb_hotkey *h, const char *text, char *err, size_t errn)
 {
-    static const struct { const char *name; unsigned mod; } mods[] = {
-        { "Ctrl+", CB_MOD_CTRL }, { "Alt+", CB_MOD_ALT }, { "Shift+", CB_MOD_SHIFT },
-        { "Meta+", CB_MOD_META }, { "Win+", CB_MOD_META }, { "Super+", CB_MOD_META },
+    static const struct
+    {
+        const char *name;
+        unsigned mod;
+    } mods[] = {
+        { "Ctrl+", CB_MOD_CTRL },
+        { "Alt+", CB_MOD_ALT },
+        { "Shift+", CB_MOD_SHIFT },
+        { "Meta+", CB_MOD_META },
+        { "Win+", CB_MOD_META },
+        { "Super+", CB_MOD_META },
     };
     const char *s = text;
     memset(h, 0, sizeof *h);
     if (!*s)
         return 0;
-    for (size_t i = 0; i < COUNT(mods);) {
+    for (size_t i = 0; i < COUNT(mods);)
+    {
         size_t n = strlen(mods[i].name);
-        if (!strncasecmp(s, mods[i].name, n)) {
+        if (!strncasecmp(s, mods[i].name, n))
+        {
             h->mods |= mods[i].mod;
             s += n;
             i = 0;
-        } else {
+        }
+        else
+        {
             i++;
         }
     }
@@ -65,12 +97,14 @@ int cb_hotkey_parse(cb_hotkey *h, const char *text, char *err, size_t errn)
     for (size_t i = 0; i < COUNT(named) && !*h->key; i++)
         if (!strcasecmp(s, named[i][0]))
             strcpy(h->key, named[i][0]);
-    if (!*h->key) {
+    if (!*h->key)
+    {
         snprintf(err, errn, "'%s' is not a shortcut such as Alt+F10 or Ctrl+Shift+F9", text);
         return -1;
     }
     /* A plain letter would be taken away from every other program. */
-    if (!h->key[1] && !(h->mods & ~(unsigned)CB_MOD_SHIFT)) {
+    if (!h->key[1] && !(h->mods & ~(unsigned)CB_MOD_SHIFT))
+    {
         snprintf(err, errn, "the shortcut '%s' needs Ctrl, Alt or Meta", text);
         return -1;
     }

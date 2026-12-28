@@ -15,7 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct {
+typedef struct
+{
     struct spa_list link;
     cb_pw_audio *a;
     uint32_t id;
@@ -26,20 +27,23 @@ typedef struct {
     bool known;
 } app_node;
 
-typedef struct { /* a microphone or other input */
+typedef struct
+{ /* a microphone or other input */
     struct spa_list link;
     uint32_t id;
     char name[256];
 } input_node;
 
-typedef struct {
+typedef struct
+{
     struct spa_list link;
     uint32_t id, node;
     bool output, monitor;
     char channel[16];
 } port;
 
-typedef struct {
+typedef struct
+{
     struct spa_list link;
     uint32_t out, in; /* port ids */
     struct pw_proxy *proxy;
@@ -49,11 +53,13 @@ typedef struct {
 #define RING_BYTES (1u << 20) /* 2.7 seconds; must be a power of two */
 #define DRAIN_NS (20 * 1000000L)
 
-typedef struct { /* precedes its samples in the ring */
+typedef struct
+{ /* precedes its samples in the ring */
     int64_t ts, frames;
 } chunk;
 
-typedef struct {
+typedef struct
+{
     cb_pw_audio *a;
     int index;
     struct spa_ringbuffer ring; /* realtime thread -> loop thread */
@@ -63,7 +69,8 @@ typedef struct {
     bool warned;
 } track;
 
-struct cb_pw_audio {
+struct cb_pw_audio
+{
     const cb_config *cfg;
     cb_recorder *rec;
     struct pw_core *core;
@@ -92,7 +99,8 @@ static int sides(const char *ch)
 {
     static const char *const left[] = { "FL", "SL", "RL", "FLC", "TFL", "TRL", 0 };
     static const char *const right[] = { "FR", "SR", "RR", "FRC", "TFR", "TRR", 0 };
-    for (int i = 0; left[i]; i++) {
+    for (int i = 0; left[i]; i++)
+    {
         if (!strcmp(ch, left[i]))
             return 1;
         if (!strcmp(ch, right[i]))
@@ -119,9 +127,12 @@ static void make_link(cb_pw_audio *a, const port *out, const port *in)
     snprintf(ip, sizeof ip, "%u", in->id);
     /* Passive: recording must not keep an idle application or device awake. */
     struct spa_dict_item items[] = {
-        { PW_KEY_LINK_OUTPUT_NODE, on }, { PW_KEY_LINK_OUTPUT_PORT, op },
-        { PW_KEY_LINK_INPUT_NODE, in_ }, { PW_KEY_LINK_INPUT_PORT, ip },
-        { PW_KEY_LINK_PASSIVE, "true" }, { PW_KEY_OBJECT_LINGER, "false" },
+        { PW_KEY_LINK_OUTPUT_NODE, on },
+        { PW_KEY_LINK_OUTPUT_PORT, op },
+        { PW_KEY_LINK_INPUT_NODE, in_ },
+        { PW_KEY_LINK_INPUT_PORT, ip },
+        { PW_KEY_LINK_PASSIVE, "true" },
+        { PW_KEY_OBJECT_LINGER, "false" },
     };
     track_link *l = calloc(1, sizeof *l);
     if (!l)
@@ -130,7 +141,8 @@ static void make_link(cb_pw_audio *a, const port *out, const port *in)
     l->in = in->id;
     l->proxy = pw_core_create_object(a->core, "link-factory", PW_TYPE_INTERFACE_Link,
                                      PW_VERSION_LINK, &SPA_DICT_INIT_ARRAY(items), 0);
-    if (!l->proxy) {
+    if (!l->proxy)
+    {
         free(l);
         return;
     }
@@ -149,7 +161,8 @@ static void link_free(track_link *l)
 static void link_nodes(cb_pw_audio *a, uint32_t src, uint32_t dst, bool monitors)
 {
     port *o, *i;
-    spa_list_for_each(o, &a->ports, link) {
+    spa_list_for_each(o, &a->ports, link)
+    {
         if (o->node != src || !o->output || (o->monitor && !monitors))
             continue;
         spa_list_for_each(i, &a->ports, link)
@@ -188,7 +201,8 @@ static void relink(cb_pw_audio *a)
             link_nodes(a, n->id, dst, false);
     /* The session manager connects a mixed track to the output; adding the
      * default input to it is up to us. */
-    for (int i = 0; i < a->cfg->n_tracks; i++) {
+    for (int i = 0; i < a->cfg->n_tracks; i++)
+    {
         if (a->cfg->tracks[i].source != CB_SRC_ALL ||
             (dst = track_node(&a->tracks[i])) == SPA_ID_INVALID)
             continue;
@@ -288,9 +302,11 @@ static void on_global(void *ud, uint32_t id, uint32_t perm, const char *type, ui
     cb_pw_audio *a = ud;
     if (!props)
         return;
-    if (!strcmp(type, PW_TYPE_INTERFACE_Node)) {
+    if (!strcmp(type, PW_TYPE_INTERFACE_Node))
+    {
         const char *class = spa_dict_lookup(props, PW_KEY_MEDIA_CLASS);
-        if (class && !strncmp(class, "Audio/Source", 12)) {
+        if (class && !strncmp(class, "Audio/Source", 12))
+        {
             input_node *in = calloc(1, sizeof *in);
             if (!in)
                 return;
@@ -309,13 +325,16 @@ static void on_global(void *ud, uint32_t id, uint32_t perm, const char *type, ui
         n->id = id;
         n->track = -1;
         n->proxy = pw_registry_bind(a->registry, id, type, PW_VERSION_NODE, 0);
-        if (!n->proxy) {
+        if (!n->proxy)
+        {
             free(n);
             return;
         }
         spa_list_append(&a->apps, &n->link);
         pw_node_add_listener(n->proxy, &n->listener, &node_events, n);
-    } else if (!strcmp(type, PW_TYPE_INTERFACE_Metadata)) {
+    }
+    else if (!strcmp(type, PW_TYPE_INTERFACE_Metadata))
+    {
         const char *name = spa_dict_lookup(props, PW_KEY_METADATA_NAME);
         if (a->metadata || !name || strcmp(name, "default"))
             return;
@@ -323,7 +342,9 @@ static void on_global(void *ud, uint32_t id, uint32_t perm, const char *type, ui
         a->metadata_id = id;
         if (a->metadata)
             pw_metadata_add_listener(a->metadata, &a->metadata_listener, &metadata_events, a);
-    } else if (!strcmp(type, PW_TYPE_INTERFACE_Port)) {
+    }
+    else if (!strcmp(type, PW_TYPE_INTERFACE_Port))
+    {
         const char *node = spa_dict_lookup(props, PW_KEY_NODE_ID);
         const char *dir = spa_dict_lookup(props, PW_KEY_PORT_DIRECTION);
         const char *mon = spa_dict_lookup(props, PW_KEY_PORT_MONITOR);
@@ -358,7 +379,8 @@ static void on_global_remove(void *ud, uint32_t id)
     if (a->metadata && a->metadata_id == id)
         metadata_free(a);
     spa_list_for_each_safe(in, it, &a->inputs, link)
-        if (in->id == id) {
+        if (in->id == id)
+        {
             spa_list_remove(&in->link);
             free(in);
         }
@@ -366,7 +388,8 @@ static void on_global_remove(void *ud, uint32_t id)
         if (l->out == id || l->in == id)
             link_free(l);
     spa_list_for_each_safe(p, pt, &a->ports, link)
-        if (p->id == id) {
+        if (p->id == id)
+        {
             spa_list_remove(&p->link);
             free(p);
         }
@@ -410,16 +433,19 @@ static void on_process(void *ud)
     if (tm.now && tm.rate.denom)
         end -= tm.delay * CB_NS * tm.rate.num / tm.rate.denom;
 
-    while ((b = pw_stream_dequeue_buffer(t->stream))) {
+    while ((b = pw_stream_dequeue_buffer(t->stream)))
+    {
         struct spa_data *d = &b->buffer->datas[0];
-        if (d->data && d->chunk->offset <= d->maxsize) {
+        if (d->data && d->chunk->offset <= d->maxsize)
+        {
             uint32_t bytes = SPA_MIN(d->chunk->size, d->maxsize - d->chunk->offset);
             int64_t n = bytes / FRAME_BYTES;
             chunk c = { .frames = n, .ts = end - n * CB_NS / CB_RATE };
             uint32_t at;
             int32_t used = spa_ringbuffer_get_write_index(&t->ring, &at);
             bytes = (uint32_t)n * FRAME_BYTES;
-            if (n && used >= 0 && used + sizeof c + bytes <= RING_BYTES) {
+            if (n && used >= 0 && used + sizeof c + bytes <= RING_BYTES)
+            {
                 spa_ringbuffer_write_data(&t->ring, t->mem, RING_BYTES, at % RING_BYTES, &c,
                                           sizeof c);
                 spa_ringbuffer_write_data(&t->ring, t->mem, RING_BYTES,
@@ -436,15 +462,18 @@ static void on_process(void *ud)
 static void on_timer(void *ud, uint64_t expirations)
 {
     cb_pw_audio *a = ud;
-    for (int i = 0; i < a->cfg->n_tracks; i++) {
+    for (int i = 0; i < a->cfg->n_tracks; i++)
+    {
         track *t = &a->tracks[i];
         uint32_t at;
-        while (spa_ringbuffer_get_read_index(&t->ring, &at) >= (int32_t)sizeof(chunk)) {
+        while (spa_ringbuffer_get_read_index(&t->ring, &at) >= (int32_t)sizeof(chunk))
+        {
             chunk c;
             float pcm[1024 * CB_CHANNELS];
             spa_ringbuffer_read_data(&t->ring, t->mem, RING_BYTES, at % RING_BYTES, &c, sizeof c);
             at += sizeof c;
-            for (int64_t done = 0; done < c.frames;) {
+            for (int64_t done = 0; done < c.frames;)
+            {
                 int n = (int)SPA_MIN(c.frames - done, 1024);
                 spa_ringbuffer_read_data(&t->ring, t->mem, RING_BYTES, at % RING_BYTES, pcm,
                                          n * FRAME_BYTES);
@@ -481,11 +510,14 @@ static int track_start(cb_pw_audio *a, int i)
     pw_properties_setf(p, PW_KEY_NODE_NAME, "trophy-clips.%s", c->name);
     pw_properties_setf(p, PW_KEY_NODE_DESCRIPTION, "Trophy: %s", c->name);
     enum pw_stream_flags flags = PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS;
-    if (routed(c->source)) {
+    if (routed(c->source))
+    {
         /* Tell the session manager to leave this one alone. */
         pw_properties_set(p, PW_KEY_NODE_AUTOCONNECT, "false");
         pw_properties_set(p, PW_KEY_NODE_ALWAYS_PROCESS, "true");
-    } else {
+    }
+    else
+    {
         flags |= PW_STREAM_FLAG_AUTOCONNECT;
         if (c->source == CB_SRC_DESKTOP || c->source == CB_SRC_ALL)
             pw_properties_set(p, PW_KEY_STREAM_CAPTURE_SINK, "true");
@@ -500,9 +532,9 @@ static int track_start(cb_pw_audio *a, int i)
     uint8_t buf[512];
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buf, sizeof buf);
     const struct spa_pod *fmt = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat,
-        &SPA_AUDIO_INFO_RAW_INIT(.format = SPA_AUDIO_FORMAT_F32, .rate = CB_RATE,
-                                 .channels = CB_CHANNELS,
-                                 .position = { SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR }));
+                                                           &SPA_AUDIO_INFO_RAW_INIT(.format = SPA_AUDIO_FORMAT_F32, .rate = CB_RATE,
+                                                                                    .channels = CB_CHANNELS,
+                                                                                    .position = { SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR }));
     return pw_stream_connect(t->stream, PW_DIRECTION_INPUT, PW_ID_ANY, flags, &fmt, 1);
 }
 
@@ -520,11 +552,13 @@ cb_pw_audio *cb_pw_audio_start(struct pw_core *core, const cb_config *cfg, cb_re
     spa_list_init(&a->inputs);
     cb_config_load_pools(cfg, a->pools);
 
-    if (rec) {
+    if (rec)
+    {
         struct timespec every = { 0, DRAIN_NS };
         a->loop = pw_context_get_main_loop(pw_core_get_context(core));
         a->timer = pw_loop_add_timer(a->loop, on_timer, a);
-        if (!a->timer) {
+        if (!a->timer)
+        {
             cb_pw_audio_stop(&a);
             return NULL;
         }
@@ -532,17 +566,21 @@ cb_pw_audio *cb_pw_audio_start(struct pw_core *core, const cb_config *cfg, cb_re
     }
 
     bool any_routed = !rec;
-    for (int i = 0; i < cfg->n_tracks && rec; i++) {
+    for (int i = 0; i < cfg->n_tracks && rec; i++)
+    {
         any_routed |= routed(cfg->tracks[i].source) || cfg->tracks[i].source == CB_SRC_ALL;
-        if (track_start(a, i) < 0) {
+        if (track_start(a, i) < 0)
+        {
             LOGE("track %s: cannot create a PipeWire stream", cfg->tracks[i].name);
             cb_pw_audio_stop(&a);
             return NULL;
         }
     }
-    if (any_routed) {
+    if (any_routed)
+    {
         a->registry = pw_core_get_registry(core, PW_VERSION_REGISTRY, 0);
-        if (!a->registry) {
+        if (!a->registry)
+        {
             cb_pw_audio_stop(&a);
             return NULL;
         }
@@ -569,14 +607,17 @@ void cb_pw_audio_stop(cb_pw_audio **pa)
     spa_list_for_each_safe(in, it, &a->inputs, link)
         free(in);
     metadata_free(a);
-    if (a->registry) {
+    if (a->registry)
+    {
         spa_hook_remove(&a->listener);
         pw_proxy_destroy((struct pw_proxy *)a->registry);
     }
     if (a->timer)
         pw_loop_destroy_source(a->loop, a->timer);
-    for (int i = 0; i < CB_MAX_TRACKS; i++) {
-        if (a->tracks[i].stream) {
+    for (int i = 0; i < CB_MAX_TRACKS; i++)
+    {
+        if (a->tracks[i].stream)
+        {
             spa_hook_remove(&a->tracks[i].listener);
             pw_stream_destroy(a->tracks[i].stream);
         }
@@ -598,7 +639,8 @@ void cb_pw_audio_each_app(cb_pw_audio *a, void (*cb)(const char *, const char *,
 void cb_pw_audio_game(cb_pw_audio *a, const cb_pool *games, cb_focus *f)
 {
     app_node *n;
-    spa_list_for_each(n, &a->apps, link) {
+    spa_list_for_each(n, &a->apps, link)
+    {
         const char *names[] = { cb_app_identity(n->app, n->binary, n->node), n->app, n->binary,
                                 n->node };
         cb_focus_set(f, games, names, 4, "", false);

@@ -5,9 +5,16 @@
 
 #include <stddef.h>
 
-enum { CB_MOD_CTRL = 1, CB_MOD_ALT = 2, CB_MOD_SHIFT = 4, CB_MOD_META = 8 };
+enum
+{
+    CB_MOD_CTRL = 1,
+    CB_MOD_ALT = 2,
+    CB_MOD_SHIFT = 4,
+    CB_MOD_META = 8
+};
 
-typedef struct {
+typedef struct
+{
     unsigned mods;
     char key[16]; /* one ASCII character (letters in upper case), or a name such as F9 */
 } cb_hotkey;

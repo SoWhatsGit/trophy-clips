@@ -15,9 +15,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum { IN_BGR0, IN_VAAPI, IN_YUV420P, IN_NV12 } input_kind;
+typedef enum
+{
+    IN_BGR0,
+    IN_VAAPI,
+    IN_YUV420P,
+    IN_NV12
+} input_kind;
 
-typedef struct {
+typedef struct
+{
     const char *codec, *family, *name;
     input_kind input;
     const char *opts; /* encoder private options */
@@ -47,7 +54,8 @@ static const candidate candidates[] = {
 };
 #define N_CAND (int)(sizeof candidates / sizeof *candidates)
 
-struct cb_venc {
+struct cb_venc
+{
     const candidate *cand;
     AVCodecContext *ctx;
     AVBufferRef *hw_dev;
@@ -75,20 +83,24 @@ static int graph_open(cb_venc *v, const AVFrame *in, int out_w, int out_h)
 
     snprintf(args, sizeof args,
              "video_size=%dx%d:pix_fmt=%d:time_base=1/1000000:pixel_aspect=1/1:"
-             "colorspace=%d:range=%d", in->width, in->height, in->format,
+             "colorspace=%d:range=%d",
+             in->width, in->height, in->format,
              in->colorspace, in->color_range);
-    switch (v->cand->input) {
+    switch (v->cand->input)
+    {
     case IN_BGR0:
         snprintf(desc, sizeof desc, "scale=%d:%d:flags=bilinear,format=bgr0", out_w, out_h);
         break;
     case IN_VAAPI:
         snprintf(desc, sizeof desc, "hwupload,scale_vaapi=w=%d:h=%d:format=nv12:"
-                 "out_color_matrix=bt709:out_range=tv", out_w, out_h);
+                                    "out_color_matrix=bt709:out_range=tv",
+                 out_w, out_h);
         break;
     case IN_YUV420P:
     case IN_NV12:
         snprintf(desc, sizeof desc, "scale=%d:%d:flags=bilinear:out_color_matrix=bt709:"
-                 "out_range=tv,format=%s", out_w, out_h,
+                                    "out_range=tv,format=%s",
+                 out_w, out_h,
                  v->cand->input == IN_NV12 ? "nv12" : "yuv420p");
         break;
     }
@@ -120,7 +132,8 @@ static int graph_open(cb_venc *v, const AVFrame *in, int out_w, int out_h)
     avfilter_inout_free(&outs);
     if (r >= 0)
         r = avfilter_graph_config(v->graph, NULL);
-    if (r < 0) {
+    if (r < 0)
+    {
         graph_free(v);
         return r;
     }
@@ -130,7 +143,9 @@ static int graph_open(cb_venc *v, const AVFrame *in, int out_w, int out_h)
     return 0;
 }
 
-static void no_free(void *opaque, uint8_t *data) { }
+static void no_free(void *opaque, uint8_t *data)
+{
+}
 
 /* The encoder takes this layout as is: only copy it out of capture memory. */
 static int copy_frame(cb_venc *v, const AVFrame *in, AVFrame *out)
@@ -157,7 +172,8 @@ int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out)
     if (v->cand->input == IN_BGR0 && !resized && in->format == AV_PIX_FMT_BGR0)
         return copy_frame(v, in, out);
 
-    if (!v->graph || in->width != v->in_w || in->height != v->in_h || in->format != v->in_fmt) {
+    if (!v->graph || in->width != v->in_w || in->height != v->in_h || in->format != v->in_fmt)
+    {
         if (resized)
             LOGI("scaling %dx%d capture to %dx%d", in->width, in->height,
                  v->ctx->width, v->ctx->height);
@@ -215,7 +231,8 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     if (cfg->max_mb) /* all that memory would be a waste */
         kbps = FFMIN(kbps, FFMAX(cb_config_plenty_kbps(w, h, cfg->fps) * 4 / 3, 20000));
     x->bit_rate = kbps * 1000LL;
-    if (strcmp(c->name, "libsvtav1")) { /* which only takes a maximum in CRF mode */
+    if (strcmp(c->name, "libsvtav1"))
+    { /* which only takes a maximum in CRF mode */
         x->rc_max_rate = x->bit_rate * 3 / 2;
         x->rc_buffer_size = (int)FFMIN(x->bit_rate * 2, INT32_MAX);
     }
@@ -226,15 +243,16 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     x->color_primaries = AVCOL_PRI_BT709;
     x->color_trc = AVCOL_TRC_BT709;
     x->color_range = AVCOL_RANGE_MPEG;
-    x->pix_fmt = c->input == IN_BGR0 ? AV_PIX_FMT_BGR0
+    x->pix_fmt = c->input == IN_BGR0  ? AV_PIX_FMT_BGR0
                : c->input == IN_VAAPI ? AV_PIX_FMT_VAAPI
-               : c->input == IN_NV12 ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
+               : c->input == IN_NV12  ? AV_PIX_FMT_NV12
+                                      : AV_PIX_FMT_YUV420P;
 
-    if (c->input == IN_VAAPI) {
+    if (c->input == IN_VAAPI)
+    {
         /* The encoder needs the pool its frames will come from, so set up the
          * converter first. */
-        AVFrame probe = { .width = w, .height = h, .format = AV_PIX_FMT_BGR0,
-                          .colorspace = AVCOL_SPC_RGB, .color_range = AVCOL_RANGE_JPEG };
+        AVFrame probe = { .width = w, .height = h, .format = AV_PIX_FMT_BGR0, .colorspace = AVCOL_SPC_RGB, .color_range = AVCOL_RANGE_JPEG };
         if ((r = graph_open(v, &probe, x->width, x->height)) < 0)
             return r;
         x->hw_frames_ctx = av_buffer_ref(av_buffersink_get_hw_frames_ctx(v->sink));
@@ -267,8 +285,10 @@ static int open_candidate(cb_venc *v, const cb_config *cfg, const candidate *c, 
     int level = av_log_get_level();
     if (cb_log_level < CB_DEBUG) /* failing is routine while looking around */
         av_log_set_level(AV_LOG_QUIET);
-    for (int d = 0; d < devs; d++) {
-        if ((r = try_open(v, cfg, c, w, h, gpu[d])) >= 0) {
+    for (int d = 0; d < devs; d++)
+    {
+        if ((r = try_open(v, cfg, c, w, h, gpu[d])) >= 0)
+        {
             if (c->input == IN_VAAPI)
                 LOGI("using the GPU at /dev/dri/renderD%d", gpu[d]);
             break;
@@ -279,7 +299,8 @@ static int open_candidate(cb_venc *v, const cb_config *cfg, const candidate *c, 
         cb_config less = *cfg;
         less.max_mb = 0;
         less.bitrate_kbps = 100000;
-        if (cfg->max_mb && r != AVERROR_ENCODER_NOT_FOUND && cb_config_video_kbps(cfg) > 100000) {
+        if (cfg->max_mb && r != AVERROR_ENCODER_NOT_FOUND && cb_config_video_kbps(cfg) > 100000)
+        {
             if ((r = try_open(v, &less, c, w, h, gpu[d])) >= 0)
                 break;
             reset(v);
@@ -302,15 +323,18 @@ static bool wanted(const cb_config *cfg, const candidate *c)
 cb_venc *cb_venc_open(const cb_config *cfg, int w, int h)
 {
     cb_venc *v = calloc(1, sizeof *v);
-    if (!v || !(v->pkt = av_packet_alloc())) {
+    if (!v || !(v->pkt = av_packet_alloc()))
+    {
         free(v);
         return NULL;
     }
     /* If the recording is the clip, the format that looks best at its size, but
      * AV1 last: not every video editor opens it. */
-    if (!strcmp(cfg->save_codec, "copy") && !strcmp(cfg->codec, "auto")) {
+    if (!strcmp(cfg->save_codec, "copy") && !strcmp(cfg->codec, "auto"))
+    {
         static const char *const best[] = { "hevc", "h264", "av1" };
-        for (int k = 0; k < 3; k++) {
+        for (int k = 0; k < 3; k++)
+        {
             cb_config one = *cfg;
             strcpy(one.codec, best[k]);
             for (int i = 0; i < N_CAND; i++)
@@ -342,8 +366,14 @@ void cb_venc_free(cb_venc **pv)
     *pv = NULL;
 }
 
-const char *cb_venc_name(const cb_venc *v) { return v->cand->name; }
-const AVCodecContext *cb_venc_ctx(const cb_venc *v) { return v->ctx; }
+const char *cb_venc_name(const cb_venc *v)
+{
+    return v->cand->name;
+}
+const AVCodecContext *cb_venc_ctx(const cb_venc *v)
+{
+    return v->ctx;
+}
 
 int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, bool key, cb_ring *ring)
 {
@@ -351,7 +381,8 @@ int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, bool key, cb_ring *ring)
     f->duration = 1;
     f->pict_type = key ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
     int r = avcodec_send_frame(v->ctx, f);
-    while (r >= 0) {
+    while (r >= 0)
+    {
         r = avcodec_receive_packet(v->ctx, v->pkt);
         if (r == AVERROR(EAGAIN))
             return 0;
@@ -367,7 +398,8 @@ int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, bool key, cb_ring *ring)
 
 void cb_venc_list(const cb_config *cfg, void (*cb)(const char *, const char *, int))
 {
-    for (int i = 0; i < N_CAND; i++) {
+    for (int i = 0; i < N_CAND; i++)
+    {
         cb_venc v = { 0 };
         int ok = open_candidate(&v, cfg, &candidates[i], 1920, 1080) >= 0;
         reset(&v);

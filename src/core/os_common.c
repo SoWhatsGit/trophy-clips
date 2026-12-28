@@ -37,7 +37,8 @@ void cb_local_time(struct tm *t)
 const char *cb_strcasestr(const char *hay, const char *needle)
 {
     size_t n = strlen(needle);
-    for (; strlen(hay) >= n; hay++) {
+    for (; strlen(hay) >= n; hay++)
+    {
         size_t i = 0;
         while (i < n && tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i]))
             i++;
@@ -49,7 +50,8 @@ const char *cb_strcasestr(const char *hay, const char *needle)
 
 int cb_ipc_parse(char *text, size_t len, char *reply, size_t n)
 {
-    if (!len) {
+    if (!len)
+    {
 #ifdef _WIN32
         snprintf(reply, n, "the recorder is starting");
 #else

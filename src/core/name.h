@@ -9,8 +9,9 @@
 
 /* The game that was on the screen when a clip was saved. Both are empty if it
  * was something else: nobody wants a clip called after their browser. */
-typedef struct {
-    char app[CB_APP_NAME];  /* its program, without .exe */
+typedef struct
+{
+    char app[CB_APP_NAME]; /* its program, without .exe */
     /* Its name, from the window's title: many games share a program, such as
      * hl2.exe, and would share a folder. */
     char game[CB_APP_NAME];

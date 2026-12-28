@@ -25,12 +25,15 @@ void cb_cursor_draw(const cb_cursor *c, uint8_t *px, int stride, int w, int h, i
     int x0, y0, x1, y1;
     if (!visible(c, w, h, x, y, &x0, &y0, &x1, &y1))
         return;
-    for (int j = y0; j < y1; j++) {
+    for (int j = y0; j < y1; j++)
+    {
         uint8_t *d = px + (ptrdiff_t)(y + j) * stride + (ptrdiff_t)(x + x0) * 4;
         const uint8_t *row = c->data + (size_t)j * c->stride;
         memcpy(under + ((size_t)j * c->w + x0) * 4, d, (size_t)(x1 - x0) * 4);
-        for (int i = x0; i < x1; i++, d += 4) {
-            if (c->type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME) {
+        for (int i = x0; i < x1; i++, d += 4)
+        {
+            if (c->type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME)
+            {
                 /* an AND mask, and below it an XOR mask */
                 int bit = 0x80 >> (i & 7);
                 int keep = row[i >> 3] & bit;
@@ -40,10 +43,13 @@ void cb_cursor_draw(const cb_cursor *c, uint8_t *px, int stride, int w, int h, i
                 continue;
             }
             const uint8_t *s = row + (size_t)i * 4;
-            if (c->type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR) {
+            if (c->type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR)
+            {
                 for (int k = 0; k < 3; k++)
                     d[k] = s[3] ? d[k] ^ s[k] : s[k];
-            } else {
+            }
+            else
+            {
                 for (int k = 0; k < 3; k++)
                     d[k] = (uint8_t)((s[k] * s[3] + d[k] * (255 - s[3]) + 127) / 255);
             }

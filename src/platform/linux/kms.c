@@ -29,7 +29,8 @@ extern char **environ;
 
 #define SLOTS 2 /* pictures on their way from the GPU */
 
-struct cb_kms {
+struct cb_kms
+{
     const cb_config *cfg;
     cb_recorder *rec;
     cb_thread thread;
@@ -96,7 +97,8 @@ static int start_helper(cb_kms *k)
     posix_spawn_file_actions_destroy(&fa);
     if (end >= 0)
         close(end);
-    if (e) {
+    if (e)
+    {
         k->helper = 0;
         close(sv[0]);
         return -e;
@@ -114,19 +116,20 @@ static void drop_fds(cb_kms *k)
 /* Asks what is on the screen; 0 or a negative errno. */
 static int look(cb_kms *k)
 {
-    union {
+    union
+    {
         char buf[CMSG_SPACE(CB_KMS_FDS * sizeof(int))];
         struct cmsghdr align;
     } c;
     struct iovec io = { &k->re, sizeof k->re };
-    struct msghdr m = { .msg_iov = &io, .msg_iovlen = 1, .msg_control = c.buf,
-                        .msg_controllen = sizeof c.buf };
+    struct msghdr m = { .msg_iov = &io, .msg_iovlen = 1, .msg_control = c.buf, .msg_controllen = sizeof c.buf };
     drop_fds(k);
     if (send(k->sock, &k->want, sizeof k->want, MSG_NOSIGNAL) != sizeof k->want)
         return -EPIPE;
     ssize_t n = recvmsg(k->sock, &m, MSG_CMSG_CLOEXEC);
     for (struct cmsghdr *h = n > 0 ? CMSG_FIRSTHDR(&m) : NULL; h; h = CMSG_NXTHDR(&m, h))
-        if (h->cmsg_level == SOL_SOCKET && h->cmsg_type == SCM_RIGHTS) {
+        if (h->cmsg_level == SOL_SOCKET && h->cmsg_type == SCM_RIGHTS)
+        {
             k->n_fds = (uint32_t)((h->cmsg_len - CMSG_LEN(0)) / sizeof(int));
             memcpy(k->fds, CMSG_DATA(h), k->n_fds * sizeof(int));
         }
@@ -142,12 +145,14 @@ static int look(cb_kms *k)
 static void primary_monitor(char *name, size_t n)
 {
     xcb_connection_t *c = xcb_connect(NULL, NULL);
-    if (!xcb_connection_has_error(c)) {
+    if (!xcb_connection_has_error(c))
+    {
         xcb_window_t root = xcb_setup_roots_iterator(xcb_get_setup(c)).data->root;
         xcb_randr_get_output_primary_reply_t *p = xcb_randr_get_output_primary_reply(
             c, xcb_randr_get_output_primary(c, root), NULL);
         xcb_randr_get_output_info_reply_t *o = p && p->output ? xcb_randr_get_output_info_reply(
-            c, xcb_randr_get_output_info(c, p->output, 0), NULL) : NULL;
+                                                                    c, xcb_randr_get_output_info(c, p->output, 0), NULL)
+                                                              : NULL;
         if (o)
             snprintf(name, n, "%.*s", xcb_randr_get_output_info_name_length(o),
                      (const char *)xcb_randr_get_output_info_name(o));
@@ -161,8 +166,8 @@ static void primary_monitor(char *name, size_t n)
 
 static const char vertex[] =
     "#version 300 es\n"
-    "uniform vec4 pos;\n"  /* left, top, right, bottom in clip space */
-    "uniform mat3 src;\n"  /* corner of the quad -> texture */
+    "uniform vec4 pos;\n" /* left, top, right, bottom in clip space */
+    "uniform mat3 src;\n" /* corner of the quad -> texture */
     "out vec2 uv;\n"
     "void main() {\n"
     "  vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n"
@@ -187,7 +192,8 @@ static GLuint compile(GLenum type, const char *src)
     glShaderSource(s, 1, &src, NULL);
     glCompileShader(s);
     glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
+    if (!ok)
+    {
         glGetShaderInfoLog(s, sizeof log, NULL, log);
         LOGW("shader: %s", log);
     }
@@ -234,7 +240,8 @@ static int gpu_open(cb_kms *k)
 
 static void gpu_close(cb_kms *k)
 {
-    if (k->dpy) {
+    if (k->dpy)
+    {
         eglMakeCurrent(k->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (k->ctx)
             eglDestroyContext(k->dpy, k->ctx); /* and everything in it */
@@ -256,7 +263,8 @@ static int resize(cb_kms *k, int w, int h)
     glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
     glBindFramebuffer(GL_FRAMEBUFFER, k->fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, k->target, 0);
-    for (int i = 0; i < SLOTS; i++) {
+    for (int i = 0; i < SLOTS; i++)
+    {
         k->ts[i] = 0;
         glBindBuffer(GL_PIXEL_PACK_BUFFER, k->pbo[i]);
         glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)w * h * 4, NULL, GL_STREAM_READ);
@@ -280,13 +288,15 @@ static EGLImageKHR import(cb_kms *k, const cb_kms_layer *l)
     a[n++] = EGL_WIDTH, a[n++] = (EGLint)l->w;
     a[n++] = EGL_HEIGHT, a[n++] = (EGLint)l->h;
     a[n++] = EGL_LINUX_DRM_FOURCC_EXT, a[n++] = (EGLint)l->fourcc;
-    for (uint32_t i = 0; i < l->n_planes && i < 4; i++) {
+    for (uint32_t i = 0; i < l->n_planes && i < 4; i++)
+    {
         if (l->fd[i] >= k->n_fds)
             return EGL_NO_IMAGE_KHR;
         a[n++] = names[i][0], a[n++] = k->fds[l->fd[i]];
         a[n++] = names[i][1], a[n++] = (EGLint)l->offset[i];
         a[n++] = names[i][2], a[n++] = (EGLint)l->pitch[i];
-        if (l->modifier != DRM_FORMAT_MOD_INVALID) {
+        if (l->modifier != DRM_FORMAT_MOD_INVALID)
+        {
             a[n++] = names[i][3], a[n++] = (EGLint)(l->modifier & 0xffffffff);
             a[n++] = names[i][4], a[n++] = (EGLint)(l->modifier >> 32);
         }
@@ -345,7 +355,8 @@ static void deliver(cb_kms *k, int slot)
         return;
     glBindBuffer(GL_PIXEL_PACK_BUFFER, k->pbo[slot]);
     void *px = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)size, GL_MAP_READ_BIT);
-    if (px) {
+    if (px)
+    {
         AVFrame *f = k->frame;
         f->width = k->w;
         f->height = k->h;
@@ -376,7 +387,8 @@ static int take_picture(cb_kms *k, int64_t ts)
     glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(k->prog);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); /* colours come multiplied already */
-    for (uint32_t i = 0; i < re->n_layers; i++) {
+    for (uint32_t i = 0; i < re->n_layers; i++)
+    {
         if (re->layers[i].cursor && !k->cfg->cursor)
             continue;
         if (drawn)
@@ -403,31 +415,37 @@ static void *kms_thread(void *arg)
     int64_t due = cb_now_ns(), every = CB_NS / k->cfg->fps;
     int bad = 0;
     cb_thread_urgent();
-    if (!eglMakeCurrent(k->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, k->ctx)) {
+    if (!eglMakeCurrent(k->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, k->ctx))
+    {
         cb_recorder_fail(k->rec, "screen capture: lost the GPU");
         return NULL;
     }
-    while (!k->stop) {
+    while (!k->stop)
+    {
         int64_t now = cb_now_ns();
-        if (due > now) {
+        if (due > now)
+        {
             struct timespec ts = { (due - now) / CB_NS, (due - now) % CB_NS };
             nanosleep(&ts, NULL);
         }
         due = SPA_MAX(due + every, cb_now_ns() - every);
         now = cb_now_ns();
         int r = look(k);
-        if (r == -EPIPE || r == -EPROTO || r == -EPERM) {
+        if (r == -EPIPE || r == -EPROTO || r == -EPERM)
+        {
             cb_recorder_fail(k->rec, "screen capture: the helper trophy-clips-kms stopped working");
             break;
         }
         /* Off, or being set up differently: the last picture stays. */
-        if (r < 0) {
+        if (r < 0)
+        {
             due = cb_now_ns() + 100 * 1000000LL;
             continue;
         }
         bad = take_picture(k, now) ? bad + 1 : 0;
         drop_fds(k);
-        if (bad == 3 * k->cfg->fps) {
+        if (bad == 3 * k->cfg->fps)
+        {
             cb_recorder_fail(k->rec, "screen capture: the GPU cannot read the screen any more");
             break;
         }
@@ -445,20 +463,22 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
     k->rec = rec;
     k->sock = k->card = -1;
     int r = start_helper(k);
-    if (r < 0) {
-        snprintf(err, errn, r == -ENOENT ? "the helper trophy-clips-kms is not installed"
-                                         : "cannot start the helper trophy-clips-kms");
+    if (r < 0)
+    {
+        snprintf(err, errn, r == -ENOENT ? "the helper trophy-clips-kms is not installed" : "cannot start the helper trophy-clips-kms");
         goto fail;
     }
     snprintf(k->want.monitor, sizeof k->want.monitor, "%s", cfg->monitor);
     if (!*cfg->monitor)
         primary_monitor(k->want.monitor, sizeof k->want.monitor);
     r = look(k);
-    if (r == -ENODATA && !*cfg->monitor && *k->want.monitor) {
+    if (r == -ENODATA && !*cfg->monitor && *k->want.monitor)
+    {
         *k->want.monitor = 0; /* the X server uses other names */
         r = look(k);
     }
-    if (r < 0) {
+    if (r < 0)
+    {
         if (r == -EPERM)
             snprintf(err, errn, "the helper trophy-clips-kms lacks its permission");
         else if (r == -ENODATA && *cfg->monitor)
@@ -471,13 +491,15 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
     if (k->re.monitors > 1 && !*k->want.monitor)
         LOGW("recording %s; set `monitor` to choose another", k->re.monitor);
     snprintf(k->want.monitor, sizeof k->want.monitor, "%s", k->re.monitor); /* stay with it */
-    if (!(k->frame = av_frame_alloc()) || gpu_open(k) || resize(k, k->re.w, k->re.h)) {
+    if (!(k->frame = av_frame_alloc()) || gpu_open(k) || resize(k, k->re.w, k->re.h))
+    {
         snprintf(err, errn, "cannot use the GPU %s", k->re.render_node);
         goto fail;
     }
     /* See whether it works at all while the portal is still an option. */
     bool works = true;
-    for (uint32_t i = 0; i < k->re.n_layers; i++) {
+    for (uint32_t i = 0; i < k->re.n_layers; i++)
+    {
         EGLImageKHR img = import(k, &k->re.layers[i]);
         if (img != EGL_NO_IMAGE_KHR)
             k->destroy_image(k->dpy, img);
@@ -486,11 +508,13 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
     }
     drop_fds(k);
     eglMakeCurrent(k->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-    if (!works) {
+    if (!works)
+    {
         snprintf(err, errn, "this GPU cannot read the screen's format");
         goto fail;
     }
-    if (cb_thread_start(&k->thread, kms_thread, k, "screen")) {
+    if (cb_thread_start(&k->thread, kms_thread, k, "screen"))
+    {
         snprintf(err, errn, "could not start a thread");
         goto fail;
     }

@@ -22,8 +22,10 @@
 
 static int failures;
 #define CHECK(x) \
-    do { \
-        if (!(x)) { \
+    do \
+    { \
+        if (!(x)) \
+        { \
             fprintf(stderr, "%s:%d: failed: %s\n", __FILE__, __LINE__, #x); \
             failures++; \
         } \
@@ -45,7 +47,8 @@ static void push(cb_ring *r, int stream, int64_t pts, int rate, bool key, int si
 /* 10 fps, a keyframe each second, and 20 ms audio packets */
 static void fill(cb_ring *r, int seconds, int size)
 {
-    for (int f = 0; f < seconds * 10; f++) {
+    for (int f = 0; f < seconds * 10; f++)
+    {
         for (int a = 0; a < 5; a++)
             push(r, 1, (f * 5 + a) * 960, 48000, true, 10);
         push(r, 0, f, 10, f % 10 == 0, size);
@@ -73,11 +76,15 @@ static void test_ring(void)
     CHECK(s.start == 890 && s.start_tb.den == 10);
     int video = 0, audio = 0;
     int64_t first_audio = INT64_MAX;
-    for (int i = 0; i < s.n; i++) {
-        if (s.pkts[i]->stream_index == 0) {
+    for (int i = 0; i < s.n; i++)
+    {
+        if (s.pkts[i]->stream_index == 0)
+        {
             if (!video++)
                 CHECK(s.pkts[i]->flags & AV_PKT_FLAG_KEY);
-        } else {
+        }
+        else
+        {
             audio++;
             if (s.pkts[i]->pts < first_audio)
                 first_audio = s.pkts[i]->pts;
@@ -203,7 +210,8 @@ static void test_pool(void)
 static void test_holes(void)
 {
     AVPacket *p[3];
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 3; i++)
+    {
         p[i] = av_packet_alloc();
         p[i]->pts = i;
         p[i]->duration = 1;
@@ -227,7 +235,8 @@ static void test_config(void)
     char err[256];
     cb_config_defaults(&c);
     CHECK(cb_config_parse(&c, "# comment\n\nseconds = 30\n codec=hevc \ntrack = music = app:spotify\n"
-                              "track = voice=app: Discord , mumble\ntrack=others=rest", err, sizeof err) == 0);
+                              "track = voice=app: Discord , mumble\ntrack=others=rest",
+                          err, sizeof err) == 0);
     CHECK(c.seconds == 30 && !strcmp(c.codec, "hevc") && c.n_extra == 3);
     CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 6);
     CHECK(c.tracks[0].source == CB_SRC_ALL && c.tracks[1].source == CB_SRC_POOL &&
@@ -260,13 +269,16 @@ static void test_config(void)
     CHECK(!memcmp(&d.extra[1], &c.extra[1], sizeof d.extra[1]));
     remove("test_config.tmp");
 
+    /* clang-format off */
     static const char *const bad[] = {
         "seconds=0", "seconds=abc", "seconds", "nonsense=1", "codec=vp8", "track=x",
         "track=x=app", "track=x=foo", "track==rest", "track=a=rest\ntrack=a=desktop", "track=mic=mic", "track=mix=desktop",
         "audio=stereo",
         "container=avi", "name=", "name=a/b", "name={foo}", "game_folders=1", "save_effort=huge", "save_passes=10", "fps=99999999999999999999",
     };
-    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+    /* clang-format on */
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+    {
         cb_config_defaults(&c);
         err[0] = 0;
         CHECK(cb_config_parse(&c, bad[i], err, sizeof err) == -1 && err[0]);
@@ -318,15 +330,23 @@ static void test_bitrate(void)
 
 static void test_hotkey(void)
 {
-    static const struct { const char *in, *xdg; } good[] = {
-        { "Alt+`", "ALT+grave" }, { "ctrl+shift+f9", "CTRL+SHIFT+F9" }, { "Meta+S", "LOGO+s" },
-        { "F12", "F12" }, { "Ctrl+Alt+PgUp", "CTRL+ALT+Prior" }, { "Alt+-", "ALT+minus" },
+    static const struct
+    {
+        const char *in, *xdg;
+    } good[] = {
+        { "Alt+`", "ALT+grave" },
+        { "ctrl+shift+f9", "CTRL+SHIFT+F9" },
+        { "Meta+S", "LOGO+s" },
+        { "F12", "F12" },
+        { "Ctrl+Alt+PgUp", "CTRL+ALT+Prior" },
+        { "Alt+-", "ALT+minus" },
         { "Print", "Print" },
     };
     static const char *const bad[] = { "S", "Shift+S", "Alt+", "Alt", "F25", "Ctrl+Foo", "+" };
     char err[200], out[64];
     cb_hotkey h;
-    for (size_t i = 0; i < sizeof good / sizeof *good; i++) {
+    for (size_t i = 0; i < sizeof good / sizeof *good; i++)
+    {
         CHECK(cb_hotkey_parse(&h, good[i].in, err, sizeof err) == 1);
         cb_hotkey_xdg(&h, out, sizeof out);
         CHECK(!strcmp(out, good[i].xdg));
@@ -338,8 +358,7 @@ static void test_hotkey(void)
 
 static void check_name(const char *pattern, const cb_focus *f, const char *want)
 {
-    struct tm t = { .tm_year = 126, .tm_mon = 11, .tm_mday = 7, .tm_hour = 8, .tm_min = 24,
-                    .tm_sec = 3, .tm_isdst = -1 };
+    struct tm t = { .tm_year = 126, .tm_mon = 11, .tm_mday = 7, .tm_hour = 8, .tm_min = 24, .tm_sec = 3, .tm_isdst = -1 };
     char out[121];
     cb_name_expand(pattern, &t, f, out, sizeof out);
     if (strcmp(out, want))
@@ -376,11 +395,17 @@ static void test_name(void)
 
     static const char *const clean[][2] = {
         { "Counter-Strike: Global Offensive", "Counter-Strike Global Offensive" },
-        { "../../etc/passwd", "etc passwd" }, { "..", "" }, { " a.\n", "a" }, { "nul", "_nul" },
-        { "COM1.x", "_COM1.x" }, { "Console", "Console" }, { "a\xff\xc3(b", "a (b" },
+        { "../../etc/passwd", "etc passwd" },
+        { "..", "" },
+        { " a.\n", "a" },
+        { "nul", "_nul" },
+        { "COM1.x", "_COM1.x" },
+        { "Console", "Console" },
+        { "a\xff\xc3(b", "a (b" },
         { "\xc3\x89t\xc3\xa9", "\xc3\x89t\xc3\xa9" },
     };
-    for (size_t i = 0; i < sizeof clean / sizeof *clean; i++) {
+    for (size_t i = 0; i < sizeof clean / sizeof *clean; i++)
+    {
         cb_name_clean(clean[i][0], out, sizeof out);
         CHECK(!strcmp(out, clean[i][1]));
     }
@@ -467,10 +492,17 @@ static void test_events(void)
     CHECK(cb_events_wait(-1, 2000) == CB_EV_SAVE);
 #ifndef _WIN32
     /* The desktop ends programs with SIGTERM or SIGHUP when logging out. */
-    static const struct { int sig, event; } signals[] = {
-        { SIGUSR1, CB_EV_SAVE }, { SIGTERM, CB_EV_QUIT }, { SIGHUP, CB_EV_QUIT }, { SIGINT, CB_EV_QUIT },
+    static const struct
+    {
+        int sig, event;
+    } signals[] = {
+        { SIGUSR1, CB_EV_SAVE },
+        { SIGTERM, CB_EV_QUIT },
+        { SIGHUP, CB_EV_QUIT },
+        { SIGINT, CB_EV_QUIT },
     };
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 4; i++)
+    {
         kill(getpid(), signals[i].sig);
         CHECK(cb_events_wait(-1, 2000) == signals[i].event);
     }

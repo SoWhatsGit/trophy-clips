@@ -17,11 +17,22 @@
 #define PATH "/org/freedesktop/portal/desktop"
 #define CAST "org.freedesktop.portal.ScreenCast"
 
-enum { SRC_MONITOR = 1 };
-enum { CURSOR_HIDDEN = 1, CURSOR_EMBEDDED = 2 };
-enum { PERSIST_UNTIL_REVOKED = 2 };
+enum
+{
+    SRC_MONITOR = 1
+};
+enum
+{
+    CURSOR_HIDDEN = 1,
+    CURSOR_EMBEDDED = 2
+};
+enum
+{
+    PERSIST_UNTIL_REVOKED = 2
+};
 
-struct cb_portal {
+struct cb_portal
+{
     sd_bus *bus;
     char *session;
     int counter;
@@ -70,7 +81,8 @@ static void token_store(const char *token)
 static int read_streams(cb_portal *p, sd_bus_message *m)
 {
     int r = sd_bus_message_enter_container(m, 'a', "(ua{sv})");
-    while (r > 0 && (r = sd_bus_message_enter_container(m, 'r', "ua{sv}")) > 0) {
+    while (r > 0 && (r = sd_bus_message_enter_container(m, 'r', "ua{sv}")) > 0)
+    {
         uint32_t id;
         if ((r = sd_bus_message_read(m, "u", &id)) < 0)
             return r;
@@ -89,23 +101,31 @@ static int on_response(sd_bus_message *m, void *ud, sd_bus_error *e)
     int r = sd_bus_message_read(m, "u", &p->code);
     if (r >= 0)
         r = sd_bus_message_enter_container(m, 'a', "{sv}");
-    while (r > 0 && (r = sd_bus_message_enter_container(m, 'e', "sv")) > 0) {
+    while (r > 0 && (r = sd_bus_message_enter_container(m, 'e', "sv")) > 0)
+    {
         const char *key, *sig, *s;
         if ((r = sd_bus_message_read(m, "s", &key)) < 0 ||
             (r = sd_bus_message_peek_type(m, NULL, &sig)) < 0 ||
             (r = sd_bus_message_enter_container(m, 'v', sig)) < 0)
             break;
-        if (!strcmp(key, "session_handle") && !strcmp(sig, "s")) {
+        if (!strcmp(key, "session_handle") && !strcmp(sig, "s"))
+        {
             r = sd_bus_message_read(m, "s", &s);
             free(p->session);
             p->session = r < 0 ? NULL : strdup(s);
-        } else if (!strcmp(key, "restore_token") && !strcmp(sig, "s")) {
+        }
+        else if (!strcmp(key, "restore_token") && !strcmp(sig, "s"))
+        {
             r = sd_bus_message_read(m, "s", &s);
             if (r >= 0)
                 snprintf(p->token, sizeof p->token, "%s", s);
-        } else if (!strcmp(key, "streams") && !strcmp(sig, "a(ua{sv})")) {
+        }
+        else if (!strcmp(key, "streams") && !strcmp(sig, "a(ua{sv})"))
+        {
             r = read_streams(p, m);
-        } else {
+        }
+        else
+        {
             r = sd_bus_message_skip(m, sig);
         }
         if (r < 0 || (r = sd_bus_message_exit_container(m)) < 0)
@@ -145,11 +165,15 @@ static int finish(cb_portal *p, sd_bus_message *m, sd_bus_slot *slot, const char
     sd_bus_error e = SD_BUS_ERROR_NULL;
     int r = sd_bus_call(p->bus, m, 0, &e, NULL);
     sd_bus_message_unref(m);
-    if (r < 0) {
+    if (r < 0)
+    {
         snprintf(err, errn, "screen capture portal: %s: %s", what,
                  e.message ? e.message : strerror(-r));
-    } else {
-        while (!p->done) {
+    }
+    else
+    {
+        while (!p->done)
+        {
             if ((r = sd_bus_process(p->bus, NULL)) < 0)
                 break;
             if (!r && (r = sd_bus_wait(p->bus, UINT64_MAX)) < 0 && r != -EINTR)
@@ -168,7 +192,12 @@ static int finish(cb_portal *p, sd_bus_message *m, sd_bus_slot *slot, const char
     return r < 0 ? -1 : 0;
 }
 
-#define TRY(x) do { if ((r = (x)) < 0) goto dbus_fail; } while (0)
+#define TRY(x) \
+    do \
+    { \
+        if ((r = (x)) < 0) \
+            goto dbus_fail; \
+    } while (0)
 
 cb_portal *cb_portal_open(bool cursor, int *fd, uint32_t *node, char *err, size_t errn)
 {
@@ -190,7 +219,8 @@ cb_portal *cb_portal_open(bool cursor, int *fd, uint32_t *node, char *err, size_
                               "session_handle_token", "s", "trophy"));
     if (finish(p, m, slot, "CreateSession", err, errn))
         goto fail;
-    if (!p->session) {
+    if (!p->session)
+    {
         snprintf(err, errn, "screen capture portal: no session");
         goto fail;
     }
@@ -219,7 +249,8 @@ cb_portal *cb_portal_open(bool cursor, int *fd, uint32_t *node, char *err, size_
         goto fail;
     if (p->token[0]) /* each token works once */
         token_store(p->token);
-    if (p->node == PW_ID_ANY) {
+    if (p->node == PW_ID_ANY)
+    {
         snprintf(err, errn, "screen capture portal: nothing was selected");
         goto fail;
     }

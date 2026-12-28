@@ -22,14 +22,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define RELEASE(p) do { if (p) IUnknown_Release((IUnknown *)(p)); (p) = NULL; } while (0)
+#define RELEASE(p) \
+    do \
+    { \
+        if (p) \
+            IUnknown_Release((IUnknown *)(p)); \
+        (p) = NULL; \
+    } while (0)
 #define FLAGS (AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | \
                AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY)
 #define BUFFER_100NS 5000000LL /* half a second, for when the PC is busy */
 #define WATCH_MS 1000          /* how often to look for new applications */
 
 /* The mix of a track: a ring of samples, by position on the timeline. */
-#define MIX (1 << 16) /* 1.4 s; a power of two */
+#define MIX (1 << 16)      /* 1.4 s; a power of two */
 #define LATE (CB_RATE / 8) /* how long to wait for every source */
 #define JITTER (CB_RATE * 3 / 100)
 #define BLOCK 480
@@ -37,31 +43,50 @@
 #ifndef VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK
 /* audioclientactivationparams.h, which mingw-w64 does not have */
 #define VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK L"VAD\\Process_Loopback"
-enum { PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE = 0 };
-enum { AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK = 1 };
-typedef struct {
+enum
+{
+    PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE = 0
+};
+enum
+{
+    AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK = 1
+};
+typedef struct
+{
     int ActivationType;
-    struct { DWORD TargetProcessId; int ProcessLoopbackMode; } ProcessLoopbackParams;
+    struct
+    {
+        DWORD TargetProcessId;
+        int ProcessLoopbackMode;
+    } ProcessLoopbackParams;
 } AUDIOCLIENT_ACTIVATION_PARAMS;
 #endif
 
 #define MAX_SOURCES 64
 #define MAX_APPS 256
 
-typedef enum { FREE, SPEAKERS, MICROPHONE, PROCESS } kind;
+typedef enum
+{
+    FREE,
+    SPEAKERS,
+    MICROPHONE,
+    PROCESS
+} kind;
 
-typedef struct {
+typedef struct
+{
     kind kind;
     int track;
     DWORD pid;         /* PROCESS */
     WCHAR device[128]; /* SPEAKERS, MICROPHONE */
     IAudioClient *client;
     IAudioCaptureClient *capture;
-    int64_t next; /* where on the timeline its next sample belongs; -1: unknown */
+    int64_t next;     /* where on the timeline its next sample belongs; -1: unknown */
     atomic_bool dead; /* set by the mixer, cleaned up by the watcher */
 } source;
 
-typedef struct {
+typedef struct
+{
     DWORD pid;
     FILETIME born;
     char exe[CB_APP_NAME], title[CB_APP_NAME];
@@ -69,7 +94,8 @@ typedef struct {
     bool failed; /* its sound cannot be recorded; that has been reported */
 } app_info;
 
-struct cb_win_audio {
+struct cb_win_audio
+{
     const cb_config *cfg;
     cb_recorder *rec;
     cb_thread mixer, watcher;
@@ -97,8 +123,7 @@ static bool routed(cb_source s)
 
 static WAVEFORMATEX stereo_float(void)
 {
-    WAVEFORMATEX f = { .wFormatTag = WAVE_FORMAT_IEEE_FLOAT, .nChannels = CB_CHANNELS,
-                       .nSamplesPerSec = CB_RATE, .wBitsPerSample = 32 };
+    WAVEFORMATEX f = { .wFormatTag = WAVE_FORMAT_IEEE_FLOAT, .nChannels = CB_CHANNELS, .nSamplesPerSec = CB_RATE, .wBitsPerSample = 32 };
     f.nBlockAlign = CB_CHANNELS * sizeof(float);
     f.nAvgBytesPerSec = CB_RATE * f.nBlockAlign;
     return f;
@@ -129,7 +154,8 @@ static HRESULT open_device(cb_win_audio *a, source *s, IMMDevice *dev)
 }
 
 /* Windows answers on a thread of its own choosing through this object. */
-typedef struct {
+typedef struct
+{
     IActivateAudioInterfaceCompletionHandler iface;
     atomic_long refs;
     HANDLE done;
@@ -140,7 +166,8 @@ static HRESULT STDMETHODCALLTYPE h_query(IActivateAudioInterfaceCompletionHandle
 {
     /* Agile: may be called from any apartment. Required, or it is refused. */
     if (IsEqualIID(id, &IID_IUnknown) || IsEqualIID(id, &IID_IAgileObject) ||
-        IsEqualIID(id, &IID_IActivateAudioInterfaceCompletionHandler)) {
+        IsEqualIID(id, &IID_IActivateAudioInterfaceCompletionHandler))
+    {
         *out = i;
         IActivateAudioInterfaceCompletionHandler_AddRef(i);
         return S_OK;
@@ -158,7 +185,8 @@ static ULONG STDMETHODCALLTYPE h_unref(IActivateAudioInterfaceCompletionHandler 
 {
     handler *h = (handler *)i;
     ULONG left = (ULONG)atomic_fetch_sub(&h->refs, 1) - 1;
-    if (!left) {
+    if (!left)
+    {
         CloseHandle(h->done);
         free(h);
     }
@@ -193,7 +221,8 @@ static HRESULT open_process(cb_win_audio *a, source *s)
     IActivateAudioInterfaceAsyncOperation *op = NULL;
     HRESULT r = ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
                                             &IID_IAudioClient, &v, &h->iface, &op);
-    if (SUCCEEDED(r)) {
+    if (SUCCEEDED(r))
+    {
         HRESULT got = E_FAIL;
         if (WaitForSingleObject(h->done, 3000) != WAIT_OBJECT_0)
             r = HRESULT_FROM_WIN32(ERROR_TIMEOUT);
@@ -224,7 +253,8 @@ static void add_source(cb_win_audio *a, source *s)
     s->next = -1;
     cb_lock(&a->lock);
     for (int i = 0; i < MAX_SOURCES; i++)
-        if (a->src[i].kind == FREE) {
+        if (a->src[i].kind == FREE)
+        {
             a->src[i] = *s;
             s = NULL;
             break;
@@ -256,13 +286,17 @@ static void read_title(const WCHAR *path, char *out, int n)
 {
     DWORD zero, size = GetFileVersionInfoSizeW(path, &zero);
     void *info = size ? malloc(size) : NULL;
-    struct { WORD lang, page; } *t;
+    struct
+    {
+        WORD lang, page;
+    } *t;
     WCHAR key[64], *text;
     UINT len;
     out[0] = 0;
     if (info && GetFileVersionInfoW(path, 0, size, info) &&
         VerQueryValueW(info, L"\\VarFileInfo\\Translation", (void **)&t, &len) &&
-        len >= sizeof *t) {
+        len >= sizeof *t)
+    {
         swprintf(key, 64, L"\\StringFileInfo\\%04x%04x\\FileDescription", t->lang, t->page);
         if (VerQueryValueW(info, key, (void **)&text, &len) && len)
             to_utf8(out, n, text);
@@ -317,7 +351,8 @@ static int list_apps(IMMDeviceEnumerator *devices, app_info *apps, int max, cons
     if (FAILED(IMMDeviceEnumerator_EnumAudioEndpoints(devices, eRender, DEVICE_STATE_ACTIVE, &all)))
         return 0;
     IMMDeviceCollection_GetCount(all, &n_dev);
-    for (UINT d = 0; d < n_dev; d++) {
+    for (UINT d = 0; d < n_dev; d++)
+    {
         IMMDevice *dev = NULL;
         IAudioSessionManager2 *mgr = NULL;
         IAudioSessionEnumerator *list = NULL;
@@ -327,7 +362,8 @@ static int list_apps(IMMDeviceEnumerator *devices, app_info *apps, int max, cons
                                          (void **)&mgr)) &&
             SUCCEEDED(IAudioSessionManager2_GetSessionEnumerator(mgr, &list)))
             IAudioSessionEnumerator_GetCount(list, &count);
-        for (int i = 0; i < count && n < max; i++) {
+        for (int i = 0; i < count && n < max; i++)
+        {
             IAudioSessionControl *c = NULL;
             IAudioSessionControl2 *c2 = NULL;
             AudioSessionState state;
@@ -338,7 +374,8 @@ static int list_apps(IMMDeviceEnumerator *devices, app_info *apps, int max, cons
                 SUCCEEDED(IAudioSessionControl_QueryInterface(c, &IID_IAudioSessionControl2,
                                                               (void **)&c2)) &&
                 SUCCEEDED(IAudioSessionControl2_GetProcessId(c2, &pid)) && pid &&
-                pid != GetCurrentProcessId() && !find_app(apps, n, pid)) {
+                pid != GetCurrentProcessId() && !find_app(apps, n, pid))
+            {
                 const app_info *old = find_app(known, n_known, pid);
                 apps[n] = old ? *old : (app_info){ .pid = pid, .track = -1 };
                 if (old || describe(&apps[n]))
@@ -355,7 +392,10 @@ static int list_apps(IMMDeviceEnumerator *devices, app_info *apps, int max, cons
     return n;
 }
 
-typedef struct { DWORD pid, parent; } proc;
+typedef struct
+{
+    DWORD pid, parent;
+} proc;
 
 static int list_processes(proc **out)
 {
@@ -365,8 +405,10 @@ static int list_processes(proc **out)
     HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (h == INVALID_HANDLE_VALUE)
         return 0;
-    for (BOOL ok = Process32FirstW(h, &e); ok; ok = Process32NextW(h, &e)) {
-        if (n == cap) {
+    for (BOOL ok = Process32FirstW(h, &e); ok; ok = Process32NextW(h, &e))
+    {
+        if (n == cap)
+        {
             proc *p = realloc(*out, (size_t)(cap = cap ? cap * 2 : 256) * sizeof *p);
             if (!p)
                 break;
@@ -384,7 +426,8 @@ static int list_processes(proc **out)
 static bool covered(const app_info *apps, int n, int i, const proc *procs, int n_procs)
 {
     DWORD pid = apps[i].pid;
-    for (int depth = 0; depth < 16; depth++) {
+    for (int depth = 0; depth < 16; depth++)
+    {
         DWORD parent = 0;
         for (int k = 0; k < n_procs; k++)
             if (procs[k].pid == pid)
@@ -408,7 +451,8 @@ static void follow_apps(cb_win_audio *a)
     proc *procs;
     int n_procs = list_processes(&procs);
 
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n; i++)
+    {
         app_info *p = &apps[i];
         int to = cb_config_route(a->cfg, a->pools, p->title, p->exe, "");
         if (to >= 0 && !routed(a->cfg->tracks[to].source))
@@ -419,7 +463,8 @@ static void follow_apps(cb_win_audio *a)
         p->track = to;
     }
     /* Only the watcher changes which sources there are, so it may read them. */
-    for (int k = 0; k < MAX_SOURCES; k++) {
+    for (int k = 0; k < MAX_SOURCES; k++)
+    {
         source *s = &a->src[k];
         if (s->kind != PROCESS)
             continue;
@@ -428,7 +473,8 @@ static void follow_apps(cb_win_audio *a)
             covered(apps, n, (int)(p - apps), procs, n_procs))
             remove_source(a, s);
     }
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n; i++)
+    {
         app_info *p = &apps[i];
         bool have = p->track < 0 || covered(apps, n, i, procs, n_procs);
         for (int k = 0; k < MAX_SOURCES && !have; k++)
@@ -437,13 +483,17 @@ static void follow_apps(cb_win_audio *a)
             continue;
         source s = { .kind = PROCESS, .track = p->track, .pid = p->pid };
         HRESULT r = open_process(a, &s);
-        if (SUCCEEDED(r)) {
+        if (SUCCEEDED(r))
+        {
             add_source(a, &s);
-        } else {
+        }
+        else
+        {
             close_source(&s);
             if (!p->failed)
                 LOGW("cannot record the sound of %s (error 0x%08lx); this needs Windows 10 "
-                     "version 2004 or later", p->exe, r);
+                     "version 2004 or later",
+                     p->exe, r);
         }
         p->failed = FAILED(r);
     }
@@ -462,25 +512,31 @@ static void follow_device(cb_win_audio *a, int track, kind k)
     source *have = NULL;
     if (SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(
             a->devices, k == SPEAKERS ? eRender : eCapture, eConsole, &dev)) &&
-        SUCCEEDED(IMMDevice_GetId(dev, &p))) {
+        SUCCEEDED(IMMDevice_GetId(dev, &p)))
+    {
         wcsncpy(id, p, 127);
         CoTaskMemFree(p);
     }
     for (int i = 0; i < MAX_SOURCES; i++)
         if (a->src[i].kind == k && a->src[i].track == track)
             have = &a->src[i];
-    if (have && (have->dead || wcscmp(have->device, id))) {
+    if (have && (have->dead || wcscmp(have->device, id)))
+    {
         remove_source(a, have);
         have = NULL;
     }
-    if (!have && *id) {
+    if (!have && *id)
+    {
         source s = { .kind = k, .track = track };
         wcscpy(s.device, id);
         HRESULT r = open_device(a, &s, dev);
-        if (SUCCEEDED(r)) {
+        if (SUCCEEDED(r))
+        {
             LOGD("track %s: %s opened", a->cfg->tracks[track].name, k == SPEAKERS ? "output" : "input");
             add_source(a, &s);
-        } else {
+        }
+        else
+        {
             LOGD("track %s: error 0x%08lx", a->cfg->tracks[track].name, r);
             close_source(&s);
         }
@@ -500,10 +556,12 @@ static void *watch_thread(void *arg)
     for (int i = 0; i < a->cfg->n_tracks; i++)
         any_routed |= routed(a->cfg->tracks[i].source);
 
-    while (!a->stop && a->devices) {
+    while (!a->stop && a->devices)
+    {
         if (atomic_exchange(&a->reload, false))
             cb_config_load_pools(a->cfg, a->pools);
-        for (int i = 0; i < a->cfg->n_tracks; i++) {
+        for (int i = 0; i < a->cfg->n_tracks; i++)
+        {
             cb_source s = a->cfg->tracks[i].source;
             if (s == CB_SRC_DESKTOP || s == CB_SRC_ALL)
                 follow_device(a, i, SPEAKERS);
@@ -534,7 +592,8 @@ static int64_t position(const cb_win_audio *a, int64_t ns)
  * mix has already been handed on. */
 static void drain(cb_win_audio *a, source *s, int64_t sent)
 {
-    for (;;) {
+    for (;;)
+    {
         UINT32 n = 0;
         HRESULT r = IAudioCaptureClient_GetNextPacketSize(s->capture, &n);
         if (FAILED(r))
@@ -545,7 +604,8 @@ static void drain(cb_win_audio *a, source *s, int64_t sent)
         DWORD flags;
         UINT64 qpc = 0;
         r = IAudioCaptureClient_GetBuffer(s->capture, &data, &n, &flags, NULL, &qpc);
-        if (FAILED(r)) {
+        if (FAILED(r))
+        {
             s->dead = true;
             return;
         }
@@ -560,7 +620,8 @@ static void drain(cb_win_audio *a, source *s, int64_t sent)
             s->next = at;
         at = s->next;
         s->next += n;
-        if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT)) {
+        if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT))
+        {
             const float (*in)[CB_CHANNELS] = (const void *)data;
             float (*mix)[CB_CHANNELS] = a->mix[s->track];
             int64_t from = FFMAX(at, sent), to = FFMIN(at + n, sent + MIX);
@@ -578,7 +639,8 @@ static void *mix_thread(void *arg)
     bool com = SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED));
     int64_t sent = 0;
     cb_thread_urgent();
-    while (!a->stop) {
+    while (!a->stop)
+    {
         WaitForSingleObject(a->data, 10);
         cb_lock(&a->lock);
         for (int i = 0; i < MAX_SOURCES; i++)
@@ -587,15 +649,18 @@ static void *mix_thread(void *arg)
         cb_unlock(&a->lock);
 
         int64_t upto = position(a, cb_now_ns()) - LATE;
-        if (upto - sent > MIX) { /* the PC slept; the recorder fills the hole */
+        if (upto - sent > MIX)
+        { /* the PC slept; the recorder fills the hole */
             for (int t = 0; t < a->cfg->n_tracks; t++)
                 memset(a->mix[t], 0, MIX * sizeof *a->mix[t]);
             sent = upto;
         }
         for (; sent + BLOCK <= upto; sent += BLOCK)
-            for (int t = 0; t < a->cfg->n_tracks; t++) {
+            for (int t = 0; t < a->cfg->n_tracks; t++)
+            {
                 float out[BLOCK][CB_CHANNELS];
-                for (int i = 0; i < BLOCK; i++) {
+                for (int i = 0; i < BLOCK; i++)
+                {
                     float *m = a->mix[t][(sent + i) & (MIX - 1)];
                     memcpy(out[i], m, sizeof out[i]);
                     memset(m, 0, sizeof out[i]);
@@ -625,7 +690,8 @@ cb_win_audio *cb_win_audio_start(const cb_config *cfg, cb_recorder *rec)
         ok &= (a->mix[i] = calloc(MIX, sizeof *a->mix[i])) != NULL;
     ok = ok && !cb_thread_start(&a->mixer, mix_thread, a, "mix");
     a->mixer_runs = ok;
-    if (ok && cb_thread_start(&a->watcher, watch_thread, a, "watch")) {
+    if (ok && cb_thread_start(&a->watcher, watch_thread, a, "watch"))
+    {
         a->watcher = 0;
         ok = false;
     }
@@ -646,7 +712,8 @@ void cb_win_audio_stop(cb_win_audio **pa)
         cb_thread_join(a->mixer);
     if (a->watcher)
         cb_thread_join(a->watcher);
-    for (int i = 0; i < CB_MAX_TRACKS; i++) {
+    for (int i = 0; i < CB_MAX_TRACKS; i++)
+    {
         free(a->mix[i]);
         cb_pool_free(&a->pools[i]);
     }
@@ -675,9 +742,12 @@ int cb_win_audio_each_app(const cb_config *cfg,
     bool com = SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED));
     HRESULT r = CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL,
                                  &IID_IMMDeviceEnumerator, (void **)&devices);
-    if (FAILED(r) || !apps) {
+    if (FAILED(r) || !apps)
+    {
         snprintf(err, errn, "the audio service is not available (error 0x%08lx)", r);
-    } else {
+    }
+    else
+    {
         cb_config_load_pools(cfg, pools);
         int n = list_apps(devices, apps, MAX_APPS, NULL, 0);
         for (int i = 0; i < n; i++)

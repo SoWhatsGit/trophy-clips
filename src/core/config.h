@@ -11,7 +11,8 @@
 #define CB_MAX_EXTRA (CB_MAX_TRACKS - CB_FIXED_TRACKS)
 #define CB_GAME_POOL "games"
 
-typedef enum {
+typedef enum
+{
     CB_SRC_DESKTOP, /* everything the default output plays */
     CB_SRC_MIC,     /* default input */
     CB_SRC_APP,     /* applications matching `match` */
@@ -20,7 +21,8 @@ typedef enum {
     CB_SRC_POOL,    /* applications in the saved list `match`, see pool.h */
 } cb_source;
 
-typedef struct {
+typedef struct
+{
     char name[32];
     cb_source source;
     /* APP: comma-separated, case-insensitive substrings of the app's name or
@@ -28,7 +30,8 @@ typedef struct {
     char match[256];
 } cb_track_cfg;
 
-typedef struct {
+typedef struct
+{
     int seconds;
     int max_mb; /* memory for the buffer; 0: what the bitrate needs */
 
@@ -54,18 +57,18 @@ typedef struct {
     int n_tracks;
 
     /* How a clip is stored. Recording favours speed; saving can take its time. */
-    char save_codec[8]; /* hevc | av1 | h264 | copy: keep what was recorded */
+    char save_codec[8];    /* hevc | av1 | h264 | copy: keep what was recorded */
     char save_quality[12]; /* high | balanced | small */
     char save_effort[8];   /* fast | normal | slow: smaller for the same quality */
-    int save_passes;    /* tries at meeting save_mb, more only if none fits; 0: automatic */
-    int save_mb;        /* upper limit on the file size; 0: none */
-    int discard;        /* forget what was saved, so clips do not overlap */
+    int save_passes;       /* tries at meeting save_mb, more only if none fits; 0: automatic */
+    int save_mb;           /* upper limit on the file size; 0: none */
+    int discard;           /* forget what was saved, so clips do not overlap */
 
-    char shortcut[48];  /* keys that save a clip, see hotkey.h; empty: none */
+    char shortcut[48]; /* keys that save a clip, see hotkey.h; empty: none */
     char dir[512];
-    char name[128];     /* of the file, see name.h */
+    char name[128];       /* of the file, see name.h */
     char game_folders[8]; /* one for each game, called by its title or app, or off */
-    char container[8]; /* mp4 | mkv */
+    char container[8];    /* mp4 | mkv */
 } cb_config;
 
 void cb_config_defaults(cb_config *c);

@@ -19,9 +19,14 @@ static size_t get(const char *drm, int node, const char *name, char *buf, size_t
 
 int cb_gpu_order(const char *drm, int nodes[CB_MAX_GPUS])
 {
-    struct { bool card; unsigned long long vram; } gpu[CB_MAX_GPUS], g;
+    struct
+    {
+        bool card;
+        unsigned long long vram;
+    } gpu[CB_MAX_GPUS], g;
     int n = 0;
-    for (int node = 128; node < 192 && n < CB_MAX_GPUS; node++) {
+    for (int node = 128; node < 192 && n < CB_MAX_GPUS; node++)
+    {
         char s[1024];
         unsigned vendor = 0, bus = 0;
         if (!get(drm, node, "vendor", s, sizeof s) || sscanf(s, "%x", &vendor) != 1)
@@ -30,12 +35,15 @@ int cb_gpu_order(const char *drm, int nodes[CB_MAX_GPUS])
         if (get(drm, node, "mem_info_vram_total", s, sizeof s)) /* only AMD says */
             sscanf(s, "%llu", &g.vram);
 
-        if (vendor == 0x1002) {
+        if (vendor == 0x1002)
+        {
             /* The third byte is the format of the table: 1 for cards, 2 and up
              * for processors. Without it, those have little memory of their own. */
             g.card = get(drm, node, "gpu_metrics", s, sizeof s) > 3 ? s[2] == 1
                                                                     : g.vram >= 3ULL << 30;
-        } else {
+        }
+        else
+        {
             /* Intel's built-in GPU sits on the first bus, and cards never do. */
             get(drm, node, "uevent", s, sizeof s);
             const char *slot = strstr(s, "PCI_SLOT_NAME=");
@@ -43,7 +51,8 @@ int cb_gpu_order(const char *drm, int nodes[CB_MAX_GPUS])
         }
 
         int i = n++;
-        for (; i > 0 && (g.card != gpu[i - 1].card ? g.card : g.vram > gpu[i - 1].vram); i--) {
+        for (; i > 0 && (g.card != gpu[i - 1].card ? g.card : g.vram > gpu[i - 1].vram); i--)
+        {
             gpu[i] = gpu[i - 1];
             nodes[i] = nodes[i - 1];
         }

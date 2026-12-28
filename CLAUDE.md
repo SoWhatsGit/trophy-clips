@@ -73,6 +73,12 @@ People may be using the computer meanwhile:
   `TROPHY_DECODER=cuda` for this reason; keep that.
 * Never upload to the real hosts in tests. `TROPHY_UPLOAD_URL` points elsewhere.
 
+## Style
+
+Curly brackets go on lines of their own; `.clang-format` knows the rest. Run
+`clang-format -i` on what you change (llvm-mingw has one: `.win/llvm/bin`). Lists that
+it would tear apart are between `clang-format off` and `on`.
+
 ## Easy to get wrong
 
 * Catbox's sister Litterbox takes 1 GB, but answers 403 to programs it does not know,

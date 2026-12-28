@@ -16,7 +16,8 @@ class QProgressBar;
 class QPushButton;
 class QSpinBox;
 
-class Window : public QMainWindow {
+class Window : public QMainWindow
+{
     Q_OBJECT
 public:
     Window();
@@ -24,7 +25,10 @@ public:
     void openSettings();
     void openShare();
     void startOrStop();
-    QString notice() const { return m_notice; }
+    QString notice() const
+    {
+        return m_notice;
+    }
 signals:
     void requestSave(int seconds, int maxMb);
     void requestStop();
@@ -52,16 +56,16 @@ private:
     Link *m_link;
     QTimer m_poll;
     Status m_status;
-    bool m_known = false;    // the first status has arrived
-    bool m_started = false;  // we started the recorder that should be running
-    QElapsedTimer m_since;   // when
-    bool m_seen = false;     // and it did record
-    QTimer m_retry;          // runs until it is started again
-    int m_tries = 0;         // how often that was tried in a row
-    QString m_gone;          // what happened, until it records again
-    QString m_notice;        // the same for the tray, until somebody looks at the window
-    QString m_clip;          // last one saved
-    int m_asked = 0;         // its size limit, in MB
+    bool m_known = false;   // the first status has arrived
+    bool m_started = false; // we started the recorder that should be running
+    QElapsedTimer m_since;  // when
+    bool m_seen = false;    // and it did record
+    QTimer m_retry;         // runs until it is started again
+    int m_tries = 0;        // how often that was tried in a row
+    QString m_gone;         // what happened, until it records again
+    QString m_notice;       // the same for the tray, until somebody looks at the window
+    QString m_clip;         // last one saved
+    int m_asked = 0;        // its size limit, in MB
 
     QLabel *m_state, *m_amount, *m_message;
     QProgressBar *m_buffer, *m_progress;

@@ -12,7 +12,10 @@ Timeline::Timeline(QWidget *parent) : QWidget(parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
 
-double Timeline::x(double t) const { return kMargin + t / m_length * (width() - 2 * kMargin); }
+double Timeline::x(double t) const
+{
+    return kMargin + t / m_length * (width() - 2 * kMargin);
+}
 
 double Timeline::time(double x) const
 {
@@ -71,14 +74,19 @@ Timeline::Drag Timeline::under(const QPointF &p) const
 
 void Timeline::drag(double px)
 {
-    if (m_drag == Head) {
+    if (m_drag == Head)
+    {
         m_at = time(px);
         update();
         emit sought(m_at);
-    } else if (m_drag == Start) {
+    }
+    else if (m_drag == Start)
+    {
         setPart(qMin(time(px + 4), m_end - kShortest), m_end);
         emit sought(m_start);
-    } else if (m_drag == End) {
+    }
+    else if (m_drag == End)
+    {
         setPart(m_start, qMax(time(px - 4), m_start + kShortest));
         emit sought(m_end);
     }

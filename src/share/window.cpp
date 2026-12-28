@@ -34,9 +34,15 @@ View::View(QWidget *parent) : QWidget(parent)
     setAttribute(Qt::WA_OpaquePaintEvent);
 }
 
-QSize View::fitted() const { return m_shape.scaled(size(), Qt::KeepAspectRatio); }
+QSize View::fitted() const
+{
+    return m_shape.scaled(size(), Qt::KeepAspectRatio);
+}
 
-void View::report() { emit sized(fitted() * devicePixelRatioF()); }
+void View::report()
+{
+    emit sized(fitted() * devicePixelRatioF());
+}
 
 void View::setShape(int width, int height)
 {
@@ -69,8 +75,7 @@ void View::paintEvent(QPaintEvent *)
 static QString clock(double t)
 {
     int tenths = int(std::lround(t * 10));
-    return QString("%1:%2.%3").arg(tenths / 600).arg(tenths / 10 % 60, 2, 10, QChar('0'))
-        .arg(tenths % 10);
+    return QString("%1:%2.%3").arg(tenths / 600).arg(tenths / 10 % 60, 2, 10, QChar('0')).arg(tenths % 10);
 }
 
 ShareWindow::ShareWindow()
@@ -144,47 +149,61 @@ ShareWindow::ShareWindow()
     connect(m_view, &View::clicked, this, &ShareWindow::playOrPause);
     connect(m_other, &QPushButton::clicked, this, &ShareWindow::choose);
     connect(m_line, &Timeline::partChanged, this, &ShareWindow::updateTimes);
-    connect(m_line, &Timeline::sought, this, [this](double t) {
+    connect(m_line, &Timeline::sought, this, [this](double t)
+    {
         if (m_player)
             m_player->seek(t);
     });
     connect(m_share, &QPushButton::clicked, this, &ShareWindow::share);
     connect(m_save, &QPushButton::clicked, this, &ShareWindow::saveAs);
-    connect(m_stop, &QPushButton::clicked, this, [this] {
+    connect(m_stop, &QPushButton::clicked, this, [this]
+    {
         m_cancel = true;
         m_upload.cancel();
         if (!m_cutter.joinable()) // otherwise it says when it has stopped
             setBusy(false);
     });
-    connect(m_copy, &QPushButton::clicked, this, [this] {
+    connect(m_copy, &QPushButton::clicked, this, [this]
+    {
         copy(m_link->text());
     });
-    connect(m_copyPlain, &QPushButton::clicked, this, [this] { copy(m_plain); });
+    connect(m_copyPlain, &QPushButton::clicked, this, [this]
+    {
+        copy(m_plain);
+    });
     connect(this, &ShareWindow::cutProgress, m_progress, &QProgressBar::setValue,
             Qt::QueuedConnection);
-    connect(this, &ShareWindow::cutDone, this, [this](const QString &path, const QString &error) {
+    connect(this, &ShareWindow::cutDone, this, [this](const QString &path, const QString &error)
+    {
         m_cutter.join();
-        if (path.isEmpty()) {
+        if (path.isEmpty())
+        {
             setBusy(false);
             say(error);
-        } else if (m_sharing) {
+        }
+        else if (m_sharing)
+        {
             this->send(m_copies.finish(path, m_now.key()));
-        } else {
+        }
+        else
+        {
             setBusy(false);
-            say(tr("Saved %1 (%2 MB)").arg(QFileInfo(path).fileName())
-                    .arg(QFileInfo(path).size() / 1e6, 0, 'f', 1));
+            say(tr("Saved %1 (%2 MB)").arg(QFileInfo(path).fileName()).arg(QFileInfo(path).size() / 1e6, 0, 'f', 1));
         }
     }, Qt::QueuedConnection);
-    connect(&m_upload, &Upload::progress, this, [this](int percent) {
+    connect(&m_upload, &Upload::progress, this, [this](int percent)
+    {
         m_progress->setValue(percent);
         if (percent == 100)
             m_progress->setFormat(tr("Waiting for the link"));
     });
-    connect(&m_upload, &Upload::failed, this, [this](const QString &why) {
+    connect(&m_upload, &Upload::failed, this, [this](const QString &why)
+    {
         setBusy(false);
         say(tr("%1 You can try again.").arg(why));
     });
-    connect(&m_upload, &Upload::done, this, [this](const QString &link) {
+    connect(&m_upload, &Upload::done, this, [this](const QString &link)
+    {
         setBusy(false);
         m_now.link = link;
         m_history.remember(m_now);
@@ -192,9 +211,11 @@ ShareWindow::ShareWindow()
         showLink(m_now, tr("The link for Discord is on your clipboard."));
         updateButton();
     });
-    connect(&m_upload, &Upload::checked, this, [this](bool gone) {
+    connect(&m_upload, &Upload::checked, this, [this](bool gone)
+    {
         const Shared *old = m_history.find(m_now);
-        if (gone || !old) {
+        if (gone || !old)
+        {
             upload();
             return;
         }
@@ -203,19 +224,37 @@ ShareWindow::ShareWindow()
         showLink(*old, tr("Already shared, so the same link for Discord is on your clipboard."));
     });
 
-    auto key = [this](QKeySequence k, auto what) {
+    auto key = [this](QKeySequence k, auto what)
+    {
         connect(new QShortcut(k, this), &QShortcut::activated, this, what);
     };
-    key(Qt::Key_Space, [this] { playOrPause(); });
-    key(Qt::Key_Left, [this] { step(-1); });
-    key(Qt::Key_Right, [this] { step(1); });
-    key(Qt::SHIFT | Qt::Key_Left, [this] { step(-60); });
-    key(Qt::SHIFT | Qt::Key_Right, [this] { step(60); });
-    key(Qt::Key_I, [this] {
+    key(Qt::Key_Space, [this]
+    {
+        playOrPause();
+    });
+    key(Qt::Key_Left, [this]
+    {
+        step(-1);
+    });
+    key(Qt::Key_Right, [this]
+    {
+        step(1);
+    });
+    key(Qt::SHIFT | Qt::Key_Left, [this]
+    {
+        step(-60);
+    });
+    key(Qt::SHIFT | Qt::Key_Right, [this]
+    {
+        step(60);
+    });
+    key(Qt::Key_I, [this]
+    {
         if (m_player)
             m_line->setPart(m_player->position(), m_line->end());
     });
-    key(Qt::Key_O, [this] {
+    key(Qt::Key_O, [this]
+    {
         if (m_player)
             m_line->setPart(m_line->start(), m_player->position());
     });
@@ -242,8 +281,8 @@ void ShareWindow::choose()
     cb_config_defaults(&c);
     cb_config_load(&c, configPath().toUtf8(), 1, err, sizeof err);
     QString path = QFileDialog::getOpenFileName(this, tr("Choose a clip"),
-        m_file.isEmpty() ? QString::fromUtf8(c.dir) : QFileInfo(m_file).path(),
-        tr("Videos (*.mp4 *.mkv *.mov *.webm)"));
+                                                m_file.isEmpty() ? QString::fromUtf8(c.dir) : QFileInfo(m_file).path(),
+                                                tr("Videos (*.mp4 *.mkv *.mov *.webm)"));
     if (!path.isEmpty())
         open(path);
 }
@@ -255,11 +294,15 @@ bool ShareWindow::open(const QString &path)
         p->silence();
     connect(p.get(), &Player::picture, m_view, &View::setImage);
     connect(p.get(), &Player::moved, m_line, &Timeline::setPosition);
-    connect(p.get(), &Player::stopped, this, [this] { m_play->setText(tr("Play")); });
+    connect(p.get(), &Player::stopped, this, [this]
+    {
+        m_play->setText(tr("Play"));
+    });
     connect(p.get(), &Player::soundFailed, this, &ShareWindow::say);
     connect(m_view, &View::sized, p.get(), &Player::setSize);
     QString why;
-    if (!p->open(path, &why)) {
+    if (!p->open(path, &why))
+    {
         say(tr("%1: %2").arg(QFileInfo(path).fileName(), why));
         return false;
     }
@@ -272,7 +315,8 @@ bool ShareWindow::open(const QString &path)
     setWindowTitle(tr("Trim and share: %1").arg(QFileInfo(path).fileName()));
 
     const cb_clip_info &i = m_player->info();
-    while (QLayoutItem *item = m_trackGrid->takeAt(0)) {
+    while (QLayoutItem *item = m_trackGrid->takeAt(0))
+    {
         delete item->widget();
         delete item;
     }
@@ -280,12 +324,16 @@ bool ShareWindow::open(const QString &path)
     m_volumes.clear();
     if (!i.n_tracks)
         m_trackGrid->addWidget(new QLabel(tr("This clip has no sound.")), 0, 0);
-    for (int k = 0; k < i.n_tracks; k++) {
+    for (int k = 0; k < i.n_tracks; k++)
+    {
         auto *b = new QCheckBox(QString::fromUtf8(i.track[k]));
         b->setObjectName(QString("track%1").arg(k));
         b->setFocusPolicy(Qt::NoFocus);
         b->setChecked(k == 0); // the mix, or whatever players would play
-        connect(b, &QCheckBox::clicked, this, [this, k] { trackClicked(k); });
+        connect(b, &QCheckBox::clicked, this, [this, k]
+        {
+            trackClicked(k);
+        });
         auto *v = new QSlider(Qt::Horizontal);
         v->setObjectName(QString("volume%1").arg(k));
         v->setFocusPolicy(Qt::NoFocus);
@@ -296,8 +344,10 @@ bool ShareWindow::open(const QString &path)
         v->setToolTip(tr("How loud this track is in the copy. 100% is as recorded."));
         auto *percent = new QLabel;
         percent->setMinimumWidth(percent->fontMetrics().horizontalAdvance("200% "));
-        connect(v, &QSlider::valueChanged, this, [this, k, v](int now) {
-            if (now != 100 && std::abs(now - 100) < 4) { // easy to find again
+        connect(v, &QSlider::valueChanged, this, [this, k, v](int now)
+        {
+            if (now != 100 && std::abs(now - 100) < 4)
+            { // easy to find again
                 v->setValue(100);
                 return;
             }
@@ -321,19 +371,24 @@ bool ShareWindow::open(const QString &path)
 
     // Go on where this clip was left the last time.
     const Shared *last = m_history.latest(m_print);
-    if (last && last->end <= std::lround(i.seconds * 1000) + 1) {
+    if (last && last->end <= std::lround(i.seconds * 1000) + 1)
+    {
         for (int k = 0; k < m_tracks.size(); k++)
             m_tracks[k]->setChecked(last->tracks >> k & 1);
-        for (int k = 0; k < m_tracks.size(); k++) {
+        for (int k = 0; k < m_tracks.size(); k++)
+        {
             m_volumes[k]->setValue(last->volume.value(k, 100));
             showVolume(k);
         }
         m_player->setTracks(tracks());
         m_line->setPart(last->start / 1000., last->end / 1000.);
         m_player->seek(m_line->start());
-        if (last->online()) {
+        if (last->online())
+        {
             showLink(*last, tr("You shared this part."));
-        } else {
+        }
+        else
+        {
             say(tr("You shared this part before. Its link has expired, but you can get a new one."));
         }
     }
@@ -375,9 +430,9 @@ unsigned ShareWindow::tracks() const
 void ShareWindow::updateTimes()
 {
     double seconds = m_line->end() - m_line->start();
-    QString text = tr("%1 to %2 (%3 seconds)").arg(clock(m_line->start()), clock(m_line->end()))
-                       .arg(seconds, 0, 'f', 1);
-    if (m_player) {
+    QString text = tr("%1 to %2 (%3 seconds)").arg(clock(m_line->start()), clock(m_line->end())).arg(seconds, 0, 'f', 1);
+    if (m_player)
+    {
         const cb_clip_info &i = m_player->info();
         if (i.seconds > 0 && suffers(qint64(m_bytes * seconds / i.seconds), seconds, i.width, i.height, i.fps))
             text += tr(". Too long to look good as a link; try a shorter part.");
@@ -390,7 +445,8 @@ void ShareWindow::playOrPause()
 {
     if (!m_player)
         return;
-    if (m_player->playing()) {
+    if (m_player->playing())
+    {
         m_player->pause();
         m_play->setText(tr("Play"));
         return;
@@ -445,7 +501,8 @@ void ShareWindow::cut(const Shared &part, const QString &to, qint64 maxBytes)
     std::array<int, CB_CLIP_TRACKS> volume;
     for (int k = 0; k < CB_CLIP_TRACKS; k++)
         volume[k] = part.volume.value(k, 100);
-    m_cutter = std::thread([=] {
+    m_cutter = std::thread([=]
+    {
         char err[768] = "";
         cb_clip_cut c = {};
         c.from = from;
@@ -456,7 +513,8 @@ void ShareWindow::cut(const Shared &part, const QString &to, qint64 maxBytes)
         c.volume = volume.data();
         c.max_bytes = maxBytes;
         c.ud = this;
-        c.progress = [](void *ud, int percent) -> int {
+        c.progress = [](void *ud, int percent) -> int
+        {
             auto *w = static_cast<ShareWindow *>(ud);
             emit w->cutProgress(percent);
             return w->m_cancel;
@@ -475,7 +533,8 @@ Shared ShareWindow::selection() const
     s.end = std::lround(m_line->end() * 1000);
     s.tracks = tracks();
     bool changed = false;
-    for (int k = 0; k < m_volumes.size(); k++) { // only what can be heard counts
+    for (int k = 0; k < m_volumes.size(); k++)
+    { // only what can be heard counts
         s.volume << (s.tracks >> k & 1 ? m_volumes[k]->value() : 100);
         changed |= s.volume.last() != 100;
     }
@@ -492,8 +551,7 @@ void ShareWindow::updateButton()
 
 void ShareWindow::showLink(const Shared &s, const QString &text)
 {
-    say(s.expires ? tr("%1 It works until %2.").arg(text,
-                        QLocale().toString(QDateTime::fromSecsSinceEpoch(s.expires), QLocale::ShortFormat))
+    say(s.expires ? tr("%1 It works until %2.").arg(text, QLocale().toString(QDateTime::fromSecsSinceEpoch(s.expires), QLocale::ShortFormat))
                   : text);
     m_plain = s.link;
     m_link->setText(forDiscord(s.link));
@@ -515,7 +573,8 @@ void ShareWindow::copy(const QString &link)
     // Wayland lets only the window in use do that. If the user is elsewhere by
     // now, do it again when they come back.
     m_uncopied = !isActiveWindow() && QGuiApplication::platformName().startsWith("wayland")
-               ? link : QString();
+                   ? link
+                   : QString();
 }
 
 void ShareWindow::changeEvent(QEvent *e)
@@ -533,7 +592,8 @@ void ShareWindow::share()
     m_sharing = true;
     m_cancel = false;
     const Shared *old = m_history.find(m_now);
-    if (!old || !old->online()) {
+    if (!old || !old->online())
+    {
         upload();
         return;
     }
@@ -546,7 +606,8 @@ void ShareWindow::share()
 void ShareWindow::upload()
 {
     // It may still be there: sending it failed, or its link is gone.
-    if (const QString old = Copies::file(m_now.key()); QFile::exists(old)) {
+    if (const QString old = Copies::file(m_now.key()); QFile::exists(old))
+    {
         send(old);
         return;
     }
@@ -559,10 +620,11 @@ void ShareWindow::saveAs()
         return;
     QFileInfo f(m_file);
     QString to = QFileDialog::getSaveFileName(this, tr("Save a copy"),
-        f.path() + '/' + f.completeBaseName() + tr("_cut") + ".mp4", tr("Video (*.mp4)"));
+                                              f.path() + '/' + f.completeBaseName() + tr("_cut") + ".mp4", tr("Video (*.mp4)"));
     if (to.isEmpty())
         return;
-    if (QFileInfo(to) == f) {
+    if (QFileInfo(to) == f)
+    {
         say(tr("Choose another name: the copy cannot replace the clip it is made from."));
         return;
     }
@@ -572,7 +634,8 @@ void ShareWindow::saveAs()
 
 void ShareWindow::send(const QString &file)
 {
-    if (m_cancel) {
+    if (m_cancel)
+    {
         setBusy(false);
         return;
     }

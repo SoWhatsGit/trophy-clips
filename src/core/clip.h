@@ -11,7 +11,8 @@
 #define CB_CLIP_RATE 48000
 #define CB_CLIP_MAX_SECONDS 1800 /* its sound is held in memory */
 
-typedef struct {
+typedef struct
+{
     double seconds, fps;
     int width, height;
     int n_tracks;
@@ -34,7 +35,8 @@ int cb_clip_next(cb_clip *c, double *t);
 int cb_clip_draw(cb_clip *c, uint8_t *pixels, int w, int h, int stride);
 
 /* The sound of every track: stereo, CB_CLIP_RATE, position 0 at time 0. */
-typedef struct {
+typedef struct
+{
     int n;
     int16_t *pcm[CB_CLIP_TRACKS];
     int64_t frames[CB_CLIP_TRACKS];
@@ -47,12 +49,13 @@ void cb_clip_sound_free(cb_clip_sound *s);
 void cb_clip_sound_mix(const cb_clip_sound *s, unsigned tracks, const int *volume, int64_t at,
                        int16_t *out, int frames);
 
-typedef struct {
+typedef struct
+{
     const char *from, *to; /* `to` appears only once it is complete */
     double start, end;
-    unsigned tracks;   /* bits; mixed into one. 0: no sound */
-    const int *volume; /* as for cb_clip_sound_mix */
-    int64_t max_bytes; /* 0: no limit */
+    unsigned tracks;                        /* bits; mixed into one. 0: no sound */
+    const int *volume;                      /* as for cb_clip_sound_mix */
+    int64_t max_bytes;                      /* 0: no limit */
     int (*progress)(void *ud, int percent); /* may be NULL; non-zero cancels */
     void *ud;
 } cb_clip_cut;

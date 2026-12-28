@@ -14,7 +14,8 @@
  * container tell players to skip that. */
 static int preroll(const AVCodecContext *enc)
 {
-    return enc->codec_id == AV_CODEC_ID_AAC ? 1024 : enc->codec_id == AV_CODEC_ID_OPUS ? 5760 : 0;
+    return enc->codec_id == AV_CODEC_ID_AAC ? 1024 : enc->codec_id == AV_CODEC_ID_OPUS ? 5760
+                                                                                       : 0;
 }
 
 /* Whether a packet is any use to the clip. */
@@ -28,7 +29,8 @@ static bool wanted(const cb_snapshot *s, const AVPacket *p, const AVCodecContext
 static int before_start(const cb_snapshot *s, int stream, const AVCodecContext *enc)
 {
     int64_t most = 0;
-    for (int i = 0; i < s->n; i++) {
+    for (int i = 0; i < s->n; i++)
+    {
         const AVPacket *p = s->pkts[i];
         if (p->stream_index == stream && wanted(s, p, enc))
             most = FFMAX(most, av_rescale_q(s->start, s->start_tb, p->time_base) - p->pts);
@@ -40,7 +42,8 @@ static int before_start(const cb_snapshot *s, int stream, const AVCodecContext *
 static void cut_end(AVPacket *p, int n)
 {
     uint8_t *d = av_packet_new_side_data(p, AV_PKT_DATA_SKIP_SAMPLES, 10);
-    if (d) { /* as FFmpeg defines it: from the start, from the end, two reasons */
+    if (d)
+    { /* as FFmpeg defines it: from the start, from the end, two reasons */
         memset(d, 0, 10);
         AV_WL32(d + 4, n);
     }
@@ -62,10 +65,12 @@ int cb_mux_write(const char *path, const char *container, const cb_mux_stream *s
     if (r < 0)
         return r;
 
-    for (int i = 0; i < n_streams; i++) {
+    for (int i = 0; i < n_streams; i++)
+    {
         const AVCodecContext *enc = streams[i].enc;
         AVStream *st = avformat_new_stream(f, NULL);
-        if (!st) {
+        if (!st)
+        {
             r = AVERROR(ENOMEM);
             goto done;
         }
@@ -78,7 +83,8 @@ int cb_mux_write(const char *path, const char *container, const cb_mux_stream *s
         if (!mp4 && enc->codec_type == AVMEDIA_TYPE_AUDIO)
             st->codecpar->initial_padding = before_start(snap, i, enc);
         st->codecpar->codec_tag = mp4 && enc->codec_id == AV_CODEC_ID_HEVC
-                                ? MKTAG('h', 'v', 'c', '1') : 0;
+                                    ? MKTAG('h', 'v', 'c', '1')
+                                    : 0;
         st->time_base = enc->time_base;
         if (enc->codec_type == AVMEDIA_TYPE_VIDEO)
             st->avg_frame_rate = st->r_frame_rate = enc->framerate;
@@ -95,20 +101,24 @@ int cb_mux_write(const char *path, const char *container, const cb_mux_stream *s
         av_dict_set(&opts, "movflags", "+faststart", 0);
     if ((r = avformat_write_header(f, &opts)) < 0)
         goto done;
-    if (!(pkt = av_packet_alloc())) {
+    if (!(pkt = av_packet_alloc()))
+    {
         r = AVERROR(ENOMEM);
         goto done;
     }
-    for (int i = 0; i < snap->n; i++) {
+    for (int i = 0; i < snap->n; i++)
+    {
         if ((r = av_packet_ref(pkt, snap->pkts[i])) < 0)
             goto done;
         AVStream *st = f->streams[pkt->stream_index];
         const AVCodecContext *enc = streams[pkt->stream_index].enc;
-        if (!wanted(snap, pkt, enc)) {
+        if (!wanted(snap, pkt, enc))
+        {
             av_packet_unref(pkt);
             continue;
         }
-        if (enc->codec_type == AVMEDIA_TYPE_AUDIO && snap->end_us != CB_RING_ALL) {
+        if (enc->codec_type == AVMEDIA_TYPE_AUDIO && snap->end_us != CB_RING_ALL)
+        {
             int64_t end = av_rescale_q(snap->end_us, AV_TIME_BASE_Q, pkt->time_base);
             if (pkt->pts < end && pkt->pts + pkt->duration > end)
                 cut_end(pkt, (int)(pkt->pts + pkt->duration - end));
@@ -125,7 +135,8 @@ int cb_mux_write(const char *path, const char *container, const cb_mux_stream *s
 done:
     av_dict_free(&opts);
     av_packet_free(&pkt);
-    if (f->pb) {
+    if (f->pb)
+    {
         int c = avio_closep(&f->pb);
         if (r >= 0)
             r = c;

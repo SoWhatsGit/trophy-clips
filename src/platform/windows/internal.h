@@ -12,7 +12,8 @@ cb_win_video *cb_win_video_start(const cb_config *cfg, cb_recorder *rec, char *e
 void cb_win_video_stop(cb_win_video **v);
 
 /* --- cursor.c --- */
-typedef struct {
+typedef struct
+{
     int type; /* DXGI_OUTDUPL_POINTER_SHAPE_TYPE_* */
     int w, h, stride;
     const uint8_t *data;

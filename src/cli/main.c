@@ -87,17 +87,37 @@ static const char usage[] =
     "Some desktops cannot give programs shortcuts. There, bind a key to `trophy-clips save`.\n";
 
 static const struct option options[] = {
-    { "seconds", 1, 0, 's' }, { "max_mb", 1, 0, 's' }, { "codec", 1, 0, 's' },
-    { "encoder", 1, 0, 's' }, { "fps", 1, 0, 's' }, { "bitrate", 1, 0, 's' },
-    { "keyint", 1, 0, 's' }, { "cursor", 1, 0, 's' }, { "audio_codec", 1, 0, 's' },
-    { "audio_bitrate", 1, 0, 's' }, { "dir", 1, 0, 's' }, { "container", 1, 0, 's' },
-    { "save_codec", 1, 0, 's' }, { "save_quality", 1, 0, 's' },
-    { "save_effort", 1, 0, 's' }, { "save_passes", 1, 0, 's' }, { "save_mb", 1, 0, 's' },
-    { "discard", 1, 0, 's' }, { "name", 1, 0, 's' }, { "game_folders", 1, 0, 's' },
-    { "pw_target", 1, 0, 's' }, { "shortcut", 1, 0, 's' },
-    { "capture", 1, 0, 's' }, { "monitor", 1, 0, 's' },
-    { "audio", 1, 0, 's' }, { "track", 1, 0, 't' }, { "config", 1, 0, 'c' },
-    { "plain", 0, 0, 'p' }, { "verbose", 0, 0, 'v' }, { "help", 0, 0, 'h' }, { 0 },
+    { "seconds", 1, 0, 's' },
+    { "max_mb", 1, 0, 's' },
+    { "codec", 1, 0, 's' },
+    { "encoder", 1, 0, 's' },
+    { "fps", 1, 0, 's' },
+    { "bitrate", 1, 0, 's' },
+    { "keyint", 1, 0, 's' },
+    { "cursor", 1, 0, 's' },
+    { "audio_codec", 1, 0, 's' },
+    { "audio_bitrate", 1, 0, 's' },
+    { "dir", 1, 0, 's' },
+    { "container", 1, 0, 's' },
+    { "save_codec", 1, 0, 's' },
+    { "save_quality", 1, 0, 's' },
+    { "save_effort", 1, 0, 's' },
+    { "save_passes", 1, 0, 's' },
+    { "save_mb", 1, 0, 's' },
+    { "discard", 1, 0, 's' },
+    { "name", 1, 0, 's' },
+    { "game_folders", 1, 0, 's' },
+    { "pw_target", 1, 0, 's' },
+    { "shortcut", 1, 0, 's' },
+    { "capture", 1, 0, 's' },
+    { "monitor", 1, 0, 's' },
+    { "audio", 1, 0, 's' },
+    { "track", 1, 0, 't' },
+    { "config", 1, 0, 'c' },
+    { "plain", 0, 0, 'p' },
+    { "verbose", 0, 0, 'v' },
+    { "help", 0, 0, 'h' },
+    { 0 },
 };
 
 static int plain; /* apps: tab-separated, for the GUI */
@@ -123,9 +143,11 @@ static int load_config(cb_config *cfg, int argc, char **argv)
     opterr = 1;
     optind = 1;
     int replaced = 0;
-    while ((o = getopt_long(argc, argv, "", options, &idx)) != -1) {
+    while ((o = getopt_long(argc, argv, "", options, &idx)) != -1)
+    {
         int r = 0;
-        switch (o) {
+        switch (o)
+        {
         case 's':
             r = cb_config_set(cfg, options[idx].name, optarg, err, sizeof err);
             break;
@@ -149,7 +171,8 @@ static int load_config(cb_config *cfg, int argc, char **argv)
         if (r)
             goto bad;
     }
-    if (optind < argc) {
+    if (optind < argc)
+    {
         snprintf(err, sizeof err, "unexpected argument '%s'", argv[optind]);
         goto bad;
     }
@@ -161,7 +184,8 @@ bad:
     return 3;
 }
 
-typedef struct {
+typedef struct
+{
     cb_recorder *rec;
     const cb_config *cfg;
     cb_capture *cap;
@@ -185,7 +209,8 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
 {
     app *a = ud;
     char text[1024];
-    if (!strncmp(req, "save", 4) && (!req[4] || req[4] == ' ')) { /* save [seconds [max_mb]] */
+    if (!strncmp(req, "save", 4) && (!req[4] || req[4] == ' '))
+    { /* save [seconds [max_mb]] */
         cb_save_opts o = { 0 };
         sscanf(req + 4, "%d %d", &o.seconds, &o.max_mb);
         int id = save(a, &o, text, sizeof text);
@@ -193,37 +218,48 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
             snprintf(reply, n, "err %s\n", text);
         else
             snprintf(reply, n, "ok %d\n", id);
-    } else if (!strncmp(req, "job ", 4)) {
+    }
+    else if (!strncmp(req, "job ", 4))
+    {
         int pct;
-        switch (cb_recorder_save_state(a->rec, atoi(req + 4), &pct, text, sizeof text)) {
+        switch (cb_recorder_save_state(a->rec, atoi(req + 4), &pct, text, sizeof text))
+        {
         case CB_SAVE_WAITING: snprintf(reply, n, "ok waiting\n"); break;
         case CB_SAVE_RUNNING: snprintf(reply, n, "ok running %d %s\n", pct, text); break;
         case CB_SAVE_DONE: snprintf(reply, n, "ok done %s\n", text); break;
         case CB_SAVE_FAILED: snprintf(reply, n, "err %s\n", text); break;
         default: snprintf(reply, n, "err no such save\n");
         }
-    } else if (!strcmp(req, "status")) {
+    }
+    else if (!strcmp(req, "status"))
+    {
         cb_status s;
         cb_recorder_status(a->rec, &s);
         int k = snprintf(reply, n,
-            "ok\nbuffered_seconds=%.1f\nbuffer_seconds=%d\nbuffer_mb=%.1f\nbuffer_max_mb=%zu\n"
-            "encoder=%s\nsize=%dx%d\nfps=%d\nframes=%lld\nrepeated=%lld\ndropped=%lld\ntracks=",
-            s.ring.duration_us / 1e6, a->cfg->seconds, s.ring.bytes / 1048576.0,
-            s.ring.max_bytes >> 20, s.encoder ? s.encoder : "waiting", s.width, s.height,
-            a->cfg->fps, (long long)s.frames, (long long)s.repeated, (long long)s.dropped);
+                         "ok\nbuffered_seconds=%.1f\nbuffer_seconds=%d\nbuffer_mb=%.1f\nbuffer_max_mb=%zu\n"
+                         "encoder=%s\nsize=%dx%d\nfps=%d\nframes=%lld\nrepeated=%lld\ndropped=%lld\ntracks=",
+                         s.ring.duration_us / 1e6, a->cfg->seconds, s.ring.bytes / 1048576.0,
+                         s.ring.max_bytes >> 20, s.encoder ? s.encoder : "waiting", s.width, s.height,
+                         a->cfg->fps, (long long)s.frames, (long long)s.repeated, (long long)s.dropped);
         for (int i = 0; i < a->cfg->n_tracks && k < (int)n; i++)
             k += snprintf(reply + k, n - k, "%s%s", i ? "," : "", a->cfg->tracks[i].name);
         cb_shortcut_keys(a->keys, text, sizeof text);
         if (k < (int)n)
             snprintf(reply + k, n - k, "\nsaving=%d\ntrouble=%s\nshortcut=%s\ndir=%s\n",
                      cb_recorder_saving(a->rec), s.trouble, text, a->cfg->dir);
-    } else if (!strcmp(req, "reload-pools")) {
+    }
+    else if (!strcmp(req, "reload-pools"))
+    {
         cb_capture_reload_pools(a->cap);
         snprintf(reply, n, "ok\n");
-    } else if (!strcmp(req, "stop")) {
+    }
+    else if (!strcmp(req, "stop"))
+    {
         a->quit = true;
         snprintf(reply, n, "ok\n");
-    } else {
+    }
+    else
+    {
         snprintf(reply, n, "err unknown request\n");
     }
 }
@@ -241,13 +277,15 @@ static int cmd_run(int argc, char **argv)
     app a = { .cfg = &cfg };
     cb_process_recorder();
     intptr_t lfd = cb_ipc_listen(err, sizeof err);
-    if (lfd < 0) {
+    if (lfd < 0)
+    {
         LOGE("%s", err);
         return 1;
     }
     a.rec = cb_recorder_new(&cfg);
     cb_capture *cap = a.rec ? cb_capture_start(&cfg, a.rec, err, sizeof err) : NULL;
-    if (!cap) {
+    if (!cap)
+    {
         LOGE("%s", *err ? err : "out of memory");
         cb_recorder_free(&a.rec);
         cb_ipc_close(lfd);
@@ -256,7 +294,8 @@ static int cmd_run(int argc, char **argv)
     a.cap = cap;
     cb_events_init();
     a.keys = cb_shortcut_start(cfg.shortcut);
-    while (!a.quit && !cb_recorder_failed(a.rec)) {
+    while (!a.quit && !cb_recorder_failed(a.rec))
+    {
         char out[1024];
         int ev = cb_events_wait(lfd, 500);
         if (ev & CB_EV_CLIENT)
@@ -282,7 +321,8 @@ static int cmd_client(const char *req)
 {
     char reply[4096];
     int r = cb_ipc_request(req, reply, sizeof reply);
-    if (r < 0) {
+    if (r < 0)
+    {
         LOGE("Trophy is not running; start it with `trophy-clips run`");
         return 1;
     }
@@ -296,12 +336,15 @@ static int cmd_client(const char *req)
 static int cmd_save(int argc, char **argv)
 {
     static const struct option opts[] = {
-        { "size", 1, 0, 'm' }, { "no-wait", 0, 0, 'n' }, { 0 },
+        { "size", 1, 0, 'm' },
+        { "no-wait", 0, 0, 'n' },
+        { 0 },
     };
     int o, wait = 1;
     long mb = 0, secs = 0;
     char *end = "", req[64], reply[4096];
-    while ((o = getopt_long(argc, argv, "", opts, NULL)) != -1) {
+    while ((o = getopt_long(argc, argv, "", opts, NULL)) != -1)
+    {
         if (o == 'n')
             wait = 0;
         else if (o != 'm' || (mb = strtol(optarg, &end, 10)) < 1 || mb > 100000 || *end)
@@ -313,15 +356,18 @@ static int cmd_save(int argc, char **argv)
         goto usage;
     snprintf(req, sizeof req, "save %ld %ld", secs, mb);
     int r = cb_ipc_request(req, reply, sizeof reply);
-    if (r == 0 && wait) {
+    if (r == 0 && wait)
+    {
         int id = atoi(reply), tty = isatty(2);
         bool told = false;
         snprintf(req, sizeof req, "job %d", id);
-        while ((r = cb_ipc_request(req, reply, sizeof reply)) == 0 && strncmp(reply, "done ", 5)) {
+        while ((r = cb_ipc_request(req, reply, sizeof reply)) == 0 && strncmp(reply, "done ", 5))
+        {
             if (tty)
                 fprintf(stderr, "\rcompressing %3d%%", strncmp(reply, "running", 7) ? 0 : atoi(reply + 8));
             const char *why = strncmp(reply, "running ", 8) ? NULL : strchr(reply + 8, ' ');
-            if (why && why[1] && !told) {
+            if (why && why[1] && !told)
+            {
                 LOGW("%s%s; trying again until it works", tty ? "\r" : "", why + 1);
                 told = true;
             }
@@ -329,7 +375,8 @@ static int cmd_save(int argc, char **argv)
         }
         if (tty)
             fprintf(stderr, "\r                 \r");
-        if (r == 0) {
+        if (r == 0)
+        {
             puts(reply + 5);
             int64_t size = cb_file_size(reply + 5);
             if (mb && size > mb * 1000000LL)
@@ -364,13 +411,15 @@ static int cmd_pool(int argc, char **argv)
     cb_pool p = { 0 };
     int changed = 0;
     bool add = argc > 3 && !strcmp(argv[2], "add"), del = argc > 3 && !strcmp(argv[2], "remove");
-    if (argc < 2 || (argc > 2 && !add && !del)) {
+    if (argc < 2 || (argc > 2 && !add && !del))
+    {
         LOGE("usage: trophy-clips pool NAME [add|remove APP...]");
         return 2;
     }
     if (cb_pool_load(&p, argv[1], err, sizeof err))
         goto bad;
-    for (int i = 3; i < argc; i++) {
+    for (int i = 3; i < argc; i++)
+    {
         int r = add ? cb_pool_add(&p, argv[i], err, sizeof err) : cb_pool_remove(&p, argv[i]);
         if (r < 0)
             goto bad;
@@ -378,7 +427,8 @@ static int cmd_pool(int argc, char **argv)
             LOGW("%s is %s the pool", argv[i], add ? "already in" : "not in");
         changed += r;
     }
-    if (changed) {
+    if (changed)
+    {
         if (cb_pool_save(&p, err, sizeof err))
             goto bad;
         cb_ipc_request("reload-pools", reply, sizeof reply); /* if one is running */
@@ -414,20 +464,23 @@ int main(int argc, char **argv)
         return cmd_pool(argc - 1, argv + 1);
     if (!strcmp(cmd, "status") || !strcmp(cmd, "stop"))
         return cmd_client(cmd);
-    if (!strcmp(cmd, "apps") || !strcmp(cmd, "encoders")) {
+    if (!strcmp(cmd, "apps") || !strcmp(cmd, "encoders"))
+    {
         cb_config cfg;
         char err[512];
         int r = load_config(&cfg, argc - 1, argv + 1);
         if (r)
             return r - 1;
-        if (!strcmp(cmd, "encoders")) {
+        if (!strcmp(cmd, "encoders"))
+        {
             cb_venc_list(&cfg, print_encoder);
             return 0;
         }
         list_cfg = &cfg;
         if (!plain)
             printf("%-30s %-30s %s\n", "APPLICATION", "CALLS ITSELF", "TRACK");
-        if (cb_capture_list_apps(&cfg, print_app, err, sizeof err)) {
+        if (cb_capture_list_apps(&cfg, print_app, err, sizeof err))
+        {
             LOGE("%s", err);
             return 1;
         }

@@ -38,7 +38,8 @@ static int dial(void)
     if (make_addr(&a))
         return -1;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a)) {
+    if (fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a))
+    {
         close(fd);
         fd = -1;
     }
@@ -48,12 +49,14 @@ static int dial(void)
 intptr_t cb_ipc_listen(char *err, size_t errn)
 {
     struct sockaddr_un a;
-    if (make_addr(&a)) {
+    if (make_addr(&a))
+    {
         snprintf(err, errn, "socket path is too long");
         return -1;
     }
     int fd = dial();
-    if (fd >= 0) {
+    if (fd >= 0)
+    {
         close(fd);
         snprintf(err, errn, "Trophy is already running");
         return -1;
@@ -63,7 +66,8 @@ intptr_t cb_ipc_listen(char *err, size_t errn)
     mode_t old = umask(0177);
     int bad = fd < 0 || bind(fd, (struct sockaddr *)&a, sizeof a) || listen(fd, 8);
     umask(old);
-    if (bad) {
+    if (bad)
+    {
         snprintf(err, errn, "%s: %s", a.sun_path, strerror(errno));
         if (fd >= 0)
             close(fd);
@@ -84,7 +88,8 @@ void cb_ipc_close(intptr_t fd)
 
 static void send_all(int fd, const char *s, size_t n)
 {
-    while (n) {
+    while (n)
+    {
         ssize_t k = send(fd, s, n, MSG_NOSIGNAL);
         if (k <= 0)
             return;
@@ -97,7 +102,8 @@ static void send_all(int fd, const char *s, size_t n)
 static size_t recv_text(int fd, char *buf, size_t n, bool line)
 {
     size_t len = 0;
-    while (len < n - 1) {
+    while (len < n - 1)
+    {
         ssize_t k = recv(fd, buf + len, n - 1 - len, 0);
         if (k <= 0)
             break;
@@ -116,7 +122,8 @@ void cb_ipc_serve(intptr_t lfd, void (*handler)(void *, const char *, char *, si
         return;
     set_timeout(fd, 1); /* a stuck client must not block us */
     char req[256], reply[4096] = "";
-    if (recv_text(fd, req, sizeof req, true)) {
+    if (recv_text(fd, req, sizeof req, true))
+    {
         req[strcspn(req, "\r\n")] = 0;
         handler(ud, req, reply, sizeof reply);
         send_all(fd, reply, strlen(reply));

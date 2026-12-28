@@ -15,7 +15,8 @@ using namespace std::chrono_literals;
 static qint64 now()
 {
     return std::chrono::duration_cast<std::chrono::microseconds>(
-               std::chrono::steady_clock::now().time_since_epoch()).count();
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
 }
 
 qint64 Mixer::readData(char *data, qint64 max)
@@ -60,16 +61,21 @@ bool Player::open(const QString &path, QString *why)
     char err[768] = "";
     QByteArray p = path.toUtf8();
     m_clip = cb_clip_open(p, err, sizeof err);
-    if (!m_clip) {
+    if (!m_clip)
+    {
         *why = QString::fromUtf8(err);
         return false;
     }
     m_info = *cb_clip_get_info(m_clip);
     m_decoder = std::thread(&Player::decode, this);
     if (m_info.n_tracks && !m_silent) // the first time takes a while: not when Play is pressed
-        QTimer::singleShot(0, this, [] { QMediaDevices::defaultAudioOutput(); });
+        QTimer::singleShot(0, this, []
+        {
+            QMediaDevices::defaultAudioOutput();
+        });
     if (m_info.n_tracks)
-        m_loader = std::thread([this, p] {
+        m_loader = std::thread([this, p]
+        {
             char err[768] = "";
             if (!cb_clip_sound_load(&m_sound, p, err, sizeof err))
                 m_mixer.sound = &m_sound;
@@ -112,13 +118,15 @@ void Player::play(double from, double until)
     m_until = until;
     m_clock = from;
     ask(from);
-    if (!m_silent && m_info.n_tracks) {
+    if (!m_silent && m_info.n_tracks)
+    {
         QAudioFormat f;
         f.setSampleRate(CB_CLIP_RATE);
         f.setChannelCount(2);
         f.setSampleFormat(QAudioFormat::Int16);
         QAudioDevice out = QMediaDevices::defaultAudioOutput();
-        if (!out.isNull()) {
+        if (!out.isNull())
+        {
             m_sink = std::make_unique<QAudioSink>(out, f);
             m_first = llrint(from * CB_CLIP_RATE);
             m_mixer.at = m_first;
@@ -156,14 +164,16 @@ void Player::seek(double t)
 void Player::tick()
 {
     // Follow the sound card; its reports are too coarse to be the clock itself.
-    if (m_sink && m_sink->state() == QAudio::ActiveState) {
+    if (m_sink && m_sink->state() == QAudio::ActiveState)
+    {
         double heard = double(m_first) / CB_CLIP_RATE + m_sink->processedUSecs() / 1e6;
         double off = heard - position();
         if (m_sink->processedUSecs() > 0 && std::abs(off) > .04)
             m_clock = m_clock + off;
     }
     double t = position();
-    if (t < m_until) {
+    if (t < m_until)
+    {
         emit moved(t);
         return;
     }
@@ -192,7 +202,8 @@ void Player::draw()
         m_image = img;
     }
     if (idle)
-        QMetaObject::invokeMethod(this, [this] {
+        QMetaObject::invokeMethod(this, [this]
+        {
             QImage i;
             {
                 std::lock_guard<std::mutex> l(m_lock);
@@ -209,24 +220,32 @@ void Player::decode()
     bool end = false;
     qint64 drawn = 0;
     std::unique_lock<std::mutex> l(m_lock);
-    for (;;) {
-        m_wake.wait(l, [&] { return m_quit || m_wanted >= 0 || (m_playing && !end); });
+    for (;;)
+    {
+        m_wake.wait(l, [&]
+        {
+            return m_quit || m_wanted >= 0 || (m_playing && !end);
+        });
         if (m_quit)
             return;
         double t;
-        if (m_wanted >= 0) {
+        if (m_wanted >= 0)
+        {
             double to = m_wanted;
             m_wanted = -1;
             l.unlock();
             // Going on from here beats going back to a keyframe, if it is near.
-            if (at < 0 || end || to < at - frame / 2 || to > at + 1) {
+            if (at < 0 || end || to < at - frame / 2 || to > at + 1)
+            {
                 cb_clip_seek(m_clip, to);
                 at = -1;
                 end = false;
             }
             bool newer = false;
-            while (at < to - frame / 2 && !newer) {
-                if (cb_clip_next(m_clip, &t) <= 0) {
+            while (at < to - frame / 2 && !newer)
+            {
+                if (cb_clip_next(m_clip, &t) <= 0)
+                {
                     end = true;
                     break;
                 }
@@ -236,7 +255,8 @@ void Player::decode()
                 l.unlock();
             }
             // While somebody drags along the timeline, show how far we got.
-            if (at >= 0 && (!newer || now() - drawn > 60000)) {
+            if (at >= 0 && (!newer || now() - drawn > 60000))
+            {
                 draw();
                 drawn = now();
             }
@@ -244,7 +264,8 @@ void Player::decode()
             continue;
         }
         l.unlock();
-        if (cb_clip_next(m_clip, &t) <= 0) {
+        if (cb_clip_next(m_clip, &t) <= 0)
+        {
             end = true;
             l.lock();
             continue;
@@ -258,7 +279,8 @@ void Player::decode()
             continue;
         bool late = position() - t > .1;
         l.unlock();
-        if (!late || now() - drawn > 250000) {
+        if (!late || now() - drawn > 250000)
+        {
             draw();
             drawn = now();
         }

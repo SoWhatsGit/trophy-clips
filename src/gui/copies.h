@@ -10,14 +10,15 @@
 
 #include <memory>
 
-class Copies {
+class Copies
+{
 public:
     Copies();
     ~Copies();
     Copies(const Copies &) = delete;
     Copies &operator=(const Copies &) = delete;
 
-    static QString folder(); // the user's own
+    static QString folder();                 // the user's own
     static QString file(const QString &key); // where the finished copy is or would be
     QString draft(const QString &key) const; // to write it to; nobody else uses that
     // Moves a draft to its place, and removes the oldest if there are many.

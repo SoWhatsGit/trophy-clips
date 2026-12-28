@@ -16,10 +16,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define RELEASE(p) do { if (p) IUnknown_Release((IUnknown *)(p)); (p) = NULL; } while (0)
+#define RELEASE(p) \
+    do \
+    { \
+        if (p) \
+            IUnknown_Release((IUnknown *)(p)); \
+        (p) = NULL; \
+    } while (0)
 #define RETRY_MS 200
 
-struct cb_win_video {
+struct cb_win_video
+{
     const cb_config *cfg;
     cb_recorder *rec;
     cb_thread thread;
@@ -101,9 +108,11 @@ static HRESULT find_primary(IDXGIAdapter1 **adapter, IDXGIOutput1 **output)
         return r;
     r = DXGI_ERROR_NOT_FOUND;
     IDXGIAdapter1 *a;
-    for (UINT i = 0; FAILED(r) && IDXGIFactory1_EnumAdapters1(fac, i, &a) == S_OK; i++) {
+    for (UINT i = 0; FAILED(r) && IDXGIFactory1_EnumAdapters1(fac, i, &a) == S_OK; i++)
+    {
         IDXGIOutput *o;
-        for (UINT k = 0; FAILED(r) && IDXGIAdapter1_EnumOutputs(a, k, &o) == S_OK; k++) {
+        for (UINT k = 0; FAILED(r) && IDXGIAdapter1_EnumOutputs(a, k, &o) == S_OK; k++)
+        {
             DXGI_OUTPUT_DESC d;
             if (SUCCEEDED(IDXGIOutput_GetDesc(o, &d)) && d.AttachedToDesktop &&
                 !d.DesktopCoordinates.left && !d.DesktopCoordinates.top)
@@ -130,7 +139,8 @@ static HRESULT dup_open(cb_win_video *v)
                               D3D11_SDK_VERSION, &v->dev, NULL, &v->ctx);
     if (SUCCEEDED(r))
         r = IDXGIOutput1_DuplicateOutput(output, (IUnknown *)v->dev, &v->dup);
-    if (SUCCEEDED(r)) {
+    if (SUCCEEDED(r))
+    {
         DXGI_OUTDUPL_DESC d;
         IDXGIOutputDuplication_GetDesc(v->dup, &d);
         v->rotation = d.Rotation;
@@ -150,11 +160,15 @@ static HRESULT keep_picture(cb_win_video *v, IDXGIResource *res)
         return r;
     D3D11_TEXTURE2D_DESC d;
     ID3D11Texture2D_GetDesc(tex, &d);
-    if (!v->copy) {
-        if (d.Format != DXGI_FORMAT_B8G8R8A8_UNORM) {
+    if (!v->copy)
+    {
+        if (d.Format != DXGI_FORMAT_B8G8R8A8_UNORM)
+        {
             LOGE("unexpected screen format %d", d.Format);
             r = E_NOTIMPL;
-        } else {
+        }
+        else
+        {
             d.MipLevels = d.ArraySize = 1;
             d.SampleDesc = (DXGI_SAMPLE_DESC){ 1, 0 };
             d.Usage = D3D11_USAGE_STAGING;
@@ -165,7 +179,8 @@ static HRESULT keep_picture(cb_win_video *v, IDXGIResource *res)
             v->h = (int)d.Height;
         }
     }
-    if (SUCCEEDED(r)) {
+    if (SUCCEEDED(r))
+    {
         ID3D11DeviceContext_CopyResource(v->ctx, (ID3D11Resource *)v->copy, (ID3D11Resource *)tex);
         v->have_picture = true;
     }
@@ -175,14 +190,16 @@ static HRESULT keep_picture(cb_win_video *v, IDXGIResource *res)
 
 static void update_cursor(cb_win_video *v, const DXGI_OUTDUPL_FRAME_INFO *info)
 {
-    if (info->LastMouseUpdateTime.QuadPart) {
+    if (info->LastMouseUpdateTime.QuadPart)
+    {
         v->cursor_on = info->PointerPosition.Visible;
         v->cx = info->PointerPosition.Position.x;
         v->cy = info->PointerPosition.Position.y;
     }
     if (!info->PointerShapeBufferSize)
         return;
-    if (info->PointerShapeBufferSize > v->shape_size) {
+    if (info->PointerShapeBufferSize > v->shape_size)
+    {
         uint8_t *p = realloc(v->shape, info->PointerShapeBufferSize);
         if (!p)
             return;
@@ -199,7 +216,8 @@ static void update_cursor(cb_win_video *v, const DXGI_OUTDUPL_FRAME_INFO *info)
     if (s.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME)
         h /= 2; /* two masks */
     size_t need = (size_t)s.Width * h * 4;
-    if (need > v->under_size) {
+    if (need > v->under_size)
+    {
         uint8_t *p = realloc(v->under, need);
         if (!p)
             return;
@@ -215,7 +233,8 @@ static uint8_t *turn(cb_win_video *v, const uint8_t *px, int stride, int *w, int
     bool swap = v->rotation != DXGI_MODE_ROTATION_ROTATE180;
     int dw = swap ? v->h : v->w, dh = swap ? v->w : v->h;
     size_t need = (size_t)dw * dh * 4;
-    if (need > v->turned_size) {
+    if (need > v->turned_size)
+    {
         uint8_t *p = realloc(v->turned, need);
         if (!p)
             return NULL;
@@ -223,9 +242,11 @@ static uint8_t *turn(cb_win_video *v, const uint8_t *px, int stride, int *w, int
         v->turned_size = need;
     }
     uint32_t *d = (uint32_t *)v->turned;
-    for (int y = 0; y < v->h; y++) {
+    for (int y = 0; y < v->h; y++)
+    {
         const uint32_t *s = (const uint32_t *)(px + (size_t)y * stride);
-        for (int x = 0; x < v->w; x++) {
+        for (int x = 0; x < v->w; x++)
+        {
             int tx = v->w - 1 - x, ty = v->h - 1 - y; /* 180 degrees */
             if (v->rotation == DXGI_MODE_ROTATION_ROTATE90)
                 tx = v->h - 1 - y, ty = x;
@@ -249,11 +270,13 @@ static HRESULT send_picture(cb_win_video *v, int64_t ts)
     uint8_t *px = m.pData;
     int stride = (int)m.RowPitch, w = v->w, h = v->h;
     bool turned = v->rotation > DXGI_MODE_ROTATION_IDENTITY;
-    if (turned) {
+    if (turned)
+    {
         px = turn(v, px, stride, &w, &h);
         stride = w * 4;
     }
-    if (px) {
+    if (px)
+    {
         bool draw = v->cfg->cursor && v->cursor_on && v->cursor.data;
         if (draw)
             cb_cursor_draw(&v->cursor, px, stride, w, h, v->cx, v->cy, v->under);
@@ -301,7 +324,8 @@ static HRESULT dup_next(cb_win_video *v)
 
 static void gdi_close(cb_win_video *v)
 {
-    if (v->mem) {
+    if (v->mem)
+    {
         if (v->old)
             SelectObject(v->mem, v->old);
         DeleteDC(v->mem);
@@ -325,7 +349,8 @@ static bool gdi_open(cb_win_video *v)
     v->mem = v->screen ? CreateCompatibleDC(v->screen) : NULL;
     v->bitmap = v->mem ? CreateDIBSection(v->mem, &bi, DIB_RGB_COLORS, (void **)&v->bits, NULL, 0)
                        : NULL;
-    if (!v->bitmap) {
+    if (!v->bitmap)
+    {
         gdi_close(v);
         return false;
     }
@@ -335,7 +360,8 @@ static bool gdi_open(cb_win_video *v)
 
 static bool gdi_next(cb_win_video *v)
 {
-    if (v->w != GetSystemMetrics(SM_CXSCREEN) || v->h != GetSystemMetrics(SM_CYSCREEN)) {
+    if (v->w != GetSystemMetrics(SM_CXSCREEN) || v->h != GetSystemMetrics(SM_CYSCREEN))
+    {
         gdi_close(v);
         if (!gdi_open(v))
             return false;
@@ -347,7 +373,8 @@ static bool gdi_next(cb_win_video *v)
     CURSORINFO ci = { .cbSize = sizeof ci };
     ICONINFO ii;
     if (v->cfg->cursor && GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) &&
-        GetIconInfo(ci.hCursor, &ii)) {
+        GetIconInfo(ci.hCursor, &ii))
+    {
         DrawIconEx(v->mem, ci.ptScreenPos.x - (int)ii.xHotspot,
                    ci.ptScreenPos.y - (int)ii.yHotspot, ci.hCursor, 0, 0, 0, NULL, DI_NORMAL);
         DeleteObject(ii.hbmMask);
@@ -384,9 +411,11 @@ static void *video_thread(void *arg)
     bool ok = v->ok;
     SetEvent(v->started); /* from here on, err belongs to the other thread */
 
-    while (ok && !v->stop) {
+    while (ok && !v->stop)
+    {
         sleep_until(v, v->due);
-        if (gdi) {
+        if (gdi)
+        {
             if (!(ok = gdi_next(v)))
                 cb_recorder_fail(v->rec, "screen capture ended");
             continue;
@@ -396,9 +425,12 @@ static void *video_thread(void *arg)
             continue;
         LOGD("screen capture interrupted: 0x%08lx", r);
         dup_close(v);
-        if (transient(r)) {
+        if (transient(r))
+        {
             cb_sleep_ms(RETRY_MS);
-        } else {
+        }
+        else
+        {
             char msg[80];
             snprintf(msg, sizeof msg, "screen capture failed (error 0x%08lx)", r);
             cb_recorder_fail(v->rec, msg);
@@ -421,7 +453,8 @@ cb_win_video *cb_win_video_start(const cb_config *cfg, cb_recorder *rec, char *e
     v->started = CreateEventW(NULL, TRUE, FALSE, NULL);
     v->timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
                                       TIMER_ALL_ACCESS);
-    if (!v->frame || !v->started || cb_thread_start(&v->thread, video_thread, v, "screen")) {
+    if (!v->frame || !v->started || cb_thread_start(&v->thread, video_thread, v, "screen"))
+    {
         snprintf(err, errn, "out of memory");
         av_frame_free(&v->frame);
         if (v->started)
@@ -430,7 +463,8 @@ cb_win_video *cb_win_video_start(const cb_config *cfg, cb_recorder *rec, char *e
         return NULL;
     }
     WaitForSingleObject(v->started, INFINITE);
-    if (!v->ok) {
+    if (!v->ok)
+    {
         snprintf(err, errn, "%s", v->err);
         cb_win_video_stop(&v);
     }

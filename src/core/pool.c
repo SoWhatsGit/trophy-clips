@@ -13,7 +13,7 @@
 bool cb_pool_name_ok(const char *s)
 {
     size_t n = strlen(s);
-    if (!n || n >= sizeof ((cb_pool *)0)->name)
+    if (!n || n >= sizeof((cb_pool *)0)->name)
         return false;
     for (; *s; s++)
         if (!isalnum((unsigned char)*s) && *s != '-' && *s != '_')
@@ -45,7 +45,10 @@ static int find(const cb_pool *p, const char *app)
     return -1;
 }
 
-bool cb_pool_has(const cb_pool *p, const char *app) { return app && *app && find(p, app) >= 0; }
+bool cb_pool_has(const cb_pool *p, const char *app)
+{
+    return app && *app && find(p, app) >= 0;
+}
 
 int cb_pool_add(cb_pool *p, const char *app, char *err, size_t errn)
 {
@@ -89,13 +92,15 @@ int cb_pool_load(cb_pool *p, const char *name, char *err, size_t errn)
     strcpy(p->name, name);
     pool_path(path, sizeof path, name, false);
     FILE *f = fopen(path, "r");
-    if (!f) {
+    if (!f)
+    {
         if (errno == ENOENT)
             return 0;
         FAIL("%s: %s", path, strerror(errno));
     }
     int r = 0;
-    while (r >= 0 && fgets(line, sizeof line, f)) {
+    while (r >= 0 && fgets(line, sizeof line, f))
+    {
         char *s = line + strspn(line, " \t\r\n");
         s[strcspn(s, "\r\n")] = 0;
         if (*s && *s != '#')
@@ -116,7 +121,8 @@ int cb_pool_save(const cb_pool *p, char *err, size_t errn)
     for (int i = 0; i < p->n; i++)
         fprintf(f, "%s\n", p->apps[i]);
     int bad = ferror(f);
-    if (fclose(f) || bad || cb_replace_file(tmp, path)) {
+    if (fclose(f) || bad || cb_replace_file(tmp, path))
+    {
         remove(tmp);
         FAIL("could not write %s", path);
     }
@@ -132,5 +138,6 @@ const char *cb_app_identity(const char *app, const char *bin, const char *node)
         return bin;
     if (app && *app)
         return app;
-    return node && *node ? node : bin ? bin : "";
+    return node && *node ? node : bin ? bin
+                                      : "";
 }

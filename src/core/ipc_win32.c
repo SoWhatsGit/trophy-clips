@@ -38,7 +38,8 @@ intptr_t cb_ipc_listen(char *err, size_t errn)
     cb_ipc_path(path, sizeof path);
     /* By default everyone could connect; allow only the owner. */
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorA("D:P(A;;GA;;;OW)", SDDL_REVISION_1,
-                                                              &sa.lpSecurityDescriptor, NULL)) {
+                                                              &sa.lpSecurityDescriptor, NULL))
+    {
         snprintf(err, errn, "cannot restrict access to %s", path);
         return -1;
     }
@@ -48,7 +49,8 @@ intptr_t cb_ipc_listen(char *err, size_t errn)
                               1, REPLY, REPLY, 0, &sa);
     DWORD e = GetLastError();
     LocalFree(sa.lpSecurityDescriptor);
-    if (server == INVALID_HANDLE_VALUE) {
+    if (server == INVALID_HANDLE_VALUE)
+    {
         if (e == ERROR_ACCESS_DENIED || e == ERROR_PIPE_BUSY)
             snprintf(err, errn, "Trophy is already running");
         else
@@ -76,7 +78,8 @@ void cb_ipc_serve(intptr_t fd, void (*handler)(void *, const char *, char *, siz
     DWORD n = 0;
     OVERLAPPED o = { .hEvent = CreateEventW(NULL, TRUE, FALSE, NULL) };
     /* A stuck client must not block us. */
-    if (finish(server, &o, ReadFile(server, req, sizeof req - 1, NULL, &o), 1000, &n) && n) {
+    if (finish(server, &o, ReadFile(server, req, sizeof req - 1, NULL, &o), 1000, &n) && n)
+    {
         req[n] = 0;
         req[strcspn(req, "\r\n")] = 0;
         handler(ud, req, reply, sizeof reply);
@@ -96,7 +99,8 @@ int cb_ipc_request(const char *req, char *reply, size_t n)
     int64_t give_up = cb_now_ns() + 3 * CB_NS;
     HANDLE h;
     cb_ipc_path(path, sizeof path);
-    for (;;) {
+    for (;;)
+    {
         h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
                         FILE_FLAG_OVERLAPPED, NULL);
         if (h != INVALID_HANDLE_VALUE)

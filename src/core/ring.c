@@ -15,12 +15,14 @@
 #define PREROLL_US 160000
 #define STREAMS 32
 
-typedef struct {
+typedef struct
+{
     AVPacket *pkt;
     int64_t us;
 } entry;
 
-struct cb_ring {
+struct cb_ring
+{
     cb_mutex lock;
     entry *e; /* circular, cap is a power of two */
     int cap, head, n;
@@ -45,7 +47,8 @@ cb_ring *cb_ring_new(int64_t keep_us, size_t max_bytes)
         return NULL;
     r->cap = 1024;
     r->e = calloc(r->cap, sizeof *r->e);
-    if (!r->e) {
+    if (!r->e)
+    {
         free(r);
         return NULL;
     }
@@ -91,7 +94,8 @@ static int next_key(cb_ring *r, int i)
 
 static void evict(cb_ring *r)
 {
-    for (;;) {
+    for (;;)
+    {
         int first = next_key(r, 0);
         int second = first < 0 ? -1 : next_key(r, first + 1);
         if (second < 0)
@@ -99,7 +103,8 @@ static void evict(cb_ring *r)
         bool over = r->bytes > r->max_bytes;
         if (!over && AT(r, second).us > r->newest_us - r->keep_us - SLACK_US)
             return;
-        if (over && !r->warned && AT(r, second).us > r->newest_us - r->keep_us) {
+        if (over && !r->warned && AT(r, second).us > r->newest_us - r->keep_us)
+        {
             LOGW("buffer hit its %zu MB limit; clips will be shorter than configured",
                  r->max_bytes >> 20);
             r->warned = true;
@@ -117,9 +122,11 @@ int cb_ring_push(cb_ring *r, AVPacket *src)
     av_packet_move_ref(pkt, src);
 
     cb_lock(&r->lock);
-    if (r->n == r->cap) {
+    if (r->n == r->cap)
+    {
         entry *e = malloc(2 * r->cap * sizeof *e);
-        if (!e) {
+        if (!e)
+        {
             cb_unlock(&r->lock);
             av_packet_free(&pkt);
             return AVERROR(ENOMEM);
@@ -153,7 +160,8 @@ int64_t cb_ring_wait_key(cb_ring *r, int64_t us, int n, int64_t deadline)
     int64_t key = CB_RING_ALL;
     bool ready;
     cb_lock(&r->lock);
-    for (;;) {
+    for (;;)
+    {
         for (int i = next_key(r, 0); i >= 0 && key == CB_RING_ALL; i = next_key(r, i + 1))
             if (AT(r, i).us >= us)
                 key = AT(r, i).us;
@@ -175,11 +183,13 @@ int cb_ring_snapshot(cb_ring *r, int64_t dur_us, int64_t end_us, cb_snapshot *s)
     cb_lock(&r->lock);
     int start = next_key(r, 0);
     int64_t newest_us = end_us < r->newest_us ? end_us : r->newest_us;
-    if (start < 0 || AT(r, start).us >= end_us) {
+    if (start < 0 || AT(r, start).us >= end_us)
+    {
         cb_unlock(&r->lock);
         return AVERROR(EAGAIN);
     }
-    for (int i = start; (i = next_key(r, i + 1)) >= 0;) {
+    for (int i = start; (i = next_key(r, i + 1)) >= 0;)
+    {
         if (AT(r, i).us > newest_us - dur_us || AT(r, i).us >= end_us)
             break;
         start = i;
@@ -189,7 +199,8 @@ int cb_ring_snapshot(cb_ring *r, int64_t dur_us, int64_t end_us, cb_snapshot *s)
     s->start_tb = AT(r, start).pkt->time_base;
     s->pkts = calloc(r->n, sizeof *s->pkts);
     int err = s->pkts ? 0 : AVERROR(ENOMEM);
-    for (int i = 0; i < r->n && !err; i++) {
+    for (int i = 0; i < r->n && !err; i++)
+    {
         entry *e = &AT(r, i);
         /* Audio is chosen by time, since it may have arrived early. */
         if (e->us >= end_us ||
@@ -210,10 +221,12 @@ int cb_ring_snapshot(cb_ring *r, int64_t dur_us, int64_t end_us, cb_snapshot *s)
 void cb_ring_discard(cb_ring *r, const cb_snapshot *s)
 {
     int64_t key_us = s->end_us, all_us = INT64_MAX, upto_us[STREAMS];
-    if (key_us == CB_RING_ALL) {
+    if (key_us == CB_RING_ALL)
+    {
         for (int i = 0; i < STREAMS; i++)
             upto_us[i] = INT64_MIN;
-        for (int i = 0; i < s->n; i++) {
+        for (int i = 0; i < s->n; i++)
+        {
             const AVPacket *p = s->pkts[i];
             int64_t us = av_rescale_q(p->pts + p->duration, p->time_base, AV_TIME_BASE_Q);
             if (p->stream_index < STREAMS && us > upto_us[p->stream_index])
@@ -223,7 +236,8 @@ void cb_ring_discard(cb_ring *r, const cb_snapshot *s)
             if (upto_us[i] != INT64_MIN && upto_us[i] < all_us)
                 all_us = upto_us[i];
         key_us = INT64_MIN;
-        for (int i = 0; i < s->n; i++) {
+        for (int i = 0; i < s->n; i++)
+        {
             const AVPacket *p = s->pkts[i];
             int64_t us = av_rescale_q(p->pts, p->time_base, AV_TIME_BASE_Q);
             if (p->stream_index == 0 && (p->flags & AV_PKT_FLAG_KEY) && us <= all_us && us > key_us)
@@ -235,12 +249,16 @@ void cb_ring_discard(cb_ring *r, const cb_snapshot *s)
     while (key >= 0 && AT(r, key).us < key_us)
         key = next_key(r, key + 1);
     /* By time, as the sound of the next clip may have arrived before its picture. */
-    for (int i = 0; key >= 0 && i < r->n; i++) {
+    for (int i = 0; key >= 0 && i < r->n; i++)
+    {
         entry e = AT(r, i);
-        if (e.pkt->stream_index == 0 ? i < key : e.us < key_us - PREROLL_US) {
+        if (e.pkt->stream_index == 0 ? i < key : e.us < key_us - PREROLL_US)
+        {
             r->bytes -= e.pkt->size;
             av_packet_free(&e.pkt);
-        } else {
+        }
+        else
+        {
             AT(r, kept++) = e;
         }
     }
@@ -252,7 +270,8 @@ void cb_ring_discard(cb_ring *r, const cb_snapshot *s)
 bool cb_snapshot_has_holes(const cb_snapshot *s)
 {
     int64_t first = INT64_MAX, end = INT64_MIN, filled = 0;
-    for (int i = 0; i < s->n; i++) {
+    for (int i = 0; i < s->n; i++)
+    {
         const AVPacket *p = s->pkts[i];
         if (p->stream_index)
             continue;

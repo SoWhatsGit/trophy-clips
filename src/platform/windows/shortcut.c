@@ -9,7 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct cb_shortcut {
+struct cb_shortcut
+{
     cb_thread thread;
     HANDLE ready;
     DWORD id;
@@ -20,15 +21,28 @@ struct cb_shortcut {
 
 static UINT virtual_key(const char *k)
 {
-    static const struct { const char *name; UINT vk; } named[] = {
-        { "Space", VK_SPACE }, { "Print", VK_SNAPSHOT }, { "Pause", VK_PAUSE },
-        { "Ins", VK_INSERT }, { "Del", VK_DELETE }, { "Home", VK_HOME }, { "End", VK_END },
-        { "PgUp", VK_PRIOR }, { "PgDown", VK_NEXT }, { "ScrollLock", VK_SCROLL },
+    static const struct
+    {
+        const char *name;
+        UINT vk;
+    } named[] = {
+        { "Space", VK_SPACE },
+        { "Print", VK_SNAPSHOT },
+        { "Pause", VK_PAUSE },
+        { "Ins", VK_INSERT },
+        { "Del", VK_DELETE },
+        { "Home", VK_HOME },
+        { "End", VK_END },
+        { "PgUp", VK_PRIOR },
+        { "PgDown", VK_NEXT },
+        { "ScrollLock", VK_SCROLL },
     };
-    if (!k[1]) {
+    if (!k[1])
+    {
         /* where the character is on this keyboard's layout */
         SHORT v = VkKeyScanW((WCHAR)k[0]);
-        return v != -1 ? (UINT)(v & 0xff) : k[0] == '`' ? VK_OEM_3 : 0;
+        return v != -1 ? (UINT)(v & 0xff) : k[0] == '`' ? VK_OEM_3
+                                                        : 0;
     }
     if (k[0] == 'F')
         return VK_F1 + (UINT)atoi(k + 1) - 1;
@@ -76,7 +90,8 @@ cb_shortcut *cb_shortcut_start(const char *keys)
     s->keys = h;
     snprintf(s->text, sizeof s->text, "%s", keys);
     s->ready = CreateEventA(NULL, TRUE, FALSE, NULL);
-    if (!s->ready || cb_thread_start(&s->thread, shortcut_thread, s, "shortcut")) {
+    if (!s->ready || cb_thread_start(&s->thread, shortcut_thread, s, "shortcut"))
+    {
         if (s->ready)
             CloseHandle(s->ready);
         free(s);

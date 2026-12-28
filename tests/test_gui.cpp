@@ -49,13 +49,22 @@ static QStringList games()
     return l;
 }
 
-static void click(QWidget *w) { QTest::mouseClick(w, Qt::LeftButton); }
+static void click(QWidget *w)
+{
+    QTest::mouseClick(w, Qt::LeftButton);
+}
 
 #include <atomic>
 #include <thread>
 
-static QString runsPath() { return QFileInfo(recorderLogPath()).path() + "/runs"; }
-static int runs() { return int(QFileInfo(runsPath()).size()); }
+static QString runsPath()
+{
+    return QFileInfo(recorderLogPath()).path() + "/runs";
+}
+static int runs()
+{
+    return int(QFileInfo(runsPath()).size());
+}
 
 // This program again, in place of the recorder. The first run dies without a word,
 // the second cannot start, the third works, and the fourth is ended by somebody else.
@@ -67,12 +76,14 @@ static int fakeRecorder()
     f.close();
     int run = runs();
     char err[256];
-    if (run == 2) {
+    if (run == 2)
+    {
         fputs("error: no such luck\n", stderr);
         return 1;
     }
     intptr_t fd = cb_ipc_listen(err, sizeof err);
-    if (fd < 0) {
+    if (fd < 0)
+    {
         fprintf(stderr, "error: %s\n", err);
         return 1;
     }
@@ -82,7 +93,8 @@ static int fakeRecorder()
     t.start();
     while (!stop && t.elapsed() < (run == 3 ? 30000 : 1500))
         if (cb_events_wait(fd, 50) & CB_EV_CLIENT)
-            cb_ipc_serve(fd, [](void *ud, const char *request, char *reply, size_t n) {
+            cb_ipc_serve(fd, [](void *ud, const char *request, char *reply, size_t n)
+            {
                 *static_cast<bool *>(ud) = !strcmp(request, "stop");
                 snprintf(reply, n, "ok\nbuffered_seconds=3.0\nbuffer_seconds=60\nbuffer_mb=9\n"
                                    "encoder=x\nsize=640x360\ntrouble=\nshortcut=\n");
@@ -94,7 +106,8 @@ static int fakeRecorder()
     return 0;
 }
 
-class TestGui : public QObject {
+class TestGui : public QObject
+{
     Q_OBJECT
     QTemporaryDir m_dir;
 private slots:
@@ -162,7 +175,8 @@ private slots:
         shot(&d, "track");
         apps->showPopup();
         apps->hidePopup();
-        auto pick = [&](int i) { // as a click in the open list does
+        auto pick = [&](int i)
+        { // as a click in the open list does
             apps->showPopup();
             apps->hidePopup();
             // in case what is really playing has replaced it meanwhile
@@ -202,7 +216,10 @@ private slots:
         SettingsDialog d;
         d.show();
         auto *keys = d.findChild<QKeySequenceEdit *>("keys");
-        auto now = [&] { return keys->keySequence().toString(QKeySequence::PortableText); };
+        auto now = [&]
+        {
+            return keys->keySequence().toString(QKeySequence::PortableText);
+        };
         QCOMPARE(now(), "Alt+F10");
 
         // Another program's shortcut: only Ctrl gets here, and what was set stays.
@@ -267,7 +284,8 @@ private slots:
 
     void instant()
     {
-        for (const char *how : { "copy", "compress" }) {
+        for (const char *how : { "copy", "compress" })
+        {
             SettingsDialog d;
             auto *box = d.findChild<QComboBox *>("how");
             box->setCurrentIndex(box->findData(how));
@@ -306,7 +324,8 @@ private slots:
         d.show();
         auto *name = d.findChild<QComboBox *>("poolNew");
         auto *add = d.findChild<QPushButton *>("poolAdd");
-        for (const char *g : { "factorio", "Hades II.exe", "FACTORIO", "  " }) {
+        for (const char *g : { "factorio", "Hades II.exe", "FACTORIO", "  " })
+        {
             name->setEditText(g);
             click(add);
         }
@@ -363,13 +382,15 @@ private slots:
         intptr_t fd = cb_ipc_listen(err, sizeof err);
         QVERIFY2(fd >= 0, err);
         std::atomic_bool stop = false, full = true;
-        std::thread server([&] {
+        std::thread server([&]
+        {
             cb_events_init();
             while (!stop)
                 if (cb_events_wait(fd, 50) & CB_EV_CLIENT)
-                    cb_ipc_serve(fd, [](void *ud, const char *, char *reply, size_t n) {
+                    cb_ipc_serve(fd, [](void *ud, const char *, char *reply, size_t n)
+                    {
                         snprintf(reply, n, "ok\nbuffered_seconds=3.0\nbuffer_seconds=60\nbuffer_mb=9\n"
-                                 "encoder=x\nsize=640x360\ntrouble=%s\nshortcut=\n",
+                                           "encoder=x\nsize=640x360\ntrouble=%s\nshortcut=\n",
                                  *static_cast<std::atomic_bool *>(ud) ? "cannot write x: full" : "");
                     }, &full);
         });
@@ -395,7 +416,10 @@ private slots:
         Window w; // only the tray icon, as after logging in
         auto *message = w.findChild<QLabel *>("message"), *state = w.findChild<QLabel *>("state");
         auto *toggle = w.findChild<QPushButton *>("toggle");
-        auto badge = [&w] { return w.windowIcon().pixmap(64).toImage().pixelColor(48, 48); };
+        auto badge = [&w]
+        {
+            return w.windowIcon().pixmap(64).toImage().pixelColor(48, 48);
+        };
         w.startOrStop();
         QTRY_COMPARE_WITH_TIMEOUT(state->text(), "Recording 640×360 (x)", 8000);
         QVERIFY(badge().red() < 230 && w.notice().isEmpty());

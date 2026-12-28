@@ -11,8 +11,14 @@
 #ifdef _WIN32
 /* Same size and layout as SRWLOCK and CONDITION_VARIABLE, so that windows.h
  * does not leak into everything. */
-typedef struct { void *p; } cb_mutex;
-typedef struct { void *p; } cb_cond;
+typedef struct
+{
+    void *p;
+} cb_mutex;
+typedef struct
+{
+    void *p;
+} cb_cond;
 typedef void *cb_thread;
 #define strtok_r strtok_s
 #define strcasecmp _stricmp
@@ -72,14 +78,25 @@ void cb_default_clip_dir(char *out, size_t n);
 void cb_ipc_path(char *out, size_t n);
 
 /* What the recorder's main loop waits for. */
-enum { CB_EV_CLIENT = 1, CB_EV_QUIT = 2, CB_EV_SAVE = 4 };
+enum
+{
+    CB_EV_CLIENT = 1,
+    CB_EV_QUIT = 2,
+    CB_EV_SAVE = 4
+};
 /* Call after the capture threads exist. */
 int cb_events_init(void);
 void cb_events_save(void); /* raises CB_EV_SAVE; from any thread */
 /* Waits up to timeout_ms; returns a combination of CB_EV_*. */
 int cb_events_wait(intptr_t listen, int timeout_ms); /* listen: from cb_ipc_listen */
 
-enum { CB_ERROR, CB_WARN, CB_INFO, CB_DEBUG };
+enum
+{
+    CB_ERROR,
+    CB_WARN,
+    CB_INFO,
+    CB_DEBUG
+};
 extern int cb_log_level;
 #ifdef _WIN32
 void cb_log(int level, const char *fmt, ...) __attribute__((format(gnu_printf, 2, 3)));

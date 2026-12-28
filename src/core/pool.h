@@ -11,7 +11,8 @@
 #define CB_POOL_MAX 512
 #define CB_APP_NAME 128
 
-typedef struct {
+typedef struct
+{
     char name[32];
     char (*apps)[CB_APP_NAME];
     int n;

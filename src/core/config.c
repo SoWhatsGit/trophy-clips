@@ -103,17 +103,20 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
         return set_str(c->pw_target, sizeof c->pw_target, key, v, err, errn);
     if (!strcmp(key, "monitor"))
         return set_str(c->monitor, sizeof c->monitor, key, v, err, errn);
-    if (!strcmp(key, "capture")) {
+    if (!strcmp(key, "capture"))
+    {
         if (!one_of(v, captures))
             FAIL("capture must be auto, driver or portal, not '%s'", v);
         return set_str(c->capture, sizeof c->capture, key, v, err, errn);
     }
-    if (!strcmp(key, "codec")) {
+    if (!strcmp(key, "codec"))
+    {
         if (!one_of(v, codecs))
             FAIL("codec must be auto, h264, hevc or av1, not '%s'", v);
         return set_str(c->codec, sizeof c->codec, key, v, err, errn);
     }
-    if (!strcmp(key, "save_effort")) {
+    if (!strcmp(key, "save_effort"))
+    {
         if (!one_of(v, efforts))
             FAIL("save_effort must be fast, normal or slow, not '%s'", v);
         return set_str(c->save_effort, sizeof c->save_effort, key, v, err, errn);
@@ -124,7 +127,8 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
         return set_int(&c->save_mb, key, v, 0, 1 << 20, err, errn);
     if (!strcmp(key, "discard"))
         return set_int(&c->discard, key, v, 0, 1, err, errn);
-    if (!strcmp(key, "shortcut")) {
+    if (!strcmp(key, "shortcut"))
+    {
         cb_hotkey h;
         if (!strcmp(v, "none"))
             v = "";
@@ -132,43 +136,51 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
             return -1;
         return set_str(c->shortcut, sizeof c->shortcut, key, v, err, errn);
     }
-    if (!strcmp(key, "save_codec")) {
+    if (!strcmp(key, "save_codec"))
+    {
         if (!one_of(v, scodecs))
             FAIL("save_codec must be hevc, av1, h264 or copy, not '%s'", v);
         return set_str(c->save_codec, sizeof c->save_codec, key, v, err, errn);
     }
-    if (!strcmp(key, "save_quality")) {
+    if (!strcmp(key, "save_quality"))
+    {
         if (!one_of(v, qualities))
             FAIL("save_quality must be high, balanced or small, not '%s'", v);
         return set_str(c->save_quality, sizeof c->save_quality, key, v, err, errn);
     }
-    if (!strcmp(key, "audio")) {
+    if (!strcmp(key, "audio"))
+    {
         if (strcmp(v, "single") && strcmp(v, "multi"))
             FAIL("audio must be single or multi, not '%s'", v);
         c->single = !strcmp(v, "single");
         return 0;
     }
-    if (!strcmp(key, "audio_codec")) {
+    if (!strcmp(key, "audio_codec"))
+    {
         if (!one_of(v, acodecs))
             FAIL("audio_codec must be aac, opus or flac, not '%s'", v);
         return set_str(c->audio_codec, sizeof c->audio_codec, key, v, err, errn);
     }
-    if (!strcmp(key, "container")) {
+    if (!strcmp(key, "container"))
+    {
         if (!one_of(v, containers))
             FAIL("container must be mp4 or mkv, not '%s'", v);
         return set_str(c->container, sizeof c->container, key, v, err, errn);
     }
-    if (!strcmp(key, "name")) {
+    if (!strcmp(key, "name"))
+    {
         if (cb_name_check(v, err, errn))
             return -1;
         return set_str(c->name, sizeof c->name, key, v, err, errn);
     }
-    if (!strcmp(key, "game_folders")) {
+    if (!strcmp(key, "game_folders"))
+    {
         if (strcmp(v, "title") && strcmp(v, "app") && strcmp(v, "off"))
             FAIL("game_folders must be title, app or off, not '%s'", v);
         return set_str(c->game_folders, sizeof c->game_folders, key, v, err, errn);
     }
-    if (!strcmp(key, "dir")) {
+    if (!strcmp(key, "dir"))
+    {
         const char *home = getenv("HOME");
         if (!home)
             home = getenv("USERPROFILE");
@@ -237,7 +249,8 @@ int cb_config_add_track(cb_config *c, const char *spec, char *err, size_t errn)
 int cb_config_parse(cb_config *c, const char *text, char *err, size_t errn)
 {
     char line[1024], msg[256];
-    for (int no = 1; *text; no++) {
+    for (int no = 1; *text; no++)
+    {
         size_t len = strcspn(text, "\n");
         if (len >= sizeof line)
             FAIL("line %d is too long", no);
@@ -264,13 +277,15 @@ int cb_config_parse(cb_config *c, const char *text, char *err, size_t errn)
 int cb_config_load(cb_config *c, const char *path, int optional, char *err, size_t errn)
 {
     FILE *f = fopen(path, "rb");
-    if (!f) {
+    if (!f)
+    {
         if (optional && errno == ENOENT)
             return 0;
         FAIL("%s: %s", path, strerror(errno));
     }
     char *text = calloc(1, 65537), msg[320];
-    if (!text) {
+    if (!text)
+    {
         fclose(f);
         FAIL("out of memory");
     }
@@ -296,13 +311,14 @@ int cb_config_write(const cb_config *c, const char *path, char *err, size_t errn
     if (!f)
         FAIL("%s: %s", tmp, strerror(errno));
     fprintf(f, "# Trophy settings; `trophy-clips help` explains them\n"
-            "seconds = %d\nmax_mb = %d\ncodec = %s\nencoder = %s\nfps = %d\nbitrate = %d\n"
-            "keyint = %d\ncursor = %d\naudio_codec = %s\naudio_bitrate = %d\n",
+               "seconds = %d\nmax_mb = %d\ncodec = %s\nencoder = %s\nfps = %d\nbitrate = %d\n"
+               "keyint = %d\ncursor = %d\naudio_codec = %s\naudio_bitrate = %d\n",
             c->seconds, c->max_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->keyint,
             c->cursor, c->audio_codec, c->audio_kbps);
     fprintf(f, "save_codec = %s\nsave_quality = %s\nsave_effort = %s\nsave_passes = %d\n"
-            "save_mb = %d\ndiscard = %d\n"
-            "shortcut = %s\ndir = %s\ncontainer = %s\n", c->save_codec, c->save_quality,
+               "save_mb = %d\ndiscard = %d\n"
+               "shortcut = %s\ndir = %s\ncontainer = %s\n",
+            c->save_codec, c->save_quality,
             c->save_effort, c->save_passes, c->save_mb, c->discard, *c->shortcut ? c->shortcut : "none", c->dir, c->container);
     fprintf(f, "name = %s\ngame_folders = %s\n", c->name, c->game_folders);
     fprintf(f, "capture = %s\n", c->capture);
@@ -311,13 +327,15 @@ int cb_config_write(const cb_config *c, const char *path, char *err, size_t errn
     if (*c->pw_target)
         fprintf(f, "pw_target = %s\n", c->pw_target);
     fprintf(f, "audio = %s\n", c->single ? "single" : "multi");
-    for (int i = 0; i < c->n_extra; i++) {
+    for (int i = 0; i < c->n_extra; i++)
+    {
         const cb_track_cfg *t = &c->extra[i];
         fprintf(f, "track = %s=%s%s%s\n", t->name, sources[t->source], *t->match ? ":" : "",
                 t->match);
     }
     int bad = ferror(f);
-    if (fclose(f) || bad || cb_replace_file(tmp, path)) {
+    if (fclose(f) || bad || cb_replace_file(tmp, path))
+    {
         remove(tmp);
         FAIL("could not write %s", path);
     }
@@ -353,7 +371,10 @@ static int audio_kbps(const cb_config *c)
 
 /* The ring also holds up to a GOP and a second more than asked for, and encoders
  * do not hit the bitrate exactly. Too much would make clips shorter. */
-static double ring_seconds(const cb_config *c) { return (c->seconds + c->keyint + 1) / 0.85; }
+static double ring_seconds(const cb_config *c)
+{
+    return (c->seconds + c->keyint + 1) / 0.85;
+}
 
 int cb_config_memory_mb(const cb_config *c, int video_kbps)
 {
@@ -370,9 +391,11 @@ int cb_config_video_kbps(const cb_config *c)
 {
     const bool copy = !strcmp(c->save_codec, "copy");
     int most = c->bitrate_kbps;
-    if (c->max_mb) {
+    if (c->max_mb)
+    {
         double fits = c->max_mb * (double)(1 << 20) / 125 / ring_seconds(c) - audio_kbps(c);
-        fits = fits < 500 ? 500 : fits > 500000 ? 500000 : fits;
+        fits = fits < 500 ? 500 : fits > 500000 ? 500000
+                                                : fits;
         if (!copy || fits < most)
             most = (int)fits;
     }
@@ -403,7 +426,8 @@ static int matches(const char *list, const char *s)
     char buf[256];
     snprintf(buf, sizeof buf, "%s", list);
     char *save = NULL;
-    for (char *t = strtok_r(buf, ",", &save); t; t = strtok_r(NULL, ",", &save)) {
+    for (char *t = strtok_r(buf, ",", &save); t; t = strtok_r(NULL, ",", &save))
+    {
         t = trim(t);
         if (*t && cb_strcasestr(s, t))
             return 1;
@@ -414,7 +438,8 @@ static int matches(const char *list, const char *s)
 void cb_config_load_pools(const cb_config *c, cb_pool *pools)
 {
     char err[768];
-    for (int i = 0; i < CB_MAX_TRACKS; i++) {
+    for (int i = 0; i < CB_MAX_TRACKS; i++)
+    {
         cb_pool_free(&pools[i]);
         if (i < c->n_tracks && c->tracks[i].source == CB_SRC_POOL &&
             cb_pool_load(&pools[i], c->tracks[i].match, err, sizeof err))
@@ -426,7 +451,8 @@ int cb_config_route(const cb_config *c, const cb_pool *pools, const char *app, c
                     const char *node)
 {
     int rest = -1;
-    for (int i = 0; i < c->n_tracks; i++) {
+    for (int i = 0; i < c->n_tracks; i++)
+    {
         const cb_track_cfg *t = &c->tracks[i];
         if (t->source == CB_SRC_ALL || t->source == CB_SRC_REST ||
             (i == 1 && t->source == CB_SRC_POOL && !pools[i].n))

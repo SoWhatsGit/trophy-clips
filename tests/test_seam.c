@@ -20,9 +20,10 @@
 #define SIZE 64 /* of a square; there are 10, for the bits of the frame's number */
 #define SECS 8
 
-typedef struct {
+typedef struct
+{
     int frame[SECS * FPS], frames;
-    float *pcm; /* where it plays, from time 0 on */
+    float *pcm;         /* where it plays, from time 0 on */
     int samples, first; /* the first sample there is */
 } clip;
 
@@ -32,7 +33,8 @@ static int failed;
 
 static void *save_twice(void *arg)
 {
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 2; i++)
+    {
         cb_sleep_ms(2200 + 137 * i);
         int pct, id = cb_recorder_save(rec, &(cb_save_opts){ 0 }, paths[i], sizeof paths[i]);
         cb_save_state s = id < 0 ? CB_SAVE_FAILED : CB_SAVE_WAITING;
@@ -57,21 +59,24 @@ static void feed(void)
         abort();
     float pcm[CB_RATE / 100 * CB_CHANNELS];
     int64_t t0 = cb_now_ns(), sent = 0, start = t0;
-    for (int n = 0; n < (SECS - 2) * FPS; n++) {
+    for (int n = 0; n < (SECS - 2) * FPS; n++)
+    {
         int64_t due = t0 + n * CB_NS / FPS;
         while (cb_now_ns() < due)
             cb_sleep_ms(1);
         if (av_frame_make_writable(f) < 0)
             abort();
         for (int y = 0; y < H; y++)
-            for (int x = 0; x < W; x++) {
+            for (int x = 0; x < W; x++)
+            {
                 int bit = x / SIZE, on = y < H / 2 ? n >> bit & 1 : (x + 3 * n) / 8 & 1;
                 ((uint32_t *)(f->data[0] + y * f->linesize[0]))[x] = on ? 0xe0e0e0 : 0x202020;
             }
         cb_recorder_video(rec, f, due + CB_NS / FPS / 2);
         if (!n)
             start = cb_now_ns();
-        while (start + (sent + 1) * CB_NS / 100 <= cb_now_ns()) {
+        while (start + (sent + 1) * CB_NS / 100 <= cb_now_ns())
+        {
             for (int i = 0; i < CB_RATE / 100; i++)
                 pcm[2 * i] = pcm[2 * i + 1] =
                     0.5f * sinf((float)(2 * M_PI * ((sent * (CB_RATE / 100) + i) % (CB_RATE / 10)) * HZ / CB_RATE));
@@ -91,7 +96,8 @@ static int read_clip(const char *path, clip *c)
     c->first = -1;
     c->pcm = calloc(SECS * CB_RATE, sizeof *c->pcm);
     AVCodecContext *dec[2];
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 2; i++)
+    {
         dec[i] = avcodec_alloc_context3(avcodec_find_decoder(in->streams[i]->codecpar->codec_id));
         if (avcodec_parameters_to_context(dec[i], in->streams[i]->codecpar) < 0)
             return -1;
@@ -99,16 +105,21 @@ static int read_clip(const char *path, clip *c)
         if (avcodec_open2(dec[i], NULL, NULL) < 0)
             return -1;
     }
-    for (bool eof = false; !eof;) {
+    for (bool eof = false; !eof;)
+    {
         eof = av_read_frame(in, p) < 0;
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 2; i++)
+        {
             if ((!eof && p->stream_index != i) || avcodec_send_packet(dec[i], eof ? NULL : p) < 0)
                 continue;
-            while (avcodec_receive_frame(dec[i], f) >= 0) {
+            while (avcodec_receive_frame(dec[i], f) >= 0)
+            {
                 double t = f->best_effort_timestamp * av_q2d(in->streams[i]->time_base);
-                if (i == 0) {
+                if (i == 0)
+                {
                     int n = 0;
-                    for (int b = 0; b < W / SIZE; b++) {
+                    for (int b = 0; b < W / SIZE; b++)
+                    {
                         int at = b * SIZE + SIZE / 2;
                         bool deep = f->format != AV_PIX_FMT_YUV420P;
                         const uint8_t *row = f->data[0] + f->linesize[0] * (H / 4);
@@ -124,14 +135,15 @@ static int read_clip(const char *path, clip *c)
                 int at = (int)lrint(t * CB_RATE);
                 if (abs(at - c->samples) < CB_RATE / 500)
                     at = c->samples;
-                for (int k = 0; k < f->nb_samples; k++, at++) {
+                for (int k = 0; k < f->nb_samples; k++, at++)
+                {
                     if (at < 0 || at >= SECS * CB_RATE)
                         continue;
                     if (c->first < 0)
                         c->first = at;
                     c->pcm[at] = f->format == AV_SAMPLE_FMT_FLTP ? ((float *)f->data[0])[k]
-                               : f->format == AV_SAMPLE_FMT_FLT ? ((float *)f->data[0])[2 * k]
-                               : ((int16_t *)f->data[0])[2 * k] / 32768.f;
+                               : f->format == AV_SAMPLE_FMT_FLT  ? ((float *)f->data[0])[2 * k]
+                                                                 : ((int16_t *)f->data[0])[2 * k] / 32768.f;
                     c->samples = at + 1;
                 }
             }
@@ -161,11 +173,13 @@ int main(int argc, char **argv)
     strcpy(c.name, "seam");
     c.tracks[0] = (cb_track_cfg){ "tone", CB_SRC_MIC, "" };
     c.n_tracks = 1;
-    for (int i = 2; i < argc; i++) {
+    for (int i = 2; i < argc; i++)
+    {
         char *eq = strchr(argv[i], '=');
         if (eq)
             *eq = 0;
-        if (!eq || cb_config_set(&c, argv[i], eq + 1, err, sizeof err)) {
+        if (!eq || cb_config_set(&c, argv[i], eq + 1, err, sizeof err))
+        {
             fprintf(stderr, "%s: %s\n", argv[i], err);
             return 2;
         }
@@ -178,14 +192,17 @@ int main(int argc, char **argv)
     cb_status st;
     cb_recorder_status(rec, &st);
     cb_recorder_free(&rec);
-    if (failed) {
+    if (failed)
+    {
         printf("FAILED to save: %s; %s\n", paths[0], paths[1]);
         return 1;
     }
 
     static clip k[2];
-    for (int i = 0; i < 2; i++) {
-        if (read_clip(paths[i], &k[i])) {
+    for (int i = 0; i < 2; i++)
+    {
+        if (read_clip(paths[i], &k[i]))
+        {
             printf("FAILED: cannot read %s\n", paths[i]);
             return 1;
         }
@@ -201,7 +218,8 @@ int main(int argc, char **argv)
     int cut = (int)((int64_t)k[0].frames * CB_RATE / FPS), w = CB_RATE / 10;
     double s = 0, co = 0, worst = 0, usual = 0;
     int where = 0;
-    for (int i = cut - 5 * w; i < cut - w; i++) {
+    for (int i = cut - 5 * w; i < cut - w; i++)
+    {
         s += k[0].pcm[i] * sin(2 * M_PI * HZ * i / CB_RATE) / (2 * w);
         co += k[0].pcm[i] * cos(2 * M_PI * HZ * i / CB_RATE) / (2 * w);
     }
@@ -209,16 +227,19 @@ int main(int argc, char **argv)
     for (int i = cut - 5 * w; i < cut - w; i++)
         usual = fmax(usual, fabs(k[0].pcm[i] - s * sin(2 * M_PI * HZ * i / CB_RATE) -
                                  co * cos(2 * M_PI * HZ * i / CB_RATE)));
-    for (int i = cut - w; i < cut + w; i++) {
+    for (int i = cut - w; i < cut + w; i++)
+    {
         double x = i < cut ? k[0].pcm[i] : k[1].pcm[i - cut];
         double d = fabs(x - s * sin(2 * M_PI * HZ * i / CB_RATE) - co * cos(2 * M_PI * HZ * i / CB_RATE));
-        if (d > worst) {
+        if (d > worst)
+        {
             worst = d;
             where = i - cut;
         }
     }
     printf("the tone is %.3f loud and off by at most %.3f (usually %.3f), %+.1f ms from the seam; the sound of the "
-           "clips ends %+.1f ms from the cut and starts %+.1f ms after it\n", hypot(s, co), worst, usual,
+           "clips ends %+.1f ms from the cut and starts %+.1f ms after it\n",
+           hypot(s, co), worst, usual,
            where * 1e3 / CB_RATE, (k[0].samples - cut) * 1e3 / CB_RATE, k[1].first * 1e3 / CB_RATE);
     failed |= hypot(s, co) < 0.4 || worst > 0.05;
     if (failed)

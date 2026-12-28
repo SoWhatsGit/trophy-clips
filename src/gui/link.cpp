@@ -16,14 +16,20 @@ static int ask(const QString &request, QString *reply)
 void Link::poll()
 {
     QString text;
-    if (m_job) {
+    if (m_job)
+    {
         int r = ask(QStringLiteral("job %1").arg(m_job), &text);
-        if (r == 0 && text.startsWith("running ")) {
+        if (r == 0 && text.startsWith("running "))
+        {
             emit saveProgress(text.section(' ', 1, 1).toInt());
-        } else if (r == 0 && text.startsWith("done ")) {
+        }
+        else if (r == 0 && text.startsWith("done "))
+        {
             m_job = 0;
             emit saveDone(text.mid(5));
-        } else if (r) {
+        }
+        else if (r)
+        {
             m_job = 0;
             emit saveFailed(r < 0 ? tr("Recording stopped. The clip is still being finished.") : text);
         }
@@ -32,7 +38,8 @@ void Link::poll()
     Status s;
     int r = ask("status", &text);
     s.running = r >= 0;
-    if (r == 0) {
+    if (r == 0)
+    {
         QHash<QString, QString> f;
         for (const QString &line : text.split('\n'))
             f.insert(line.section('=', 0, 0), line.section('=', 1));
@@ -53,10 +60,13 @@ void Link::save(int seconds, int maxMb)
 {
     QString text;
     int r = ask(QStringLiteral("save %1 %2").arg(seconds).arg(maxMb), &text);
-    if (r == 0) {
+    if (r == 0)
+    {
         m_job = text.toInt();
         emit saveProgress(0);
-    } else {
+    }
+    else
+    {
         emit saveFailed(r < 0 ? tr("Not recording") : text);
     }
 }

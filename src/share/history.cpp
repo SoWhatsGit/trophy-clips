@@ -28,7 +28,10 @@ bool Shared::online() const
     return !link.isEmpty() && (!expires || QDateTime::currentSecsSinceEpoch() < expires - 600);
 }
 
-QString History::path() { return QFileInfo(recorderLogPath()).path() + "/shared.json"; }
+QString History::path()
+{
+    return QFileInfo(recorderLogPath()).path() + "/shared.json";
+}
 
 QString History::fingerprint(const QString &path)
 {
@@ -50,7 +53,8 @@ void History::load()
     QFile f(path());
     if (!f.open(QIODevice::ReadOnly))
         return;
-    for (const QJsonValue &v : QJsonDocument::fromJson(f.readAll()).array()) {
+    for (const QJsonValue &v : QJsonDocument::fromJson(f.readAll()).array())
+    {
         QJsonObject o = v.toObject();
         Shared s;
         s.clip = o["clip"].toString();
@@ -91,19 +95,21 @@ void History::remember(const Shared &s)
     QLockFile lock(path() + ".lock"); // another window may be at it
     lock.tryLock(2000);
     load();
-    m_list.removeIf([&](const Shared &o) { return o.samePart(s); });
+    m_list.removeIf([&](const Shared &o)
+    {
+        return o.samePart(s);
+    });
     m_list << s;
     while (m_list.size() > 500)
         m_list.removeFirst();
 
     QJsonArray a;
-    for (const Shared &x : m_list) {
+    for (const Shared &x : m_list)
+    {
         QJsonArray volume;
         for (int p : x.volume)
             volume << p;
-        a << QJsonObject{ { "clip", x.clip }, { "name", x.name }, { "start_ms", x.start },
-                          { "end_ms", x.end }, { "tracks", qint64(x.tracks) }, { "volume", volume }, { "host", x.host },
-                          { "link", x.link }, { "sent", x.sent }, { "expires", x.expires } };
+        a << QJsonObject{ { "clip", x.clip }, { "name", x.name }, { "start_ms", x.start }, { "end_ms", x.end }, { "tracks", qint64(x.tracks) }, { "volume", volume }, { "host", x.host }, { "link", x.link }, { "sent", x.sent }, { "expires", x.expires } };
     }
     QSaveFile f(path());
     if (!f.open(QIODevice::WriteOnly))

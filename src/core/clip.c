@@ -14,19 +14,21 @@
 #include <string.h>
 
 #define FAIL(...) \
-    do { \
+    do \
+    { \
         snprintf(err, errn, __VA_ARGS__); \
         goto fail; \
     } while (0)
 
-struct cb_clip {
+struct cb_clip
+{
     AVFormatContext *f;
     AVCodecContext *dec;
     AVStream *st;
     AVPacket *pkt;
     AVFrame *frame, *copy; /* the picture, and once needed its copy from the GPU */
     struct SwsContext *sws;
-    int64_t zero; /* the file's first moment, in the stream's time base */
+    int64_t zero;      /* the file's first moment, in the stream's time base */
     int64_t at, shown; /* where the last seek went, and the last picture since */
     int flushing;
     bool gpu, proven, again; /* again: pictures up to `shown` come a second time */
@@ -49,7 +51,7 @@ static int open_file(AVFormatContext **f, const char *path, char *err, size_t er
 static int64_t file_start(const AVFormatContext *f, const AVStream *st)
 {
     return f->start_time == AV_NOPTS_VALUE ? 0
-         : av_rescale_q(f->start_time, AV_TIME_BASE_Q, st->time_base);
+                                           : av_rescale_q(f->start_time, AV_TIME_BASE_Q, st->time_base);
 }
 
 cb_clip *cb_clip_open(const char *path, char *err, size_t errn)
@@ -85,9 +87,11 @@ cb_clip *cb_clip_open(const char *path, char *err, size_t errn)
         i->fps = 60;
     if (i->seconds <= 0 || i->seconds > CB_CLIP_MAX_SECONDS)
         FAIL("this works with clips of up to %d minutes", CB_CLIP_MAX_SECONDS / 60);
-    for (unsigned k = 0; k < c->f->nb_streams; k++) {
+    for (unsigned k = 0; k < c->f->nb_streams; k++)
+    {
         AVStream *st = c->f->streams[k];
-        if (st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && i->n_tracks < CB_CLIP_TRACKS) {
+        if (st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && i->n_tracks < CB_CLIP_TRACKS)
+        {
             const AVDictionaryEntry *t = av_dict_get(st->metadata, "title", NULL, 0);
             if (!t) /* where MP4 keeps it */
                 t = av_dict_get(st->metadata, "handler_name", NULL, 0);
@@ -121,8 +125,14 @@ void cb_clip_close(cb_clip **pc)
     *pc = NULL;
 }
 
-const cb_clip_info *cb_clip_get_info(const cb_clip *c) { return &c->info; }
-int cb_clip_on_gpu(const cb_clip *c) { return c->gpu; }
+const cb_clip_info *cb_clip_get_info(const cb_clip *c)
+{
+    return &c->info;
+}
+int cb_clip_on_gpu(const cb_clip *c)
+{
+    return c->gpu;
+}
 
 /* ---- pictures ---- */
 
@@ -156,9 +166,11 @@ static const AVFrame *picture(cb_clip *c)
 static int decode(cb_clip *c)
 {
     int r;
-    while ((r = avcodec_receive_frame(c->dec, c->frame)) == AVERROR(EAGAIN) && !c->flushing) {
+    while ((r = avcodec_receive_frame(c->dec, c->frame)) == AVERROR(EAGAIN) && !c->flushing)
+    {
         r = av_read_frame(c->f, c->pkt);
-        if (r == AVERROR_EOF) {
+        if (r == AVERROR_EOF)
+        {
             c->flushing = 1;
             avcodec_send_packet(c->dec, NULL);
             continue;
@@ -193,14 +205,17 @@ static int leave_gpu(cb_clip *c)
 int cb_clip_next(cb_clip *c, double *t)
 {
     int r;
-    do {
+    do
+    {
         av_frame_unref(c->copy);
         r = decode(c);
-        if (c->gpu) {
+        if (c->gpu)
+        {
             if (r > 0 && cb_decoder_break_after && ++c->pictures > cb_decoder_break_after)
                 r = AVERROR_EXTERNAL;
             /* The first one shows whether it works at all. */
-            if (r < 0 || (!c->proven && (r == 0 || !picture(c)))) {
+            if (r < 0 || (!c->proven && (r == 0 || !picture(c))))
+            {
                 if ((r = leave_gpu(c)) < 0)
                     return r;
                 av_frame_unref(c->copy);
@@ -231,7 +246,8 @@ static int convert(cb_clip *c, uint8_t *const *data, const int *stride, int w, i
         return AVERROR(EINVAL);
     const int *bt709 = sws_getCoefficients(SWS_CS_ITU709);
     const int *in = f->colorspace == AVCOL_SPC_BT470BG || f->colorspace == AVCOL_SPC_SMPTE170M
-                  ? sws_getCoefficients(SWS_CS_ITU601) : bt709;
+                      ? sws_getCoefficients(SWS_CS_ITU601)
+                      : bt709;
     sws_setColorspaceDetails(c->sws, in, f->color_range == AVCOL_RANGE_JPEG, bt709, range, 0,
                              1 << 16, 1 << 16);
     int r = sws_scale(c->sws, (const uint8_t *const *)f->data, f->linesize, 0, f->height, data,
@@ -246,7 +262,8 @@ int cb_clip_draw(cb_clip *c, uint8_t *pixels, int w, int h, int stride)
 
 /* ---- sound ---- */
 
-typedef struct {
+typedef struct
+{
     AVCodecContext *dec;
     SwrContext *swr;
     int64_t zero, cap;
@@ -258,7 +275,8 @@ static int hear(cb_clip_sound *s, int i, listener *l, const AVFrame *f)
     if (max <= 0)
         return max;
     int64_t at = s->frames[i];
-    if (f && f->pts != AV_NOPTS_VALUE) {
+    if (f && f->pts != AV_NOPTS_VALUE)
+    {
         int64_t t = av_rescale_q(f->pts - l->zero, l->dec->pkt_timebase,
                                  (AVRational){ 1, CB_CLIP_RATE });
         /* Where the track starts, or goes on after a hole. */
@@ -267,7 +285,8 @@ static int hear(cb_clip_sound *s, int i, listener *l, const AVFrame *f)
     }
     if (at + max > (int64_t)CB_CLIP_RATE * (CB_CLIP_MAX_SECONDS + 60))
         return AVERROR(EFBIG);
-    if (at + max > l->cap) {
+    if (at + max > l->cap)
+    {
         int64_t cap = FFMAX(l->cap * 2, at + max + CB_CLIP_RATE * 10);
         int16_t *p = realloc(s->pcm[i], (size_t)cap * 4);
         if (!p)
@@ -296,9 +315,11 @@ int cb_clip_sound_load(cb_clip_sound *s, const char *path, char *err, size_t err
         FAIL("out of memory");
     if (open_file(&f, path, err, errn) < 0)
         goto fail;
-    for (unsigned k = 0; k < f->nb_streams; k++) {
+    for (unsigned k = 0; k < f->nb_streams; k++)
+    {
         AVStream *st = f->streams[k];
-        if (st->codecpar->codec_type != AVMEDIA_TYPE_AUDIO || s->n == CB_CLIP_TRACKS) {
+        if (st->codecpar->codec_type != AVMEDIA_TYPE_AUDIO || s->n == CB_CLIP_TRACKS)
+        {
             st->discard = AVDISCARD_ALL;
             continue;
         }
@@ -314,9 +335,11 @@ int cb_clip_sound_load(cb_clip_sound *s, const char *path, char *err, size_t err
             FAIL("cannot convert the sound: %s", av_err2str(r));
         of[s->n++] = (int)k;
     }
-    for (bool end = !s->n; !end;) {
+    for (bool end = !s->n; !end;)
+    {
         end = av_read_frame(f, pkt) < 0;
-        for (int i = 0; i < s->n && r >= 0; i++) {
+        for (int i = 0; i < s->n && r >= 0; i++)
+        {
             if (!end && pkt->stream_index != of[i])
                 continue;
             avcodec_send_packet(l[i].dec, end ? NULL : pkt);
@@ -331,7 +354,8 @@ int cb_clip_sound_load(cb_clip_sound *s, const char *path, char *err, size_t err
     }
     ok = 0;
 fail:
-    for (int i = 0; i < CB_CLIP_TRACKS; i++) {
+    for (int i = 0; i < CB_CLIP_TRACKS; i++)
+    {
         avcodec_free_context(&l[i].dec);
         swr_free(&l[i].swr);
     }
@@ -354,7 +378,8 @@ void cb_clip_sound_mix(const cb_clip_sound *s, unsigned tracks, const int *volum
                        int16_t *out, int frames)
 {
     for (int k = 0; k < frames; k++, at++)
-        for (int ch = 0; ch < 2; ch++) {
+        for (int ch = 0; ch < 2; ch++)
+        {
             int v = 0;
             for (int i = 0; i < s->n; i++)
                 if ((tracks >> i & 1) && at >= 0 && at < s->frames[i])
@@ -368,7 +393,8 @@ void cb_clip_sound_mix(const cb_clip_sound *s, unsigned tracks, const int *volum
 /* Someone is waiting for this copy, so the GPU goes first. The original has
  * the good compression. No VAAPI: an AMD GPU hung on a small clip, which took
  * the whole desktop's graphics down for a moment. */
-typedef struct {
+typedef struct
+{
     const char *name;
     enum AVPixelFormat fmt;
     const char *opts;
@@ -382,9 +408,14 @@ static const h264_encoder h264_encoders[] = {
     { "h264_qsv", AV_PIX_FMT_NV12, "preset=medium", 0 },
     { "libx264", AV_PIX_FMT_YUV420P, "preset=faster:crf=20", 1 },
 };
-enum { N_H264 = sizeof h264_encoders / sizeof *h264_encoders, SOFTWARE = N_H264 - 1 };
+enum
+{
+    N_H264 = sizeof h264_encoders / sizeof *h264_encoders,
+    SOFTWARE = N_H264 - 1
+};
 
-typedef struct {
+typedef struct
+{
     AVFormatContext *f;
     AVCodecContext *video, *audio;
     AVFrame *pic, *snd;
@@ -400,7 +431,8 @@ typedef struct {
 static int write_packets(writer *w, AVCodecContext *enc, int stream)
 {
     int r;
-    while ((r = avcodec_receive_packet(enc, w->pkt)) >= 0) {
+    while ((r = avcodec_receive_packet(enc, w->pkt)) >= 0)
+    {
         w->pkt->stream_index = stream;
         av_packet_rescale_ts(w->pkt, enc->time_base, w->f->streams[stream]->time_base);
         if ((r = av_interleaved_write_frame(w->f, w->pkt)) < 0)
@@ -414,7 +446,8 @@ static int write_sound(writer *w, int64_t upto)
 {
     int r = 0;
     upto = FFMIN(upto, w->to);
-    while (w->audio && w->next < upto && r >= 0) {
+    while (w->audio && w->next < upto && r >= 0)
+    {
         int16_t pcm[4096 * 2];
         int n = (int)FFMIN(FFMIN(w->audio->frame_size, 4096), w->to - w->next);
         cb_clip_sound_mix(w->sound, w->tracks, w->volume, w->next, pcm, n);
@@ -466,10 +499,11 @@ static int try_encoder(writer *w, const cb_clip *c, const h264_encoder *e, int64
     /* About 31 Mb/s for 1440p at 60 fps, but not many times what the clip has:
      * that would only be larger. H.264 needs more than the newer formats. */
     enum AVCodecID from = c->st->codecpar->codec_id;
-    double most = w->source * (from == AV_CODEC_ID_AV1 ? 2.5 : from == AV_CODEC_ID_HEVC ? 2 : 1.25);
+    double most = w->source * (from == AV_CODEC_ID_AV1 ? 2.5 : from == AV_CODEC_ID_HEVC ? 2
+                                                                                        : 1.25);
     x->bit_rate = e->constant_quality ? 0
-                : (int64_t)FFMIN3(rate * .9, FFMAX(most, 2000000),
-                                  x->width * (double)x->height * c->info.fps * .14);
+                                      : (int64_t)FFMIN3(rate * .9, FFMAX(most, 2000000),
+                                                        x->width * (double)x->height * c->info.fps * .14);
     AVDictionary *opts = NULL;
     int r = av_dict_parse_string(&opts, e->opts, "=", ":", 0);
     if (r >= 0)
@@ -484,7 +518,8 @@ static int open_encoder(writer *w, const cb_clip *c, int64_t rate)
 {
     const char *only = getenv("TROPHY_SHARE_ENCODER"); /* for tests */
     int r = AVERROR_ENCODER_NOT_FOUND;
-    for (; w->encoder < N_H264; w->encoder++) {
+    for (; w->encoder < N_H264; w->encoder++)
+    {
         const h264_encoder *e = &h264_encoders[w->encoder];
         if (only && *only && strcmp(only, e->name))
             continue;
@@ -531,7 +566,8 @@ static int start_writing(writer *w, const cb_clip *c, const cb_clip_cut *cut, do
     if ((r = open_encoder(w, c, rate)) < 0 || (r = add_stream(w, w->video)) < 0)
         return r;
 
-    if (w->tracks) {
+    if (w->tracks)
+    {
         AVCodecContext *a = w->audio = avcodec_alloc_context3(aac);
         if (!a)
             return AVERROR(ENOMEM);
@@ -569,7 +605,8 @@ static int64_t source_rate(cb_clip *c, double start, double end)
     const double tb = av_q2d(c->st->time_base);
     int64_t bytes = 0;
     cb_clip_seek(c, start);
-    while (av_read_frame(c->f, c->pkt) >= 0) {
+    while (av_read_frame(c->f, c->pkt) >= 0)
+    {
         double t = (c->pkt->pts - c->zero) * tb, dt = (c->pkt->dts - c->zero) * tb;
         bool ours = c->pkt->stream_index == c->st->index, past = ours && dt >= end;
         if (ours && t >= start && t < end)
@@ -593,7 +630,8 @@ static int export(const cb_clip_cut *cut, int *encoder, char *err, size_t errn)
     double t;
     err[0] = 0;
 
-    if (snprintf(tmp, sizeof tmp, "%s.part", cut->to) >= (int)sizeof tmp) {
+    if (snprintf(tmp, sizeof tmp, "%s.part", cut->to) >= (int)sizeof tmp)
+    {
         tmp[0] = 0;
         FAIL("the file name is too long");
     }
@@ -613,10 +651,12 @@ static int export(const cb_clip_cut *cut, int *encoder, char *err, size_t errn)
     if ((r = cb_clip_seek(c, cut->start)) < 0)
         goto broken;
     const double half = 0.5 / c->info.fps, seconds = cut->end - cut->start;
-    while ((r = cb_clip_next(c, &t)) > 0 && t < cut->end - half) {
+    while ((r = cb_clip_next(c, &t)) > 0 && t < cut->end - half)
+    {
         if (t < cut->start - half)
             continue;
-        if (!w.f) {
+        if (!w.f)
+        {
             first = c->frame->pts;
             w.from = w.next = llrint(FFMAX(t, 0) * CB_CLIP_RATE);
             w.to = llrint(FFMIN(cut->end, c->info.seconds) * CB_CLIP_RATE);
@@ -643,7 +683,8 @@ static int export(const cb_clip_cut *cut, int *encoder, char *err, size_t errn)
         goto broken;
     if (cut->max_bytes && cb_file_size(tmp) > cut->max_bytes)
         FAIL("this part does not fit; choose a shorter one");
-    if ((r = cb_replace_file(tmp, cut->to)) < 0) {
+    if ((r = cb_replace_file(tmp, cut->to)) < 0)
+    {
         r = AVERROR(-r);
         goto broken;
     }
@@ -674,7 +715,8 @@ int cb_clip_export(const cb_clip_cut *cut, char *err, size_t errn)
 {
     int encoder = 0, r = export(cut, &encoder, err, errn);
     /* GPUs differ in how well they keep to a limit, or fail halfway. */
-    if (r < 0 && *err && encoder < SOFTWARE) {
+    if (r < 0 && *err && encoder < SOFTWARE)
+    {
         encoder = SOFTWARE;
         r = export(cut, &encoder, err, errn);
     }

@@ -27,9 +27,11 @@
 RunningApps::RunningApps(QObject *parent) : QObject(parent)
 {
     // The command line tool knows what is playing, even while not recording.
-    connect(&m_tool, &QProcess::finished, this, [this] {
+    connect(&m_tool, &QProcess::finished, this, [this]
+    {
         m_apps.clear();
-        for (const QByteArray &line : m_tool.readAllStandardOutput().split('\n')) {
+        for (const QByteArray &line : m_tool.readAllStandardOutput().split('\n'))
+        {
             QString app = QString::fromUtf8(line.split('\t').first());
             if (!app.isEmpty() && !m_apps.contains(app))
                 m_apps << app;
@@ -65,7 +67,8 @@ AppPicker::AppPicker(bool several, QWidget *parent) : QComboBox(parent), m_sever
     if (!several)
         return;
     setCompleter(nullptr); // it would turn "discord" into one of Discord's programs
-    connect(this, &QComboBox::activated, this, [this](int i) {
+    connect(this, &QComboBox::activated, this, [this](int i)
+    {
         const QString app = itemText(i);
         QStringList all;
         for (const QString &s : m_before.split(','))
@@ -79,7 +82,10 @@ AppPicker::AppPicker(bool several, QWidget *parent) : QComboBox(parent), m_sever
         setEditText(all.join(", "));
         m_before = currentText();
     });
-    connect(lineEdit(), &QLineEdit::textEdited, this, [this](const QString &s) { m_before = s; });
+    connect(lineEdit(), &QLineEdit::textEdited, this, [this](const QString &s)
+    {
+        m_before = s;
+    });
 }
 
 void AppPicker::offer(const QStringList &apps)
@@ -113,13 +119,17 @@ void AppPicker::keyPressEvent(QKeyEvent *e)
         QComboBox::keyPressEvent(e);
 }
 
-void AppPicker::wheelEvent(QWheelEvent *e) { e->ignore(); }
+void AppPicker::wheelEvent(QWheelEvent *e)
+{
+    e->ignore();
+}
 
 // ---- ShortcutEdit
 
 static Qt::KeyboardModifier modifier(int key)
 {
-    switch (key) {
+    switch (key)
+    {
     case Qt::Key_Control: return Qt::ControlModifier;
     case Qt::Key_Shift: return Qt::ShiftModifier;
     case Qt::Key_Alt: return Qt::AltModifier;
@@ -154,7 +164,8 @@ void ShortcutEdit::showHeld()
 void ShortcutEdit::keyPressEvent(QKeyEvent *e)
 {
     const int key = e->key();
-    if (Qt::KeyboardModifier m = modifier(key)) {
+    if (Qt::KeyboardModifier m = modifier(key))
+    {
         m_held = (e->modifiers() | m) & ~Qt::KeyboardModifiers(Qt::KeypadModifier);
         m_alone = m_held;
         showHeld();
@@ -163,13 +174,15 @@ void ShortcutEdit::keyPressEvent(QKeyEvent *e)
     if (!key || key == Qt::Key_unknown || key == Qt::Key_AltGr)
         return;
     m_held = m_alone = {};
-    if (!e->modifiers() && (key == Qt::Key_Backspace || key == Qt::Key_Delete)) {
+    if (!e->modifiers() && (key == Qt::Key_Backspace || key == Qt::Key_Delete))
+    {
         clear();
         emit problem(QString());
         return;
     }
     if (!(e->modifiers() & ~Qt::KeyboardModifiers(Qt::KeypadModifier)) &&
-        (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape)) {
+        (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape))
+    {
         showHeld();
         e->ignore(); // the dialog's
         return;
@@ -181,14 +194,15 @@ void ShortcutEdit::keyPressEvent(QKeyEvent *e)
     char err[160] = "";
     cb_hotkey h;
     const bool ok = !now.isEmpty() &&
-        cb_hotkey_parse(&h, now.toString(QKeySequence::PortableText).toUtf8(), err, sizeof err) > 0;
+                    cb_hotkey_parse(&h, now.toString(QKeySequence::PortableText).toUtf8(), err, sizeof err) > 0;
     setKeySequence(ok ? now : before); // also ends Qt's wait for a second stroke
     emit problem(ok || *err ? QString::fromUtf8(err) : tr("That key cannot be used here."));
 }
 
 void ShortcutEdit::keyReleaseEvent(QKeyEvent *e)
 {
-    if (Qt::KeyboardModifier m = modifier(e->key()); m && m_held) {
+    if (Qt::KeyboardModifier m = modifier(e->key()); m && m_held)
+    {
         m_held &= ~Qt::KeyboardModifiers(m);
         showHeld();
         if (!m_held)
@@ -236,20 +250,30 @@ PoolEditor::PoolEditor(const QString &pool, RunningApps *running, QWidget *paren
     box->addWidget(m_hint);
     box->addLayout(row);
 
-    connect(add, &QPushButton::clicked, this, [this] { edit(m_new->currentText(), true); });
-    connect(m_remove, &QPushButton::clicked, this, [this] {
+    connect(add, &QPushButton::clicked, this, [this]
+    {
+        edit(m_new->currentText(), true);
+    });
+    connect(m_remove, &QPushButton::clicked, this, [this]
+    {
         if (auto *item = m_list->currentItem())
             edit(item->text(), false);
     });
     connect(m_list, &QListWidget::currentRowChanged, this,
-            [this](int r) { m_remove->setEnabled(r >= 0); });
+            [this](int r)
+    {
+        m_remove->setEnabled(r >= 0);
+    });
 
     connect(m_running, &RunningApps::updated, this, &PoolEditor::offer);
     reload();
     offer();
 }
 
-PoolEditor::~PoolEditor() { cb_pool_free(&m_pool); }
+PoolEditor::~PoolEditor()
+{
+    cb_pool_free(&m_pool);
+}
 
 void PoolEditor::offer()
 {
@@ -285,12 +309,14 @@ void PoolEditor::edit(const QString &app, bool add)
     if (r > 0 && cb_pool_save(&m_pool, err, sizeof err))
         r = -1;
     reload();
-    if (r < 0) {
+    if (r < 0)
+    {
         m_hint->setText(QString::fromUtf8(err));
         m_hint->show();
         return;
     }
-    if (add) {
+    if (add)
+    {
         m_new->removeItem(m_new->findText(app));
         m_new->setCurrentIndex(-1);
         m_new->clearEditText();
@@ -301,7 +327,11 @@ void PoolEditor::edit(const QString &app, bool add)
 
 // ---- TrackRow
 
-static const struct { cb_source source; const char *label; } kSources[] = {
+static const struct
+{
+    cb_source source;
+    const char *label;
+} kSources[] = {
     { CB_SRC_APP, QT_TRANSLATE_NOOP("TrackRow", "Applications") },
     { CB_SRC_POOL, QT_TRANSLATE_NOOP("TrackRow", "Pool") },
     { CB_SRC_REST, QT_TRANSLATE_NOOP("TrackRow", "Everything else") },
@@ -351,8 +381,12 @@ TrackRow::TrackRow(const cb_track_cfg &t, RunningApps *running, QWidget *parent)
 
     connect(m_source, &QComboBox::activated, this, &TrackRow::sourceChanged);
     connect(m_pool, &QLineEdit::textChanged, this, &TrackRow::sourceChanged);
-    connect(del, &QPushButton::clicked, this, [this] { emit removed(this); });
-    connect(m_edit, &QPushButton::clicked, this, [this, running] {
+    connect(del, &QPushButton::clicked, this, [this]
+    {
+        emit removed(this);
+    });
+    connect(m_edit, &QPushButton::clicked, this, [this, running]
+    {
         QDialog d(this);
         d.setWindowTitle(tr("Pool %1").arg(m_pool->text().trimmed()));
         auto *box = new QVBoxLayout(&d);
@@ -377,7 +411,10 @@ void TrackRow::sourceChanged()
     m_edit->setEnabled(cb_pool_name_ok(m_pool->text().trimmed().toUtf8()));
 }
 
-void TrackRow::setNumber(int n) { m_number->setText(tr("Track %1").arg(n)); }
+void TrackRow::setNumber(int n)
+{
+    m_number->setText(tr("Track %1").arg(n));
+}
 
 cb_track_cfg TrackRow::value() const
 {
@@ -401,7 +438,8 @@ static QComboBox *choice(const char *name, const QList<QPair<QString, QString>> 
     for (const auto &i : items)
         c->addItem(i.first, i.second);
     int at = c->findData(QString::fromUtf8(current));
-    if (at < 0) { // set by hand in the file: keep it
+    if (at < 0)
+    { // set by hand in the file: keep it
         c->addItem(QString::fromUtf8(current), QString::fromUtf8(current));
         at = c->count() - 1;
     }
@@ -460,22 +498,17 @@ QWidget *SettingsDialog::videoPage()
     m_seconds = number("seconds", 5, 3600, 5, m_cfg.seconds, tr(" seconds"));
     m_fps = number("fps", 10, 240, 5, m_cfg.fps, tr(" fps"));
     const bool instant = !strcmp(m_cfg.save_codec, "copy");
-    m_how = choice("how", { { tr("Efficient"), "compress" },
-                            { tr("Instant"), "copy" } }, instant ? "copy" : "compress");
+    m_how = choice("how", { { tr("Efficient"), "compress" }, { tr("Instant"), "copy" } }, instant ? "copy" : "compress");
     m_how->setToolTip(tr("Efficient: the processor compresses the clip again after you save. Smaller "
                          "files, but it takes a while.\n"
                          "Instant: kept as the graphics card recorded it, at a bitrate that suits "
                          "the size limit."));
-    m_codec = choice("codec", { { tr("H.265 (small, for editing)"), "hevc" },
-                                { tr("AV1 (smallest)"), "av1" },
-                                { tr("H.264 (opens everywhere)"), "h264" } }, instant ? "hevc" : m_cfg.save_codec);
+    m_codec = choice("codec", { { tr("H.265 (small, for editing)"), "hevc" }, { tr("AV1 (smallest)"), "av1" }, { tr("H.264 (opens everywhere)"), "h264" } }, instant ? "hevc" : m_cfg.save_codec);
     m_codec->setToolTip(tr("Some video editors cannot open AV1, Premiere Pro among them. H.264 opens "
                            "everywhere, but its files are larger."));
-    m_quality = choice("quality", { { tr("High"), "high" }, { tr("Balanced"), "balanced" },
-                                    { tr("Small files"), "small" } }, m_cfg.save_quality);
+    m_quality = choice("quality", { { tr("High"), "high" }, { tr("Balanced"), "balanced" }, { tr("Small files"), "small" } }, m_cfg.save_quality);
     m_quality->setToolTip(tr("The most a clip gets. It gets less if it would not fit the size limit."));
-    m_effort = choice("effort", { { tr("Fast"), "fast" }, { tr("Normal"), "normal" },
-                                  { tr("Slow (smallest files)"), "slow" } }, m_cfg.save_effort);
+    m_effort = choice("effort", { { tr("Fast"), "fast" }, { tr("Normal"), "normal" }, { tr("Slow (smallest files)"), "slow" } }, m_cfg.save_effort);
     m_effort->setToolTip(tr("How long the processor searches for ways to make the file smaller."));
     m_passes = number("passes", 0, 9, 1, m_cfg.save_passes, QString());
     m_passes->setSpecialValueText(tr("Automatic"));
@@ -492,7 +525,8 @@ QWidget *SettingsDialog::videoPage()
     auto *plenty = new QLabel;
     plenty->setObjectName("plenty");
     plenty->setWordWrap(true);
-    auto explain = [this, plenty] {
+    auto explain = [this, plenty]
+    {
         cb_config c = m_cfg;
         char err[256];
         c.seconds = m_seconds->value();
@@ -504,17 +538,18 @@ QWidget *SettingsDialog::videoPage()
         const QSize px = s ? s->size() * s->devicePixelRatio() : QSize(1920, 1080);
         const int enough = cb_config_plenty_kbps(px.width(), px.height(), c.fps);
         plenty->setText(cb_config_video_kbps(&c) >= enough
-            ? tr("Almost lossless.")
-            : tr("%1 Mb/s. Almost lossless from about %2 MB on.")
-                  .arg(cb_config_video_kbps(&c) / 1000)
-                  .arg((cb_config_memory_mb(&c, enough) + 99) / 100 * 100));
+                            ? tr("Almost lossless.")
+                            : tr("%1 Mb/s. Almost lossless from about %2 MB on.")
+                                  .arg(cb_config_video_kbps(&c) / 1000)
+                                  .arg((cb_config_memory_mb(&c, enough) + 99) / 100 * 100));
         plenty->setVisible(m_how->currentData() != "copy");
     };
     for (QSpinBox *x : { m_seconds, m_fps, m_memory })
         connect(x, &QSpinBox::valueChanged, this, explain);
     connect(m_how, &QComboBox::currentIndexChanged, this, explain);
     explain();
-    auto fit = [this] {
+    auto fit = [this]
+    {
         const bool again = m_how->currentData() != "copy";
         for (QWidget *x : { static_cast<QWidget *>(m_codec), static_cast<QWidget *>(m_quality),
                             static_cast<QWidget *>(m_effort) })
@@ -528,7 +563,8 @@ QWidget *SettingsDialog::videoPage()
     m_dir->setObjectName("dir");
     auto *browse = new QPushButton(tr("Browse…"));
     browse->setAutoDefault(false);
-    connect(browse, &QPushButton::clicked, this, [this] {
+    connect(browse, &QPushButton::clicked, this, [this]
+    {
         QString d = QFileDialog::getExistingDirectory(this, tr("Where clips go"), m_dir->text());
         if (!d.isEmpty())
             m_dir->setText(d);
@@ -553,7 +589,8 @@ QWidget *SettingsDialog::videoPage()
     problem->setObjectName("keysProblem");
     problem->setWordWrap(true);
     problem->hide();
-    connect(m_keys, &ShortcutEdit::problem, problem, [problem](const QString &text) {
+    connect(m_keys, &ShortcutEdit::problem, problem, [problem](const QString &text)
+    {
         problem->setText(text);
         problem->setVisible(!text.isEmpty());
     });
@@ -567,12 +604,11 @@ QWidget *SettingsDialog::videoPage()
     auto *menu = new QMenu(insert);
     menu->setObjectName("tokens");
     const QList<QPair<QString, QString>> tokens = {
-        { "{title}", tr("Game") }, { "{app}", tr("Program of the game") },
-        { "{date}", tr("Date") }, { "{time}", tr("Time") }, { "{year}", tr("Year") },
-        { "{month}", tr("Month") }, { "{day}", tr("Day") }, { "{hour}", tr("Hour") },
-        { "{minute}", tr("Minute") }, { "{second}", tr("Second") } };
+        { "{title}", tr("Game") }, { "{app}", tr("Program of the game") }, { "{date}", tr("Date") }, { "{time}", tr("Time") }, { "{year}", tr("Year") }, { "{month}", tr("Month") }, { "{day}", tr("Day") }, { "{hour}", tr("Hour") }, { "{minute}", tr("Minute") }, { "{second}", tr("Second") }
+    };
     for (const auto &t : tokens)
-        menu->addAction(t.second, this, [this, t] {
+        menu->addAction(t.second, this, [this, t]
+        {
             m_name->insert(t.first);
             m_name->setFocus();
         });
@@ -617,7 +653,8 @@ void SettingsDialog::showExample()
 {
     const QByteArray pattern = m_name->text().trimmed().toUtf8();
     char err[256], game[128], other[128];
-    if (cb_name_check(pattern, err, sizeof err)) {
+    if (cb_name_check(pattern, err, sizeof err))
+    {
         m_example->setText(QString::fromUtf8(err));
         return;
     }
@@ -627,7 +664,8 @@ void SettingsDialog::showExample()
     cb_name_expand(pattern, &now, &f, game, sizeof game);
     cb_name_expand(pattern, &now, &none, other, sizeof other);
     const QString folder = m_folders->currentData().toString();
-    QString text = folder == "title" ? "Team Fortress 2/" : folder == "app" ? "hl2/" : "";
+    QString text = folder == "title" ? "Team Fortress 2/" : folder == "app" ? "hl2/"
+                                                                            : "";
     text += QString::fromUtf8(game) + ".mp4";
     if (strcmp(game, other) || folder != "off")
         text += "\n" + tr("%1.mp4 if no game is in front").arg(QString::fromUtf8(other));
@@ -662,7 +700,8 @@ QWidget *SettingsDialog::audioPage()
     m_add = new QPushButton(tr("Add a track"));
     m_add->setObjectName("addTrack");
     m_add->setAutoDefault(false);
-    connect(m_add, &QPushButton::clicked, this, [this] {
+    connect(m_add, &QPushButton::clicked, this, [this]
+    {
         cb_track_cfg c = {};
         c.source = CB_SRC_APP;
         addTrack(c);
@@ -689,7 +728,8 @@ void SettingsDialog::addTrack(const cb_track_cfg &t)
 {
     auto *row = new TrackRow(t, m_running);
     connect(row, &TrackRow::poolChanged, this, &SettingsDialog::poolChanged);
-    connect(row, &TrackRow::removed, this, [this](TrackRow *r) {
+    connect(row, &TrackRow::removed, this, [this](TrackRow *r)
+    {
         m_rows.removeOne(r);
         r->deleteLater();
         renumber();
@@ -736,18 +776,21 @@ void SettingsDialog::accept()
     QByteArray path = configPath().toUtf8(), trial = path + ".check";
     cb_config_defaults(&check);
     int bad = cb_config_resolve(&c, err, sizeof err) || cb_config_write(&c, trial, err, sizeof err);
-    if (!bad && cb_config_load(&check, trial, 0, err, sizeof err)) {
+    if (!bad && cb_config_load(&check, trial, 0, err, sizeof err))
+    {
         bad = 1; // "file: line 17: what is wrong": only the end helps here
         QString s = QString::fromUtf8(err);
         qstrncpy(err, s.section(": ", 2).toUtf8().constData(), sizeof err);
     }
     QFile::remove(QString::fromUtf8(trial));
-    if (bad || cb_config_write(&c, path, err, sizeof err)) {
+    if (bad || cb_config_write(&c, path, err, sizeof err))
+    {
         m_error->setText(QString::fromUtf8(err));
         m_error->show();
         return;
     }
-    if (m_login->isChecked() != startsAtLogin() && !setStartsAtLogin(m_login->isChecked())) {
+    if (m_login->isChecked() != startsAtLogin() && !setStartsAtLogin(m_login->isChecked()))
+    {
         m_error->setText(tr("Saved, but starting at login could not be changed."));
         m_error->show();
         return;

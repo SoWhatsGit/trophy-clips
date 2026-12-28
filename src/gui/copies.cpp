@@ -26,7 +26,8 @@ QString Copies::folder()
     const QFileInfo f(dir);
     if (f.isSymLink() || !f.isDir() || f.ownerId() != getuid() ||
         (f.permissions() & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup |
-                            QFile::ReadOther | QFile::WriteOther | QFile::ExeOther))) {
+                            QFile::ReadOther | QFile::WriteOther | QFile::ExeOther)))
+    {
         dir = QFileInfo(recorderLogPath()).path() + "/copies"; // someone else took the name
         QDir().mkpath(dir);
         QFile::setPermissions(dir, mine);
@@ -35,7 +36,10 @@ QString Copies::folder()
     return dir;
 }
 
-QString Copies::file(const QString &key) { return folder() + '/' + key + ".mp4"; }
+QString Copies::file(const QString &key)
+{
+    return folder() + '/' + key + ".mp4";
+}
 
 Copies::Copies()
 {
@@ -58,7 +62,8 @@ Copies::~Copies()
 // Whether somebody is there. Locks of programs that crashed do not count.
 bool Copies::inUse()
 {
-    for (const QFileInfo &f : QDir(folder()).entryInfoList({ "*.lock" }, QDir::Files)) {
+    for (const QFileInfo &f : QDir(folder()).entryInfoList({ "*.lock" }, QDir::Files))
+    {
         QLockFile l(f.filePath());
         l.setStaleLockTime(0);
         if (!l.tryLock(0))
@@ -84,7 +89,8 @@ QString Copies::finish(const QString &draft, const QString &key) const
     if (cb_replace_file(draft.toUtf8(), to.toUtf8()))
         return draft; // another window may be sending the one that is there
     qint64 sum = 0;
-    for (const QFileInfo &f : QDir(folder()).entryInfoList({ "*.mp4" }, QDir::Files, QDir::Time)) {
+    for (const QFileInfo &f : QDir(folder()).entryInfoList({ "*.mp4" }, QDir::Files, QDir::Time))
+    {
         sum += f.size(); // newest first
         if (sum > kMost && f.fileName() != QFileInfo(to).fileName())
             QFile::remove(f.filePath());

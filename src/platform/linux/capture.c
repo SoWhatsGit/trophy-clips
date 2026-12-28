@@ -7,7 +7,8 @@
 #include <string.h>
 #include <unistd.h>
 
-struct cb_capture {
+struct cb_capture
+{
     cb_recorder *rec;
     struct pw_thread_loop *loop;
     struct pw_context *ctx;
@@ -26,10 +27,13 @@ struct cb_capture {
 static void on_core_error(void *ud, uint32_t id, int seq, int res, const char *msg)
 {
     cb_capture *c = ud;
-    if (id == PW_ID_CORE && res == -EPIPE) {
+    if (id == PW_ID_CORE && res == -EPIPE)
+    {
         if (c->rec)
             cb_recorder_fail(c->rec, "lost the connection to PipeWire");
-    } else { /* e.g. an application quit while we were linking to it */
+    }
+    else
+    { /* e.g. an application quit while we were linking to it */
         LOGD("pipewire: object %u: %s", id, msg);
     }
     pw_thread_loop_signal(c->loop, false);
@@ -38,7 +42,8 @@ static void on_core_error(void *ud, uint32_t id, int seq, int res, const char *m
 static void on_core_done(void *ud, uint32_t id, int seq)
 {
     cb_capture *c = ud;
-    if (id == PW_ID_CORE && seq == c->sync_seq) {
+    if (id == PW_ID_CORE && seq == c->sync_seq)
+    {
         c->synced = true;
         pw_thread_loop_signal(c->loop, false);
     }
@@ -61,14 +66,16 @@ static cb_capture *open_pipewire(cb_recorder *rec, char *err, size_t errn)
     c->loop = pw_thread_loop_new("pipewire", NULL);
     if (c->loop)
         c->ctx = pw_context_new(pw_thread_loop_get_loop(c->loop), NULL, 0);
-    if (!c->ctx || pw_thread_loop_start(c->loop) < 0) {
+    if (!c->ctx || pw_thread_loop_start(c->loop) < 0)
+    {
         snprintf(err, errn, "cannot set up PipeWire");
         cb_capture_stop(&c);
         return NULL;
     }
     pw_thread_loop_lock(c->loop);
     c->core = pw_context_connect(c->ctx, NULL, 0);
-    if (!c->core) {
+    if (!c->core)
+    {
         snprintf(err, errn, "cannot connect to PipeWire: %s", strerror(errno));
         pw_thread_loop_unlock(c->loop);
         cb_capture_stop(&c);
@@ -85,7 +92,8 @@ cb_capture *cb_capture_start(const cb_config *cfg, cb_recorder *rec, char *err, 
     int fd = -1;
     uint32_t node = PW_ID_ANY;
     cb_kms *kms = NULL;
-    if (!*cfg->pw_target && strcmp(cfg->capture, "portal")) {
+    if (!*cfg->pw_target && strcmp(cfg->capture, "portal"))
+    {
         kms = cb_kms_start(cfg, rec, err, errn);
         if (!kms && !strcmp(cfg->capture, "driver"))
             return NULL;
@@ -97,7 +105,8 @@ cb_capture *cb_capture_start(const cb_config *cfg, cb_recorder *rec, char *err, 
         return NULL;
 
     cb_capture *c = open_pipewire(rec, err, errn);
-    if (!c) {
+    if (!c)
+    {
         if (fd >= 0)
             close(fd);
         cb_portal_close(&portal);
@@ -115,7 +124,8 @@ cb_capture *cb_capture_start(const cb_config *cfg, cb_recorder *rec, char *err, 
         c->audio = cb_pw_audio_start(c->core, cfg, rec);
     bool ok = (c->video || kms) && (c->audio || !cfg->n_tracks);
     pw_thread_loop_unlock(c->loop);
-    if (!ok) {
+    if (!ok)
+    {
         snprintf(err, errn, "cannot start capturing from PipeWire");
         cb_capture_stop(&c);
     }
@@ -128,7 +138,8 @@ void cb_capture_stop(cb_capture **pc)
     if (!c)
         return;
     cb_kms_stop(&c->kms);
-    if (c->loop) {
+    if (c->loop)
+    {
         pw_thread_loop_lock(c->loop);
         cb_pw_video_stop(&c->video);
         cb_pw_audio_stop(&c->audio);
@@ -177,7 +188,8 @@ int cb_capture_list_apps(const cb_config *cfg, void (*cb)(const char *, const ch
         return -1;
     c->audio = cb_pw_audio_start(c->core, cfg, NULL);
     /* The first round trip announces the nodes, the second their details. */
-    for (int i = 0; i < 2 && c->audio; i++) {
+    for (int i = 0; i < 2 && c->audio; i++)
+    {
         c->synced = false;
         c->sync_seq = pw_core_sync(c->core, PW_ID_CORE, 0);
         while (!c->synced && pw_thread_loop_timed_wait(c->loop, 2) == 0)

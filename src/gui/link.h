@@ -4,7 +4,8 @@
 #include <QObject>
 #include <QString>
 
-struct Status {
+struct Status
+{
     bool running = false;   // a recorder exists
     bool recording = false; // and has a picture
     double buffered = 0, megabytes = 0;
@@ -16,7 +17,8 @@ Q_DECLARE_METATYPE(Status)
 
 // Talks to the recorder. Lives on its own thread: the recorder does not answer
 // while the desktop's screen picker is open.
-class Link : public QObject {
+class Link : public QObject
+{
     Q_OBJECT
 public slots:
     void poll();

@@ -2,7 +2,8 @@
 // The C parts the GUI shares with the recorder: settings, pools and the socket.
 #pragma once
 
-extern "C" {
+extern "C"
+{
 #include "core/config.h"
 #include "core/hotkey.h"
 #include "core/ipc.h"
@@ -25,9 +26,9 @@ template <size_t N> void setText(char (&out)[N], const QString &s)
 QString configPath();
 QString recorderLogPath();
 QString recorderProgram(); // TROPHY_RECORDER, for tests, is another one
-QString shareProgram(); // empty: not installed
-QString revealPath(); // when this file appears, the window shows itself
-QString quitPath();   // and with this one it stops recording and quits
+QString shareProgram();    // empty: not installed
+QString revealPath();      // when this file appears, the window shows itself
+QString quitPath();        // and with this one it stops recording and quits
 // Starting with the session, already recording, with only the tray icon.
 bool startsAtLogin();
 bool setStartsAtLogin(bool on);

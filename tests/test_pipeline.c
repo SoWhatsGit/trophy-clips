@@ -34,13 +34,17 @@ static void sleep_until(int64_t ns)
 }
 
 /* The first 100 ms of every second */
-static bool on(double t) { return fmod(t + 1e-6, 1.0) < 0.1; }
+static bool on(double t)
+{
+    return fmod(t + 1e-6, 1.0) < 0.1;
+}
 
 static void stand_still(int ms)
 {
 #ifndef _WIN32
     pid_t us = getpid();
-    if (!fork()) {
+    if (!fork())
+    {
         kill(us, SIGSTOP);
         cb_sleep_ms(ms);
         kill(us, SIGCONT);
@@ -55,14 +59,16 @@ static void feed(cb_recorder *r, bool stall)
     float pcm[2 * CB_RATE / FPS];
     int n = CB_RATE / FPS;
     int64_t t0 = cb_now_ns();
-    for (int i = 0; i < SECONDS * FPS && !cb_recorder_failed(r); i++) {
+    for (int i = 0; i < SECONDS * FPS && !cb_recorder_failed(r); i++)
+    {
         double t = (double)i / FPS;
         int64_t ts = t0 + av_rescale(i, CB_NS, FPS);
         sleep_until(ts);
         if (stall && i == 2 * FPS)
             stand_still(1700);
         int w = i < SECONDS * FPS / 2 ? 1280 : 1000, h = i < SECONDS * FPS / 2 ? 720 : 600;
-        if (f->width != w) {
+        if (f->width != w)
+        {
             av_frame_unref(f);
             f->width = w;
             f->height = h;
@@ -76,7 +82,8 @@ static void feed(cb_recorder *r, bool stall)
         cb_recorder_video(r, f, ts);
         if (t >= 3.4 && t < 3.7)
             continue;
-        for (int k = 0; k < n; k++) {
+        for (int k = 0; k < n; k++)
+        {
             double at = t + (double)k / CB_RATE;
             pcm[2 * k] = pcm[2 * k + 1] = on(at) ? 0.5f * sinf(2 * 3.14159265358979 * 1000 * at) : 0;
         }
@@ -85,7 +92,8 @@ static void feed(cb_recorder *r, bool stall)
     av_frame_free(&f);
 }
 
-typedef struct {
+typedef struct
+{
     double at[SECONDS + 2];
     int n;
     bool was;
@@ -121,28 +129,34 @@ static int analyse(const char *path, onsets *v, onsets *a)
     double quiet_since = 0;
     if (avformat_open_input(&in, path, NULL, NULL) < 0 || in->nb_streams != 2)
         return -1;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 2; i++)
+    {
         dec[i] = avcodec_alloc_context3(avcodec_find_decoder(in->streams[i]->codecpar->codec_id));
         if (avcodec_parameters_to_context(dec[i], in->streams[i]->codecpar) < 0 ||
             avcodec_open2(dec[i], NULL, NULL) < 0)
             return -1;
         dec[i]->pkt_timebase = in->streams[i]->time_base;
     }
-    for (bool eof = false; !eof;) {
+    for (bool eof = false; !eof;)
+    {
         eof = av_read_frame(in, p) < 0;
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 2; i++)
+        {
             if (!eof && p->stream_index != i)
                 continue;
             if (avcodec_send_packet(dec[i], eof ? NULL : p) < 0)
                 return -1;
-            while (avcodec_receive_frame(dec[i], f) >= 0) {
+            while (avcodec_receive_frame(dec[i], f) >= 0)
+            {
                 double t = f->best_effort_timestamp * av_q2d(in->streams[i]->time_base);
-                if (i == 0) {
+                if (i == 0)
+                {
                     see(v, f->data[0][f->linesize[0] * (f->height / 2) + f->width / 2] > 128, t);
                     v->end = t + 1.0 / FPS;
                     continue;
                 }
-                for (int k = 0; k < f->nb_samples; k++) {
+                for (int k = 0; k < f->nb_samples; k++)
+                {
                     double at = t + (double)k / CB_RATE;
                     if (fabs(level(f, k)) > 0.1)
                         quiet_since = at;
@@ -171,7 +185,8 @@ static int count(const char *path, int *missing)
     if (avformat_open_input(&in, path, NULL, NULL) < 0)
         return -1;
     for (; av_read_frame(in, p) >= 0; av_packet_unref(p))
-        if (!p->stream_index) {
+        if (!p->stream_index)
+        {
             last = FFMAX(last, llrint(p->pts * av_q2d(in->streams[0]->time_base) * FPS));
             n++;
         }
@@ -196,15 +211,18 @@ int main(int argc, char **argv)
     cb_config_set(&c, "dir", argv[1], err, sizeof err);
     c.tracks[0] = (cb_track_cfg){ "beep", CB_SRC_MIC, "" };
     c.n_tracks = 1;
-    for (int i = 2; i < argc; i++) {
+    for (int i = 2; i < argc; i++)
+    {
         char *eq = strchr(argv[i], '=');
         if (eq)
             *eq = 0;
-        if (!strcmp(argv[i], "stall")) {
+        if (!strcmp(argv[i], "stall"))
+        {
             stall = true;
             continue;
         }
-        if (!eq || cb_config_set(&c, argv[i], eq + 1, err, sizeof err)) {
+        if (!eq || cb_config_set(&c, argv[i], eq + 1, err, sizeof err))
+        {
             fprintf(stderr, "%s: %s\n", argv[i], err);
             return 2;
         }
@@ -221,12 +239,14 @@ int main(int argc, char **argv)
     cb_status st;
     cb_recorder_status(r, &st);
     cb_recorder_free(&r);
-    if (bad) {
+    if (bad)
+    {
         fprintf(stderr, "save failed: %s\n", path);
         return 1;
     }
 
-    if (stall) {
+    if (stall)
+    {
         int missing = 0, n = count(path, &missing);
         printf("dropped %lld while recording; the clip has %d pictures and lacks %d\n",
                (long long)st.dropped, n, missing);
@@ -237,7 +257,8 @@ int main(int argc, char **argv)
     }
 
     onsets v = { 0 }, a = { 0 };
-    if (analyse(path, &v, &a)) {
+    if (analyse(path, &v, &a))
+    {
         fprintf(stderr, "cannot read back %s\n", path);
         return 1;
     }
@@ -247,11 +268,13 @@ int main(int argc, char **argv)
     int n = v.n < a.n ? v.n : a.n;
     bad = n < 4;
     /* The last moments count most: the encoder must not still be holding them. */
-    if (a.end - v.end > 0.15) {
+    if (a.end - v.end > 0.15)
+    {
         printf("the picture ends %.2f s before the sound\n", a.end - v.end);
         bad = 1;
     }
-    for (int i = 1; i <= n; i++) {
+    for (int i = 1; i <= n; i++)
+    {
         double tv = v.at[v.n - i], ta = a.at[a.n - i];
         if (tv < 0.05)
             break;

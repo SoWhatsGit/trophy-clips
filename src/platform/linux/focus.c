@@ -46,7 +46,8 @@ static const char script[] =
     "        w ? String(fills(w)) : '');\n"
     "})();\n";
 
-typedef struct {
+typedef struct
+{
     bool done, full;
     char pid[16], class[CB_APP_NAME], title[256];
 } answer;
@@ -57,7 +58,8 @@ static int on_message(sd_bus_message *m, void *ud, sd_bus_error *e)
     const char *pid, *class, *title, *full;
     if (!sd_bus_message_is_method_call(m, "trophy.Focus", "Window"))
         return 0;
-    if (sd_bus_message_read(m, "ssss", &pid, &class, &title, &full) >= 0) {
+    if (sd_bus_message_read(m, "ssss", &pid, &class, &title, &full) >= 0)
+    {
         snprintf(a->pid, sizeof a->pid, "%s", pid);
         snprintf(a->class, sizeof a->class, "%s", class);
         snprintf(a->title, sizeof a->title, "%s", title);
@@ -78,7 +80,8 @@ static int write_script(char *path, size_t n, const char *monitor, const char *m
     snprintf(path, n, "%s/trophy-clips-XXXXXX", dir ? dir : "/tmp");
     int fd = mkstemp(path);
     FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
-    if (!f) {
+    if (!f)
+    {
         if (fd >= 0)
             close(fd);
         return -errno;
@@ -100,7 +103,8 @@ static int ask_kwin(sd_bus *bus, const char *monitor, answer *a)
     /* Asking KWin itself would start it where it is installed but not in use. */
     r = sd_bus_call_method(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
                            "org.freedesktop.DBus", "NameHasOwner", NULL, &reply, "s", KWIN);
-    if (r < 0 || (r = sd_bus_message_read(reply, "b", &there)) < 0 || !there) {
+    if (r < 0 || (r = sd_bus_message_read(reply, "b", &there)) < 0 || !there)
+    {
         sd_bus_message_unref(reply);
         return r < 0 ? r : -ENOENT;
     }
@@ -117,7 +121,8 @@ static int ask_kwin(sd_bus *bus, const char *monitor, answer *a)
         goto out;
     snprintf(object, sizeof object, "/Scripting/Script%d", id);
     r = sd_bus_call_method(bus, KWIN, object, "org.kde.kwin.Script", "run", NULL, NULL, "");
-    while (r >= 0 && !a->done) {
+    while (r >= 0 && !a->done)
+    {
         int64_t left = (end - cb_now_ns()) / 1000;
         if ((r = sd_bus_process(bus, NULL)) == 0)
             r = left > 0 ? sd_bus_wait(bus, (uint64_t)left) : -ETIMEDOUT;
@@ -127,7 +132,8 @@ out:
     if (*file)
         unlink(file);
     sd_bus_message_unref(reply);
-    return a->done ? 0 : r < 0 ? r : -EIO;
+    return a->done ? 0 : r < 0 ? r
+                               : -EIO;
 }
 
 static const char *base(const char *path)
@@ -157,9 +163,11 @@ static void program(const char *pid, char *out, size_t n)
     if (f)
         fclose(f);
     text[got] = 0;
-    for (char *arg = text; arg < text + got; arg += strlen(arg) + 1) {
+    for (char *arg = text; arg < text + got; arg += strlen(arg) + 1)
+    {
         size_t len = strlen(arg);
-        if (len > 4 && !strcasecmp(arg + len - 4, ".exe")) {
+        if (len > 4 && !strcasecmp(arg + len - 4, ".exe"))
+        {
             snprintf(out, n, "%.*s", (int)n - 1, base(arg));
             return;
         }
@@ -202,12 +210,15 @@ static bool on_monitor(xcb_connection_t *c, xcb_window_t root, xcb_window_t w, c
         xcb_randr_get_monitors_reply(c, xcb_randr_get_monitors(c, root, 1), NULL);
     bool there = g && t, known = false;
     *full = false;
-    if (there && m) {
+    if (there && m)
+    {
         int x = t->dst_x, y = t->dst_y, cx = x + g->width / 2, cy = y + g->height / 2;
         bool named = false;
-        for (int pass = 0; pass < 2 && !known; pass++) { /* by name, or else the primary one */
+        for (int pass = 0; pass < 2 && !known; pass++)
+        { /* by name, or else the primary one */
             xcb_randr_monitor_info_iterator_t i = xcb_randr_get_monitors_monitors_iterator(m);
-            for (; i.rem && !known; xcb_randr_monitor_info_next(&i)) {
+            for (; i.rem && !known; xcb_randr_monitor_info_next(&i))
+            {
                 const xcb_randr_monitor_info_t *o = i.data;
                 xcb_get_atom_name_reply_t *a =
                     xcb_get_atom_name_reply(c, xcb_get_atom_name(c, o->name), NULL);
@@ -240,7 +251,8 @@ static bool read_window(xcb_connection_t *c, xcb_window_t root, xcb_window_t w,
         return false;
     xcb_atom_t full = atom(c, "_NET_WM_STATE_FULLSCREEN"), hidden = atom(c, "_NET_WM_STATE_HIDDEN");
     int n = property(c, w, "_NET_WM_STATE", states, sizeof states) / 4;
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n; i++)
+    {
         if (hidden && states[i] == hidden)
             return false;
         a->full |= full && states[i] == full;
@@ -262,10 +274,12 @@ static int ask_x(const char *monitor, answer *a)
     xcb_connection_t *c = xcb_connect(NULL, NULL);
     uint32_t active[2] = { 0 }, all[257] = { 0 };
     bool found = false;
-    if (!xcb_connection_has_error(c)) {
+    if (!xcb_connection_has_error(c))
+    {
         xcb_window_t root = xcb_setup_roots_iterator(xcb_get_setup(c)).data->root;
         /* None is active while a window of Wayland's own is in front. */
-        if (property(c, root, "_NET_ACTIVE_WINDOW", active, sizeof active) >= 4 && active[0]) {
+        if (property(c, root, "_NET_ACTIVE_WINDOW", active, sizeof active) >= 4 && active[0])
+        {
             found = read_window(c, root, active[0], monitor, a);
             int n = found ? 0 : property(c, root, "_NET_CLIENT_LIST_STACKING", all, sizeof all) / 4;
             while (!found && n-- > 0)
@@ -285,7 +299,8 @@ bool cb_desktop_focus(const cb_config *cfg, const cb_pool *games, cb_focus *f)
     if (r >= 0)
         r = ask_kwin(bus, cfg->monitor, &a);
     sd_bus_flush_close_unref(bus);
-    if (r < 0) {
+    if (r < 0)
+    {
         LOGD("KWin does not tell which window is in front: %s", strerror(-r));
         memset(&a, 0, sizeof a);
         if (ask_x(cfg->monitor, &a) < 0)

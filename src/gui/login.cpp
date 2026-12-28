@@ -16,14 +16,17 @@ static QSettings runKey()
                      QSettings::NativeFormat);
 }
 
-bool startsAtLogin() { return runKey().contains("Trophy"); }
+bool startsAtLogin()
+{
+    return runKey().contains("Trophy");
+}
 
 bool setStartsAtLogin(bool on)
 {
     QSettings k = runKey();
     if (on)
         k.setValue("Trophy", '"' + QDir::toNativeSeparators(QCoreApplication::applicationFilePath()) +
-                                  "\" --background");
+                                 "\" --background");
     else
         k.remove("Trophy");
     k.sync();
@@ -38,7 +41,10 @@ static QString autostartFile()
            "/autostart/trophy-clips.desktop";
 }
 
-bool startsAtLogin() { return QFile::exists(autostartFile()); }
+bool startsAtLogin()
+{
+    return QFile::exists(autostartFile());
+}
 
 bool setStartsAtLogin(bool on)
 {
@@ -47,7 +53,8 @@ bool setStartsAtLogin(bool on)
         return QFile::remove(path);
     // Quoted twice: for the command line, and for the file format.
     QString exe;
-    for (QChar c : QCoreApplication::applicationFilePath()) {
+    for (QChar c : QCoreApplication::applicationFilePath())
+    {
         if (QStringLiteral("\"`$\\").contains(c))
             exe += "\\\\";
         exe += c == '%' ? QStringLiteral("%%") : QString(c);
@@ -55,7 +62,8 @@ bool setStartsAtLogin(bool on)
     QDir().mkpath(QFileInfo(path).path());
     QFile f(path);
     QByteArray text = "[Desktop Entry]\nType=Application\nName=Trophy\nIcon=trophy-clips\n"
-                      "Exec=\"" + exe.toUtf8() + "\" --background\n";
+                      "Exec=\"" +
+                      exe.toUtf8() + "\" --background\n";
     return f.open(QIODevice::WriteOnly) && f.write(text) == text.size() && f.flush();
 }
 

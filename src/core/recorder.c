@@ -23,14 +23,16 @@
 #define RETRY_NS (3 * CB_NS)
 #define REPEAT_AFTER_NS (50 * 1000000LL)
 
-typedef struct {
+typedef struct
+{
     AVFrame *f;
     int64_t slot;
 } qitem;
 
 #define JOBS 8
 
-typedef struct {
+typedef struct
+{
     int id; /* 0: never used */
     cb_save_state state;
     cb_snapshot snap;
@@ -39,7 +41,8 @@ typedef struct {
     char text[1024];
 } save_job;
 
-struct cb_recorder {
+struct cb_recorder
+{
     const cb_config *cfg;
     cb_ring *ring;
 
@@ -64,7 +67,7 @@ struct cb_recorder {
     qitem q[QUEUE];
     int q_n;
     bool stop;
-    bool cut_wanted; /* the next frame shall be one a clip can start with */
+    bool cut_wanted;  /* the next frame shall be one a clip can start with */
     int64_t cut_slot; /* and this one was */
     cb_cond cut_made;
 
@@ -79,7 +82,8 @@ cb_recorder *cb_recorder_new(const cb_config *cfg)
         return NULL;
     r->cfg = cfg;
     r->ring = cb_ring_new(cfg->seconds * 1000000LL, cb_config_max_bytes(cfg));
-    if (!r->ring) {
+    if (!r->ring)
+    {
         free(r);
         return NULL;
     }
@@ -96,14 +100,16 @@ void cb_recorder_free(cb_recorder **pr)
     cb_recorder *r = *pr;
     if (!r)
         return;
-    if (r->saver_started) {
+    if (r->saver_started)
+    {
         cb_lock(&r->job_lock);
         r->job_stop = true;
         cb_signal(&r->job_wake);
         cb_unlock(&r->job_lock);
         cb_thread_join(r->saver);
     }
-    if (r->ready) {
+    if (r->ready)
+    {
         cb_lock(&r->lock);
         r->stop = true;
         cb_signal(&r->wake);
@@ -131,7 +137,10 @@ void cb_recorder_fail(cb_recorder *r, const char *why)
         LOGE("%s", why);
 }
 
-bool cb_recorder_failed(cb_recorder *r) { return r->failed; }
+bool cb_recorder_failed(cb_recorder *r)
+{
+    return r->failed;
+}
 
 static int64_t slot_time(const cb_recorder *r, int64_t slot)
 {
@@ -142,7 +151,8 @@ static int encode(cb_recorder *r, AVFrame *f, int64_t slot)
 {
     cb_lock(&r->lock);
     bool cut = r->cut_wanted;
-    if (cut) {
+    if (cut)
+    {
         r->cut_wanted = false;
         r->cut_slot = slot;
         cb_signal(&r->cut_made);
@@ -160,7 +170,8 @@ static void *encode_thread(void *arg)
     int64_t last = -1;   /* last slot encoded */
     cb_thread_urgent();
 
-    for (;;) {
+    for (;;)
+    {
         qitem it = { 0 };
         bool stop;
         cb_lock(&r->lock);
@@ -168,12 +179,14 @@ static void *encode_thread(void *arg)
         while (!r->stop && !r->q_n && cb_now_ns() < deadline)
             cb_wait_until(&r->wake, &r->lock, deadline);
         stop = r->stop;
-        if (r->q_n) {
+        if (r->q_n)
+        {
             it = r->q[0];
             memmove(r->q, r->q + 1, --r->q_n * sizeof *r->q);
         }
         cb_unlock(&r->lock);
-        if (stop) {
+        if (stop)
+        {
             av_frame_free(&it.f);
             break;
         }
@@ -182,11 +195,14 @@ static void *encode_thread(void *arg)
         /* Cannot keep up (or the machine slept): leave a hole, the players
          * will hold the picture, rather than fall further behind. */
         int64_t oldest = av_rescale(cb_now_ns() - r->t0, r->cfg->fps, CB_NS) - r->cfg->fps;
-        if (last + 1 < oldest && oldest <= upto) {
+        if (last + 1 < oldest && oldest <= upto)
+        {
             r->dropped += oldest - last - 1;
             LOGD("fell behind; skipped %d frames", (int)(oldest - last - 1));
             last = oldest - 1;
-        } else if (!it.f && upto < oldest) {
+        }
+        else if (!it.f && upto < oldest)
+        {
             r->dropped += oldest - last - 1;
             LOGD("fell behind; skipped %d frames", (int)(oldest - last - 1));
             last = oldest - 1;
@@ -194,20 +210,24 @@ static void *encode_thread(void *arg)
         }
 
         int e = 0;
-        while (cur && e >= 0 && last + 1 < upto + !it.f) {
+        while (cur && e >= 0 && last + 1 < upto + !it.f)
+        {
             e = encode(r, cur, ++last);
             r->repeated++;
         }
-        if (it.f) {
+        if (it.f)
+        {
             av_frame_free(&cur);
             cur = it.f;
             /* Two frames in one slot: the newer one may still fill the next. */
-            if (it.slot > last && e >= 0) {
+            if (it.slot > last && e >= 0)
+            {
                 last = it.slot;
                 e = encode(r, cur, last);
             }
         }
-        if (e < 0) {
+        if (e < 0)
+        {
             char msg[160];
             snprintf(msg, sizeof msg, "video encoder failed: %s", av_err2str(e));
             cb_recorder_fail(r, msg);
@@ -227,7 +247,8 @@ static int begin(cb_recorder *r, const AVFrame *f)
     if (!r->venc)
         return cb_recorder_fail(r, "could not start video encoding"), -1;
     r->t0 = cb_now_ns(); /* opening a GPU encoder can take a while */
-    for (int i = 0; i < r->cfg->n_tracks; i++) {
+    for (int i = 0; i < r->cfg->n_tracks; i++)
+    {
         r->tracks[i] = cb_atrack_open(r->cfg, i + 1, r->t0, r->ring);
         if (!r->tracks[i])
             return cb_recorder_fail(r, "could not start audio encoding"), -1;
@@ -249,7 +270,8 @@ void cb_recorder_video(cb_recorder *r, const AVFrame *in, int64_t ts)
     ts = FFMAX(ts, r->t0);
     AVFrame *f = av_frame_alloc();
     int e = f ? cb_venc_convert(r->venc, in, f) : AVERROR(ENOMEM);
-    if (e < 0) {
+    if (e < 0)
+    {
         char msg[160];
         snprintf(msg, sizeof msg, "could not convert a video frame: %s", av_err2str(e));
         cb_recorder_fail(r, msg);
@@ -259,7 +281,8 @@ void cb_recorder_video(cb_recorder *r, const AVFrame *in, int64_t ts)
     qitem it = { f, av_rescale(ts - r->t0, r->cfg->fps, CB_NS) };
     AVFrame *drop = NULL;
     cb_lock(&r->lock);
-    if (r->q_n == QUEUE) {
+    if (r->q_n == QUEUE)
+    {
         drop = r->q[0].f;
         memmove(r->q, r->q + 1, --r->q_n * sizeof *r->q);
         r->dropped++;
@@ -275,7 +298,8 @@ void cb_recorder_audio(cb_recorder *r, int track, const float *s, int n, int64_t
     if (!r->ready || r->failed)
         return;
     int e = cb_atrack_push(r->tracks[track], s, n, ts);
-    if (e < 0) {
+    if (e < 0)
+    {
         char msg[160];
         snprintf(msg, sizeof msg, "audio encoder failed: %s", av_err2str(e));
         cb_recorder_fail(r, msg);
@@ -294,15 +318,18 @@ static int pick_path(const cb_config *c, const save_job *j, const char *dir, cha
     if (e < 0)
         return e;
     snprintf(sub, sizeof sub, "%s", dir);
-    if (*j->folder) {
+    if (*j->folder)
+    {
         snprintf(sub, sizeof sub, "%s%s%s", dir, slash, j->folder);
-        if (cb_mkdir_p(sub) < 0 || !cb_dir_writable(sub)) {
+        if (cb_mkdir_p(sub) < 0 || !cb_dir_writable(sub))
+        {
             LOGW("cannot write to %s; using the folder above", sub);
             snprintf(sub, sizeof sub, "%s", dir);
         }
     }
     /* A name without the time is taken often, and the footage is only here. */
-    for (int i = 1; i < 100000; i++) {
+    for (int i = 1; i < 100000; i++)
+    {
         char suffix[8] = "";
         if (i > 1)
             snprintf(suffix, sizeof suffix, "_%d", i);
@@ -336,7 +363,8 @@ static int write_clip_somehow(cb_recorder *r, save_job *j, const cb_mux_stream *
     int e = write_clip(r, j, st, n_st, r->cfg->dir);
     /* Not for what the system did not report: that would fail every time. */
     for (bool first = true; e < 0 && e > -4096 && e != AVERROR(EINVAL) && e != AVERROR(ENOMEM);
-         first = false) {
+         first = false)
+    {
         if (first)
             LOGW("%s; keeping the clip in memory and trying again", j->text);
         cb_lock(&r->job_lock);
@@ -378,10 +406,12 @@ static int run_job(cb_recorder *r, save_job *j)
     bool holes = copy && cb_snapshot_has_holes(&j->snap);
     if (holes)
         LOGI("the computer could not keep up while recording this clip; compressing it to fill the gaps");
-    if (!copy || holes || (j->max_bytes && before > j->max_bytes)) {
-        const char *codec = !copy ? c->save_codec
-                          : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_AV1 ? "av1"
-                          : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_HEVC ? "hevc" : "h264";
+    if (!copy || holes || (j->max_bytes && before > j->max_bytes))
+    {
+        const char *codec = !copy                                              ? c->save_codec
+                          : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_AV1  ? "av1"
+                          : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_HEVC ? "hevc"
+                                                                               : "h264";
         cb_compress_opts o = { codec, c->save_quality, c->save_effort, c->save_passes, j->max_bytes };
         e = cb_compress(&j->snap, st, n_st, &o, &r->progress, j->text, sizeof j->text);
         /* The footage has left the buffer: a large clip beats none at all. */
@@ -407,8 +437,10 @@ static void *save_thread(void *arg)
     cb_recorder *r = arg;
     cb_thread_background();
     cb_lock(&r->job_lock);
-    for (int next = 1;;) {
-        if (next > r->last_id) {
+    for (int next = 1;;)
+    {
+        if (next > r->last_id)
+        {
             if (r->job_stop)
                 break;
             cb_wait_until(&r->job_wake, &r->job_lock, cb_now_ns() + 60 * CB_NS);
@@ -441,8 +473,7 @@ static int64_t cut(cb_recorder *r)
     int64_t slot = r->cut_slot;
     cb_unlock(&r->lock);
     int64_t us = slot < 0 ? CB_RING_ALL
-               : cb_ring_wait_key(r->ring, av_rescale_q(slot, cb_venc_ctx(r->venc)->time_base,
-                                                        AV_TIME_BASE_Q), r->cfg->n_tracks + 1, deadline);
+                          : cb_ring_wait_key(r->ring, av_rescale_q(slot, cb_venc_ctx(r->venc)->time_base, AV_TIME_BASE_Q), r->cfg->n_tracks + 1, deadline);
     if (us == CB_RING_ALL)
         LOGW("could not cut the recording exactly; the next clip will repeat the end of this one");
     return us;
@@ -451,23 +482,27 @@ static int64_t cut(cb_recorder *r)
 int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
 {
     int id = -1, e;
-    if (!r->ready) {
+    if (!r->ready)
+    {
         snprintf(err, errn, "nothing recorded yet");
         return -1;
     }
     /* Find out about an unusable directory while the footage is still safe. */
-    if ((e = cb_mkdir_p(r->cfg->dir)) < 0 || !cb_dir_writable(r->cfg->dir)) {
+    if ((e = cb_mkdir_p(r->cfg->dir)) < 0 || !cb_dir_writable(r->cfg->dir))
+    {
         snprintf(err, errn, "cannot write to %s: %s", r->cfg->dir, strerror(e < 0 ? -e : EACCES));
         return -1;
     }
     int64_t end = r->cfg->discard ? cut(r) : CB_RING_ALL;
     cb_lock(&r->job_lock);
     save_job *j = &r->jobs[(r->last_id + 1) % JOBS];
-    if (j->state == CB_SAVE_WAITING || j->state == CB_SAVE_RUNNING) {
+    if (j->state == CB_SAVE_WAITING || j->state == CB_SAVE_RUNNING)
+    {
         snprintf(err, errn, "%d saves are already waiting", JOBS);
         goto out;
     }
-    if (!r->saver_started && cb_thread_start(&r->saver, save_thread, r, "save")) {
+    if (!r->saver_started && cb_thread_start(&r->saver, save_thread, r, "save"))
+    {
         snprintf(err, errn, "could not start a thread");
         goto out;
     }
@@ -477,7 +512,8 @@ int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t er
     int mb = o->max_mb ? o->max_mb : r->cfg->save_mb;
     memset(j, 0, sizeof *j);
     e = cb_ring_snapshot(r->ring, secs * 1000000LL, end, &j->snap);
-    if (e < 0) {
+    if (e < 0)
+    {
         snprintf(err, errn, e == AVERROR(EAGAIN) ? "nothing recorded yet" : "out of memory");
         goto out;
     }
@@ -505,7 +541,8 @@ cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char
     text[0] = 0;
     cb_lock(&r->job_lock);
     save_job *j = id > 0 ? &r->jobs[id % JOBS] : NULL;
-    if (j && j->id == id) {
+    if (j && j->id == id)
+    {
         s = j->state;
         if (s == CB_SAVE_RUNNING)
             *progress = r->progress;
@@ -529,7 +566,8 @@ void cb_recorder_status(cb_recorder *r, cb_status *s)
 {
     memset(s, 0, sizeof *s);
     cb_ring_get_stats(r->ring, &s->ring);
-    if (r->ready) {
+    if (r->ready)
+    {
         s->encoder = cb_venc_name(r->venc);
         s->width = cb_venc_ctx(r->venc)->width;
         s->height = cb_venc_ctx(r->venc)->height;

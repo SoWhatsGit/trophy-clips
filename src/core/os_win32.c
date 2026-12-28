@@ -27,13 +27,32 @@ int64_t cb_now_ns(void)
 _Static_assert(sizeof(cb_mutex) == sizeof(SRWLOCK), "cb_mutex");
 _Static_assert(sizeof(cb_cond) == sizeof(CONDITION_VARIABLE), "cb_cond");
 
-void cb_mutex_init(cb_mutex *m) { InitializeSRWLock((SRWLOCK *)m); }
-void cb_mutex_destroy(cb_mutex *m) { }
-void cb_lock(cb_mutex *m) { AcquireSRWLockExclusive((SRWLOCK *)m); }
-void cb_unlock(cb_mutex *m) { ReleaseSRWLockExclusive((SRWLOCK *)m); }
-void cb_cond_init(cb_cond *c) { InitializeConditionVariable((CONDITION_VARIABLE *)c); }
-void cb_cond_destroy(cb_cond *c) { }
-void cb_signal(cb_cond *c) { WakeConditionVariable((CONDITION_VARIABLE *)c); }
+void cb_mutex_init(cb_mutex *m)
+{
+    InitializeSRWLock((SRWLOCK *)m);
+}
+void cb_mutex_destroy(cb_mutex *m)
+{
+}
+void cb_lock(cb_mutex *m)
+{
+    AcquireSRWLockExclusive((SRWLOCK *)m);
+}
+void cb_unlock(cb_mutex *m)
+{
+    ReleaseSRWLockExclusive((SRWLOCK *)m);
+}
+void cb_cond_init(cb_cond *c)
+{
+    InitializeConditionVariable((CONDITION_VARIABLE *)c);
+}
+void cb_cond_destroy(cb_cond *c)
+{
+}
+void cb_signal(cb_cond *c)
+{
+    WakeConditionVariable((CONDITION_VARIABLE *)c);
+}
 
 void cb_wait_until(cb_cond *c, cb_mutex *m, int64_t deadline)
 {
@@ -45,7 +64,8 @@ void cb_wait_until(cb_cond *c, cb_mutex *m, int64_t deadline)
                               ms > 60000 ? 60000 : (DWORD)ms, 0);
 }
 
-typedef struct {
+typedef struct
+{
     void *(*fn)(void *);
     void *arg;
 } start;
@@ -66,7 +86,8 @@ int cb_thread_start(cb_thread *t, void *(*fn)(void *), void *arg, const char *na
         return -ENOMEM;
     *s = (start){ fn, arg };
     *t = (HANDLE)_beginthreadex(NULL, 0, run, s, 0, NULL);
-    if (!*t) {
+    if (!*t)
+    {
         free(s);
         return -EAGAIN;
     }
@@ -115,12 +136,14 @@ static void find_spare_part(void)
     GetLogicalProcessorInformationEx(RelationCache, NULL, &size);
     char *all = size ? malloc(size) : NULL;
     if (all && GetLogicalProcessorInformationEx(RelationCache, (void *)all, &size))
-        for (DWORD at = 0; at < size;) {
+        for (DWORD at = 0; at < size;)
+        {
             SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *x = (void *)(all + at);
             at += x->Size;
             if (x->Cache.Level != 3)
                 continue;
-            if (!parts++ || x->Cache.CacheSize <= best) {
+            if (!parts++ || x->Cache.CacheSize <= best)
+            {
                 best = x->Cache.CacheSize;
                 part = x->Cache.GroupMask;
             }
@@ -157,7 +180,8 @@ void cb_background_workers(bool on)
 void cb_background_settle(void)
 {
     LONG n = n_workers < 256 ? n_workers : 256;
-    for (LONG i = 0; i < n; i++) {
+    for (LONG i = 0; i < n; i++)
+    {
         HANDLE t = OpenThread(THREAD_SET_INFORMATION | THREAD_QUERY_INFORMATION, FALSE, worker[i]);
         if (!t)
             continue;
@@ -177,18 +201,24 @@ static void NTAPI new_thread(void *module, DWORD why, void *reserved)
         worker[i] = GetCurrentThreadId();
     step_back(GetCurrentThread());
 }
-__attribute__((section(".CRT$XLE"), used))
-static const PIMAGE_TLS_CALLBACK new_thread_entry = new_thread;
+__attribute__((section(".CRT$XLE"), used)) static const PIMAGE_TLS_CALLBACK new_thread_entry = new_thread;
 /* Without this the program gets no list of such functions. */
 extern const IMAGE_TLS_DIRECTORY _tls_used;
 __attribute__((used)) static const IMAGE_TLS_DIRECTORY *const thread_list = &_tls_used;
 
-void cb_sleep_ms(int ms) { Sleep((DWORD)ms); }
-void cb_trim_memory(void) { _heapmin(); }
+void cb_sleep_ms(int ms)
+{
+    Sleep((DWORD)ms);
+}
+void cb_trim_memory(void)
+{
+    _heapmin();
+}
 
 static int last_error(void)
 {
-    switch (GetLastError()) {
+    switch (GetLastError())
+    {
     case ERROR_FILE_NOT_FOUND:
     case ERROR_PATH_NOT_FOUND:
     case ERROR_INVALID_DRIVE: return -ENOENT;
@@ -209,7 +239,8 @@ int cb_mkdir_p(const char *path)
     char buf[1024];
     if (snprintf(buf, sizeof buf, "%s", path) >= (int)sizeof buf)
         return -ENAMETOOLONG;
-    for (char *p = buf + 1;; p++) {
+    for (char *p = buf + 1;; p++)
+    {
         if (*p && *p != '/' && *p != '\\')
             continue;
         char c = *p;
@@ -306,12 +337,16 @@ int cb_events_init(void)
     return quit_event && save_event ? 0 : -EIO;
 }
 
-void cb_events_save(void) { SetEvent(save_event); }
+void cb_events_save(void)
+{
+    SetEvent(save_event);
+}
 
 int cb_events_wait(intptr_t listen, int timeout_ms)
 {
     HANDLE h[] = { quit_event, save_event, (HANDLE)listen };
-    switch (WaitForMultipleObjects(listen > 0 ? 3 : 2, h, FALSE, (DWORD)timeout_ms)) {
+    switch (WaitForMultipleObjects(listen > 0 ? 3 : 2, h, FALSE, (DWORD)timeout_ms))
+    {
     case WAIT_OBJECT_0: return CB_EV_QUIT;
     case WAIT_OBJECT_0 + 1: return CB_EV_SAVE;
     case WAIT_OBJECT_0 + 2: return CB_EV_CLIENT;

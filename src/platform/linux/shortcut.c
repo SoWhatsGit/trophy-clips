@@ -19,7 +19,8 @@
 #define KEYS "org.freedesktop.portal.GlobalShortcuts"
 #define ID "save-clip"
 
-struct cb_shortcut {
+struct cb_shortcut
+{
     cb_thread thread;
     int stop_fd;
     char wanted[64], trigger[64];
@@ -46,21 +47,26 @@ static void set_keys(cb_shortcut *s, const char *keys)
 static int read_shortcuts(cb_shortcut *s, sd_bus_message *m)
 {
     int r = sd_bus_message_enter_container(m, 'a', "(sa{sv})");
-    while (r > 0 && (r = sd_bus_message_enter_container(m, 'r', "sa{sv}")) > 0) {
+    while (r > 0 && (r = sd_bus_message_enter_container(m, 'r', "sa{sv}")) > 0)
+    {
         const char *id, *key, *sig, *text;
         if ((r = sd_bus_message_read(m, "s", &id)) < 0)
             return r;
         bool ours = !strcmp(id, ID);
         r = sd_bus_message_enter_container(m, 'a', "{sv}");
-        while (r > 0 && (r = sd_bus_message_enter_container(m, 'e', "sv")) > 0) {
+        while (r > 0 && (r = sd_bus_message_enter_container(m, 'e', "sv")) > 0)
+        {
             if ((r = sd_bus_message_read(m, "s", &key)) < 0 ||
                 (r = sd_bus_message_peek_type(m, NULL, &sig)) < 0)
                 return r;
-            if (ours && !strcmp(key, "trigger_description") && !strcmp(sig, "s")) {
+            if (ours && !strcmp(key, "trigger_description") && !strcmp(sig, "s"))
+            {
                 if ((r = sd_bus_message_read(m, "v", "s", &text)) < 0)
                     return r;
                 set_keys(s, text);
-            } else if ((r = sd_bus_message_skip(m, "v")) < 0) {
+            }
+            else if ((r = sd_bus_message_skip(m, "v")) < 0)
+            {
                 return r;
             }
             r = sd_bus_message_exit_container(m);
@@ -78,18 +84,24 @@ static int on_response(sd_bus_message *m, void *ud, sd_bus_error *e)
     int r = sd_bus_message_read(m, "u", &s->code);
     if (r >= 0)
         r = sd_bus_message_enter_container(m, 'a', "{sv}");
-    while (r > 0 && (r = sd_bus_message_enter_container(m, 'e', "sv")) > 0) {
+    while (r > 0 && (r = sd_bus_message_enter_container(m, 'e', "sv")) > 0)
+    {
         const char *key, *sig, *text;
         if ((r = sd_bus_message_read(m, "s", &key)) < 0 ||
             (r = sd_bus_message_peek_type(m, NULL, &sig)) < 0 ||
             (r = sd_bus_message_enter_container(m, 'v', sig)) < 0)
             break;
-        if (!strcmp(key, "session_handle") && (!strcmp(sig, "s") || !strcmp(sig, "o"))) {
+        if (!strcmp(key, "session_handle") && (!strcmp(sig, "s") || !strcmp(sig, "o")))
+        {
             if ((r = sd_bus_message_read(m, sig, &text)) >= 0)
                 snprintf(s->session, sizeof s->session, "%s", text);
-        } else if (!strcmp(key, "shortcuts") && !strcmp(sig, "a(sa{sv})")) {
+        }
+        else if (!strcmp(key, "shortcuts") && !strcmp(sig, "a(sa{sv})"))
+        {
             r = read_shortcuts(s, m);
-        } else {
+        }
+        else
+        {
             r = sd_bus_message_skip(m, sig);
         }
         if (r < 0 || (r = sd_bus_message_exit_container(m)) < 0)
@@ -116,7 +128,8 @@ static int on_changed(sd_bus_message *m, void *ud, sd_bus_error *e)
 {
     cb_shortcut *s = ud;
     const char *session;
-    if (sd_bus_message_read(m, "o", &session) >= 0 && !strcmp(session, s->session)) {
+    if (sd_bus_message_read(m, "o", &session) >= 0 && !strcmp(session, s->session))
+    {
         set_keys(s, "");
         read_shortcuts(s, m);
     }
@@ -126,7 +139,8 @@ static int on_changed(sd_bus_message *m, void *ud, sd_bus_error *e)
 /* Handles messages until *until, or for good. 0, or negative to give up. */
 static int pump(cb_shortcut *s, const bool *until)
 {
-    while (!until || !*until) {
+    while (!until || !*until)
+    {
         int r = sd_bus_process(s->bus, NULL);
         if (r < 0)
             return r;
@@ -134,7 +148,8 @@ static int pump(cb_shortcut *s, const bool *until)
             continue;
         uint64_t due;
         int ms = -1, events = sd_bus_get_events(s->bus);
-        if (sd_bus_get_timeout(s->bus, &due) >= 0 && due != UINT64_MAX) {
+        if (sd_bus_get_timeout(s->bus, &due) >= 0 && due != UINT64_MAX)
+        {
             int64_t left = (int64_t)due - cb_now_ns() / 1000;
             ms = left <= 0 ? 0 : (int)(left / 1000 + 1);
         }
@@ -170,7 +185,12 @@ static int bind_keys(cb_shortcut *s, sd_bus_error *e)
 {
     char tok[32];
     int r;
-#define TRY(x) do { if ((r = (x)) < 0) return r; } while (0)
+#define TRY(x) \
+    do \
+    { \
+        if ((r = (x)) < 0) \
+            return r; \
+    } while (0)
     TRY(sd_bus_open_user(&s->bus));
     /* Tells the desktop our name, if our .desktop file is installed. Without,
      * it goes by the program that started us. */
@@ -207,14 +227,17 @@ static void *shortcut_thread(void *arg)
         LOGW("no shortcut: the desktop's question about it was not confirmed");
     else if (r < 0 && r != -ECANCELED)
         LOGW("this desktop cannot give programs shortcuts (%s); bind a key to `trophy-clips save` "
-             "in its settings", e.message ? e.message : strerror(-r));
-    if (!r) {
+             "in its settings",
+             e.message ? e.message : strerror(-r));
+    if (!r)
+    {
         cb_shortcut_keys(s, keys, sizeof keys);
         if (*keys)
             LOGI("press %s to save a clip", keys);
         else
             LOGW("%s is taken or was not confirmed; choose keys for Trophy in your desktop's "
-                 "shortcut settings", s->wanted);
+                 "shortcut settings",
+                 s->wanted);
         r = pump(s, NULL);
         if (r != -ECANCELED)
             LOGW("the shortcut stopped working: %s", strerror(-r));
@@ -242,7 +265,8 @@ cb_shortcut *cb_shortcut_start(const char *keys)
     cb_hotkey_xdg(&h, s->trigger, sizeof s->trigger);
     cb_mutex_init(&s->lock);
     s->stop_fd = eventfd(0, EFD_CLOEXEC);
-    if (s->stop_fd < 0 || cb_thread_start(&s->thread, shortcut_thread, s, "shortcut")) {
+    if (s->stop_fd < 0 || cb_thread_start(&s->thread, shortcut_thread, s, "shortcut"))
+    {
         if (s->stop_fd >= 0)
             close(s->stop_fd);
         cb_mutex_destroy(&s->lock);

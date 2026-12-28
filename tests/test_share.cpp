@@ -2,7 +2,8 @@
 // Cuts a made-up clip whose pictures are numbered by brightness and whose tracks
 // are tones, and shares it with a server of our own. Makes no sound.
 #include "gui/core.h"
-extern "C" {
+extern "C"
+{
 #include "core/decoder.h"
 }
 #include "share/timeline.h"
@@ -26,11 +27,15 @@ extern "C" {
 #include <cmath>
 
 // What people get to paste, for the made-up clip.
-static QString forDiscord(const QString &link) { return discordLink(link, 320, 180); }
+static QString forDiscord(const QString &link)
+{
+    return discordLink(link, 320, 180);
+}
 
 static const int kTone[] = { 440, 800, 1500 }; // mix (which is not one here), game, mic
 
-class TestShare : public QObject {
+class TestShare : public QObject
+{
     Q_OBJECT
 
     QTemporaryDir m_dir;
@@ -51,7 +56,8 @@ class TestShare : public QObject {
         if (at + n > s.frames[track])
             return -1;
         double re = 0, im = 0;
-        for (int i = 0; i < n; i++) {
+        for (int i = 0; i < n; i++)
+        {
             double v = s.pcm[track][(at + i) * 2] / 32768., a = 2 * M_PI * hz * i / CB_CLIP_RATE;
             re += v * cos(a);
             im += v * sin(a);
@@ -67,20 +73,24 @@ class TestShare : public QObject {
         return qRound((y - 20) / 2);
     }
 
-    struct Server : QTcpServer {
+    struct Server : QTcpServer
+    {
         QByteArray got, answer, forCheck = "206 Partial Content";
         int requests = 0, checks = 0;
         bool ranged = false;
         Server()
         {
             listen(QHostAddress::LocalHost);
-            connect(this, &QTcpServer::newConnection, this, [this] {
+            connect(this, &QTcpServer::newConnection, this, [this]
+            {
                 QTcpSocket *s = nextPendingConnection();
                 got.clear();
-                connect(s, &QTcpSocket::readyRead, this, [this, s] {
+                connect(s, &QTcpSocket::readyRead, this, [this, s]
+                {
                     got += s->readAll();
                     qsizetype head = got.indexOf("\r\n\r\n");
-                    if (head > 0 && got.startsWith("GET")) {
+                    if (head > 0 && got.startsWith("GET"))
+                    {
                         checks++;
                         s->write("HTTP/1.1 " + forCheck + "\r\nContent-Length: 1\r\nConnection: close\r\n\r\n.");
                         ranged = got.contains("bytes=0-0");
@@ -90,7 +100,8 @@ class TestShare : public QObject {
                     static const QRegularExpression len("content-length: (\\d+)",
                                                         QRegularExpression::CaseInsensitiveOption);
                     auto m = len.match(QString::fromLatin1(got.left(head)));
-                    if (head > 0 && got.size() >= head + 4 + m.captured(1).toLongLong()) {
+                    if (head > 0 && got.size() >= head + 4 + m.captured(1).toLongLong())
+                    {
                         requests++;
                         s->write(answer);
                         s->disconnectFromHost();
@@ -111,7 +122,8 @@ class TestShare : public QObject {
         QList<QPair<double, QImage>> l;
         double t;
         cb_clip_seek(c, start);
-        while (cb_clip_next(c, &t) > 0) {
+        while (cb_clip_next(c, &t) > 0)
+        {
             QImage i(160, 90, QImage::Format_RGB32);
             if (cb_clip_draw(c, i.bits(), 160, 90, int(i.bytesPerLine())) < 0)
                 break;
@@ -124,10 +136,11 @@ class TestShare : public QObject {
     {
         int d = 0;
         for (int y = 0; y < a.height(); y++)
-            for (int x = 0; x < a.width(); x++) {
+            for (int x = 0; x < a.width(); x++)
+            {
                 QColor p = a.pixelColor(x, y), q = b.pixelColor(x, y);
                 d = qMax(d, qMax(qAbs(p.red() - q.red()), qMax(qAbs(p.green() - q.green()),
-                                                              qAbs(p.blue() - q.blue()))));
+                                                               qAbs(p.blue() - q.blue()))));
             }
         return d;
     }
@@ -183,7 +196,9 @@ private slots:
         QFETCH(QStringList, codec);
         QString file = m_dir.filePath("large.mp4");
         QVERIFY(run(QStringList{ "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2,format=yuv420p", "-g", "30",
-                                 "-color_range", "tv", "-colorspace", "bt709", "-c:v" } + codec << file));
+                                 "-color_range", "tv", "-colorspace", "bt709", "-c:v" } +
+                        codec
+                    << file));
         char err[768];
         QByteArray path = file.toUtf8(), before = qgetenv("TROPHY_DECODER");
         qputenv("TROPHY_DECODER", "software");
@@ -196,7 +211,8 @@ private slots:
         QCOMPARE(right.size(), 60);
 
         bool used = false;
-        for (int broken : { 0, 1, 40 }) {
+        for (int broken : { 0, 1, 40 })
+        {
             cb_decoder_break_after = broken;
             c = cb_clip_open(path, err, sizeof err);
             QVERIFY2(c, err);
@@ -210,7 +226,8 @@ private slots:
             QVERIFY(left);
             QCOMPARE(got.size(), right.size());
             QCOMPARE(end.size(), late.size());
-            for (int i = 0; i < got.size(); i++) {
+            for (int i = 0; i < got.size(); i++)
+            {
                 QCOMPARE(got[i].first, right[i].first);
                 QVERIFY2(difference(got[i].second, right[i].second) <= 3, qPrintable(QString::number(i)));
             }
@@ -231,7 +248,10 @@ private slots:
     {
         QFETCH(QByteArray, encoder);
         qputenv("TROPHY_SHARE_ENCODER", encoder);
-        auto reset = qScopeGuard([] { qunsetenv("TROPHY_SHARE_ENCODER"); });
+        auto reset = qScopeGuard([]
+        {
+            qunsetenv("TROPHY_SHARE_ENCODER");
+        });
         char err[768];
         QByteArray from = m_clip.toUtf8(), to = m_dir.filePath("out.mp4").toUtf8();
         cb_clip_cut c = {};
@@ -254,7 +274,8 @@ private slots:
         QVERIFY2(qAbs(i->seconds - 1.5) < .04, qPrintable(QString::number(i->seconds)));
         double t;
         int n = 0;
-        while (cb_clip_next(k, &t) > 0) {
+        while (cb_clip_next(k, &t) > 0)
+        {
             QImage img(320, 180, QImage::Format_RGB32);
             QCOMPARE(cb_clip_draw(k, img.bits(), 320, 180, int(img.bytesPerLine())), 0);
             QVERIFY2(qAbs(t - n / 30.) < .002, qPrintable(QString("%1 %2").arg(n).arg(t)));
@@ -305,7 +326,10 @@ private slots:
         c.max_bytes = 20000;
         QVERIFY(cb_clip_export(&c, err, sizeof err) && *err);
         c.max_bytes = 0;
-        c.progress = [](void *, int percent) { return int(percent > 30); };
+        c.progress = [](void *, int percent)
+        {
+            return int(percent > 30);
+        };
         QVERIFY(cb_clip_export(&c, err, sizeof err) && !*err);
         c.from = "/nonexistent.mp4";
         QVERIFY(cb_clip_export(&c, err, sizeof err) && *err);
@@ -320,11 +344,16 @@ private slots:
         p.setSize(QSize(320, 180));
         QImage last;
         int shown = 0;
-        connect(&p, &Player::picture, this, [&](const QImage &i) { last = i; shown++; });
+        connect(&p, &Player::picture, this, [&](const QImage &i)
+        {
+            last = i;
+            shown++;
+        });
         QString why;
         QVERIFY2(p.open(m_clip, &why), qPrintable(why));
         QTRY_VERIFY(shown > 0 && number(last) <= 1);
-        for (int n : { 70, 10, 11, 45, 89, 0 }) { // forwards, backwards, next to it, the last
+        for (int n : { 70, 10, 11, 45, 89, 0 })
+        { // forwards, backwards, next to it, the last
             p.seek(n / 30.);
             QTRY_VERIFY2(qAbs(number(last) - n) <= 1, qPrintable(QString("%1: %2").arg(n).arg(number(last))));
         }
@@ -351,7 +380,10 @@ private slots:
         QVERIFY(!w.open("/nonexistent.mp4"));
         QVERIFY(w.open(m_clip));
 
-        auto box = [&](int i) { return w.findChild<QCheckBox *>(QString("track%1").arg(i)); };
+        auto box = [&](int i)
+        {
+            return w.findChild<QCheckBox *>(QString("track%1").arg(i));
+        };
         QVERIFY(box(0)->isChecked() && !box(1)->isChecked() && box(2)->text() == "mic");
         box(1)->click();
         box(2)->click();
@@ -440,7 +472,10 @@ private slots:
         box(1)->click();
 
         // so is another volume, but only of a track that is heard
-        auto volume = [&](int i) { return w.findChild<QSlider *>(QString("volume%1").arg(i)); };
+        auto volume = [&](int i)
+        {
+            return w.findChild<QSlider *>(QString("volume%1").arg(i));
+        };
         QVERIFY(volume(2)->isEnabled() && !volume(1)->isEnabled());
         volume(1)->setValue(30);
         QCOMPARE(button->text(), "Copy the link");
@@ -490,7 +525,8 @@ private slots:
             QVERIFY(!again.findChild<QCheckBox *>("track0")->isChecked());
             QCOMPARE(again.findChild<QLineEdit *>("link")->text(), forDiscord("https://files.catbox.moe/new.mp4"));
             QCOMPARE(again.findChild<QPushButton *>("share")->text(), "Copy the link");
-            if (!shots.isEmpty()) {
+            if (!shots.isEmpty())
+            {
                 QTest::qWait(300);
                 again.grab().save(shots + "/qt_again.png");
             }
@@ -533,7 +569,8 @@ private slots:
     void leftovers()
     {
         QCOMPARE(copies(), 0); // share() was the last
-        auto make = [](const QString &name) {
+        auto make = [](const QString &name)
+        {
             QFile f(Copies::folder() + '/' + name);
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write("x");

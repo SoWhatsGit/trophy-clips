@@ -6,7 +6,8 @@
 
 #include <libavcodec/avcodec.h>
 
-typedef struct {
+typedef struct
+{
     const AVCodecContext *enc;
     const char *title;
 } cb_mux_stream;
