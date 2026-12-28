@@ -21,12 +21,15 @@
 #define CUT_NS (1200 * 1000000LL)
 /* How often to try again to write a clip, on a full disk for example. */
 #define RETRY_NS (3 * CB_NS)
+/* Pieces shorter than this, from while the screen changed its size, are no clips. */
+#define SHORTEST_US 500000
 #define REPEAT_AFTER_NS (50 * 1000000LL)
 
 typedef struct
 {
     AVFrame *f;
     int64_t slot;
+    bool fresh; /* the first one for next_venc */
 } qitem;
 
 #define JOBS 8
@@ -57,16 +60,19 @@ struct cb_recorder
 
     /* Set up by the first video frame, then constant while `ready`. */
     atomic_bool ready;
-    cb_venc *venc;
+    cb_venc *venc; /* but this may be exchanged, by the encoding thread, with `lock` held */
     cb_atrack *tracks[CB_MAX_TRACKS];
     int64_t t0;
     cb_thread thread;
+    int refused_w, refused_h; /* a size no encoder takes; for the capturing thread */
 
     cb_mutex lock; /* everything below */
     cb_cond wake;
     qitem q[QUEUE];
     int q_n;
     bool stop;
+    cb_venc *next_venc; /* takes over with the first frame in the queue that is `fresh` */
+    cb_cond taken_over;
     bool cut_wanted;  /* the next frame shall be one a clip can start with */
     int64_t cut_slot; /* and this one was */
     cb_cond cut_made;
@@ -92,6 +98,7 @@ cb_recorder *cb_recorder_new(const cb_config *cfg)
     cb_mutex_init(&r->lock);
     cb_cond_init(&r->wake);
     cb_cond_init(&r->cut_made);
+    cb_cond_init(&r->taken_over);
     return r;
 }
 
@@ -121,12 +128,14 @@ void cb_recorder_free(cb_recorder **pr)
     for (int i = 0; i < CB_MAX_TRACKS; i++)
         cb_atrack_free(&r->tracks[i]);
     cb_venc_free(&r->venc);
+    cb_venc_free(&r->next_venc);
     cb_ring_free(&r->ring);
     cb_mutex_destroy(&r->job_lock);
     cb_cond_destroy(&r->job_wake);
     cb_mutex_destroy(&r->lock);
     cb_cond_destroy(&r->wake);
     cb_cond_destroy(&r->cut_made);
+    cb_cond_destroy(&r->taken_over);
     free(r);
     *pr = NULL;
 }
@@ -160,6 +169,20 @@ static int encode(cb_recorder *r, AVFrame *f, int64_t slot)
     cb_unlock(&r->lock);
     r->frames++;
     return cb_venc_encode(r->venc, f, slot, cut, r->ring);
+}
+
+/* The screen has another size now, and the encoder for that is ready. */
+static int take_over(cb_recorder *r)
+{
+    int e = cb_venc_encode(r->venc, NULL, 0, false, r->ring);
+    cb_lock(&r->lock);
+    cb_venc *old = r->venc;
+    r->venc = r->next_venc;
+    r->next_venc = NULL;
+    cb_signal(&r->taken_over);
+    cb_unlock(&r->lock);
+    cb_venc_free(&old);
+    return e;
 }
 
 /* Puts frames on a constant frame rate grid and encodes them. */
@@ -219,6 +242,8 @@ static void *encode_thread(void *arg)
         {
             av_frame_free(&cur);
             cur = it.f;
+            if (it.fresh && e >= 0)
+                e = take_over(r);
             /* Two frames in one slot: the newer one may still fill the next. */
             if (it.slot > last && e >= 0)
             {
@@ -262,23 +287,44 @@ static int begin(cb_recorder *r, const AVFrame *f)
     return 0;
 }
 
+/* An encoder for another size, or NULL if it stays with the one there is. */
+static cb_venc *other_size(cb_recorder *r, const AVFrame *in)
+{
+    if (cb_venc_fits(r->venc, in->width, in->height) ||
+        (in->width == r->refused_w && in->height == r->refused_h))
+        return NULL;
+    cb_venc *v = cb_venc_open(r->cfg, in->width, in->height, in->format);
+    if (v)
+    {
+        LOGI("the screen has %dx%d now; recording that with %s", in->width, in->height, cb_venc_name(v));
+        r->refused_w = r->refused_h = 0;
+        return v;
+    }
+    LOGW("the screen has %dx%d now, which cannot be recorded as it is; scaling it", in->width, in->height);
+    r->refused_w = in->width;
+    r->refused_h = in->height;
+    return NULL;
+}
+
 void cb_recorder_video(cb_recorder *r, const AVFrame *in, int64_t ts)
 {
     if (r->failed || (!r->ready && begin(r, in) < 0))
         return;
 
     ts = FFMAX(ts, r->t0);
+    cb_venc *next = other_size(r, in);
     AVFrame *f = av_frame_alloc();
-    int e = f ? cb_venc_convert(r->venc, in, f) : AVERROR(ENOMEM);
+    int e = f ? cb_venc_convert(next ? next : r->venc, in, f) : AVERROR(ENOMEM);
     if (e < 0)
     {
         char msg[160];
         snprintf(msg, sizeof msg, "could not convert a video frame: %s", av_err2str(e));
         cb_recorder_fail(r, msg);
         av_frame_free(&f);
+        cb_venc_free(&next);
         return;
     }
-    qitem it = { f, av_rescale(ts - r->t0, r->cfg->fps, CB_NS) };
+    qitem it = { f, av_rescale(ts - r->t0, r->cfg->fps, CB_NS), next != NULL };
     AVFrame *drop = NULL;
     cb_lock(&r->lock);
     if (r->q_n == QUEUE)
@@ -288,7 +334,11 @@ void cb_recorder_video(cb_recorder *r, const AVFrame *in, int64_t ts)
         r->dropped++;
     }
     r->q[r->q_n++] = it;
+    r->next_venc = next;
     cb_signal(&r->wake);
+    /* Until then this one frame must not be dropped, nor the old encoder used here. */
+    while (r->next_venc && !r->failed)
+        cb_wait_until(&r->taken_over, &r->lock, cb_now_ns() + CB_NS / 10);
     cb_unlock(&r->lock);
     av_frame_free(&drop);
 }
@@ -388,13 +438,12 @@ static int write_clip_somehow(cb_recorder *r, save_job *j, const cb_mux_stream *
     return e;
 }
 
-/* Runs without job_lock; only this thread touches a job that is running. */
-static int run_job(cb_recorder *r, save_job *j)
+static int write_part(cb_recorder *r, save_job *j)
 {
     const cb_config *c = r->cfg;
     int64_t t = cb_now_ns();
     int n_st = c->n_tracks + 1, e;
-    cb_mux_stream st[CB_MAX_TRACKS + 1] = { { cb_venc_ctx(r->venc), "video" } };
+    cb_mux_stream st[CB_MAX_TRACKS + 1] = { { cb_snapshot_enc(&j->snap), "video" } };
     for (int i = 0; i < c->n_tracks; i++)
         st[i + 1] = (cb_mux_stream){ cb_atrack_ctx(r->tracks[i]), c->tracks[i].name };
     cb_mux_stream orig[CB_MAX_TRACKS + 1];
@@ -408,10 +457,10 @@ static int run_job(cb_recorder *r, save_job *j)
         LOGI("the computer could not keep up while recording this clip; compressing it to fill the gaps");
     if (!copy || holes || (j->max_bytes && before > j->max_bytes))
     {
-        const char *codec = !copy                                              ? c->save_codec
-                          : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_AV1  ? "av1"
-                          : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_HEVC ? "hevc"
-                                                                               : "h264";
+        const char *codec = !copy                                   ? c->save_codec
+                          : st[0].enc->codec_id == AV_CODEC_ID_AV1  ? "av1"
+                          : st[0].enc->codec_id == AV_CODEC_ID_HEVC ? "hevc"
+                                                                    : "h264";
         cb_compress_opts o = { codec, c->save_quality, c->save_effort, c->save_passes, j->max_bytes };
         e = cb_compress(&j->snap, st, n_st, &o, &r->progress, j->text, sizeof j->text);
         /* The footage has left the buffer: a large clip beats none at all. */
@@ -428,8 +477,44 @@ static int run_job(cb_recorder *r, save_job *j)
     for (int i = 0; i < n_st; i++)
         if (st[i].enc != orig[i].enc)
             avcodec_free_context((AVCodecContext **)&st[i].enc);
-    cb_snapshot_free(&j->snap);
     return e;
+}
+
+/* Runs without job_lock; only this thread touches a job that is running. A video has
+ * one size, so if the screen's changed, as old games make it do, each gets a clip. */
+static int run_job(cb_recorder *r, save_job *j)
+{
+    char text[sizeof j->text] = "";
+    int64_t longest = -1;
+    int failed = 0;
+    for (;;)
+    {
+        cb_snapshot rest;
+        int split = cb_snapshot_split(&j->snap, &rest);
+        int64_t us = cb_snapshot_us(&j->snap);
+        if (split < 0)
+        {
+            snprintf(j->text, sizeof j->text, "out of memory");
+            LOGE("%s", j->text);
+        }
+        /* The last one always, as the next clip goes on where it ends. */
+        int e = split < 0                       ? split
+              : split == 0 || us >= SHORTEST_US ? write_part(r, j)
+                                                : 1;
+        cb_snapshot_free(&j->snap);
+        if (e < 0 || (!failed && e == 0 && us > longest))
+        {
+            snprintf(text, sizeof text, "%s", j->text);
+            longest = us;
+        }
+        if (e < 0)
+            failed = e;
+        if (split <= 0)
+            break;
+        j->snap = rest;
+    }
+    snprintf(j->text, sizeof j->text, "%s", text);
+    return failed;
 }
 
 static void *save_thread(void *arg)
@@ -476,7 +561,7 @@ static int64_t cut(cb_recorder *r)
     int64_t slot = r->cut_slot;
     cb_unlock(&r->lock);
     int64_t us = slot < 0 ? CB_RING_ALL
-                          : cb_ring_wait_key(r->ring, av_rescale_q(slot, cb_venc_ctx(r->venc)->time_base, AV_TIME_BASE_Q), r->cfg->n_tracks + 1, deadline);
+                          : cb_ring_wait_key(r->ring, av_rescale(slot, AV_TIME_BASE, r->cfg->fps), r->cfg->n_tracks + 1, deadline);
     if (us == CB_RING_ALL)
         LOGW("could not cut the recording exactly; the next clip will repeat the end of this one");
     return us;
@@ -571,9 +656,11 @@ void cb_recorder_status(cb_recorder *r, cb_status *s)
     cb_ring_get_stats(r->ring, &s->ring);
     if (r->ready)
     {
+        cb_lock(&r->lock);
         s->encoder = cb_venc_name(r->venc);
         s->width = cb_venc_ctx(r->venc)->width;
         s->height = cb_venc_ctx(r->venc)->height;
+        cb_unlock(&r->lock);
     }
     s->frames = r->frames;
     s->repeated = r->repeated;

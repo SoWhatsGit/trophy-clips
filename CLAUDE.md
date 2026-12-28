@@ -39,7 +39,10 @@ with VAAPI is fine on that machine, unlike on the laptop.
 
 * C17 for the core and the CLI; C++ only for Qt (Widgets) and where an API needs it.
 * No overlays: never draw anything on the screen being recorded.
-* Whole desktop, primary monitor, its own resolution. Never scale.
+* Whole desktop, primary monitor, its own resolution. Never scale. If that changes while
+  recording, as old games in full screen do on Windows and X11, an encoder for the new
+  size takes over (`take_over` in `recorder.c`), and a clip from around then is one file
+  for each size (`cb_snapshot_split`), with nothing lost in between.
 * A screen in HDR is brought down to normal colours (`nv12.c`, `picture.c`): HDR clips look washed out
   in chats, browsers and most editors.
 * Recording must cost close to nothing, on old and slow machines too; quality and small

@@ -282,6 +282,73 @@ bool cb_snapshot_has_holes(const cb_snapshot *s)
     return filled && filled < end - first;
 }
 
+const AVCodecContext *cb_packet_enc(const AVPacket *p)
+{
+    return p->opaque_ref ? (const AVCodecContext *)p->opaque_ref->data : NULL;
+}
+
+const AVCodecContext *cb_snapshot_enc(const cb_snapshot *s)
+{
+    for (int i = 0; i < s->n; i++)
+        if (!s->pkts[i]->stream_index)
+            return cb_packet_enc(s->pkts[i]);
+    return NULL;
+}
+
+int64_t cb_snapshot_us(const cb_snapshot *s)
+{
+    int64_t us = 0;
+    for (int i = 0; i < s->n; i++)
+        if (!s->pkts[i]->stream_index)
+            us = FFMAX(us, av_rescale_q(s->pkts[i]->pts + s->pkts[i]->duration - s->start,
+                                        s->start_tb, AV_TIME_BASE_Q));
+    return us;
+}
+
+int cb_snapshot_split(cb_snapshot *s, cb_snapshot *rest)
+{
+    const AVCodecContext *enc = cb_snapshot_enc(s);
+    int at = 0;
+    memset(rest, 0, sizeof *rest);
+    while (at < s->n && (s->pkts[at]->stream_index || cb_packet_enc(s->pkts[at]) == enc))
+        at++;
+    if (at == s->n)
+        return 0;
+
+    const AVPacket *p = s->pkts[at];
+    int64_t us = av_rescale_q(p->pts, p->time_base, AV_TIME_BASE_Q);
+    rest->start = p->pts;
+    rest->start_tb = p->time_base;
+    rest->end_us = s->end_us;
+    /* Both need the sound around the change: one ends and the other starts within it. */
+    if (!(rest->pkts = calloc(s->n, sizeof *rest->pkts)))
+        return AVERROR(ENOMEM);
+    for (int i = 0; i < s->n; i++)
+    {
+        p = s->pkts[i];
+        if (p->stream_index ? av_rescale_q(p->pts, p->time_base, AV_TIME_BASE_Q) < us - PREROLL_US : i < at)
+            continue;
+        if (!(rest->pkts[rest->n] = av_packet_clone(p)))
+        {
+            cb_snapshot_free(rest);
+            return AVERROR(ENOMEM);
+        }
+        rest->n++;
+    }
+    int kept = 0;
+    for (int i = 0; i < s->n; i++)
+    {
+        AVPacket *q = s->pkts[i];
+        if (q->stream_index ? av_rescale_q(q->pts, q->time_base, AV_TIME_BASE_Q) < us : i < at)
+            s->pkts[kept++] = q;
+        else
+            av_packet_free(&q);
+    }
+    s->n = kept;
+    s->end_us = us;
+    return 1;
+}
+
 void cb_snapshot_free(cb_snapshot *s)
 {
     for (int i = 0; i < s->n; i++)

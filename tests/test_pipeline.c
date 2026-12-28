@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Feeds the recorder a flash and a beep at the same instant every second, then
- * decodes the saved clip and checks that they still coincide. Halfway through,
- * the picture changes size and the audio source drops out for 300 ms.
+ * decodes what was saved and checks that they still coincide. Halfway through,
+ * the picture changes size, which makes it two clips with nothing lost in between,
+ * and the audio source drops out for 300 ms.
  *
  *   test_pipeline DIR [key=value ...]     settings as in the config file
  *
@@ -66,7 +67,8 @@ static void feed(cb_recorder *r, bool stall)
         sleep_until(ts);
         if (stall && i == 2 * FPS)
             stand_still(1700);
-        int w = i < SECONDS * FPS / 2 ? 1280 : 1000, h = i < SECONDS * FPS / 2 ? 720 : 600;
+        bool second = i >= SECONDS * FPS / 2 && !stall;
+        int w = second ? 1000 : 1280, h = second ? 600 : 720;
         if (f->width != w)
         {
             av_frame_unref(f);
@@ -98,6 +100,7 @@ typedef struct
     int n;
     bool was;
     double end;
+    int w, h;
 } onsets;
 
 static void see(onsets *o, bool now, double t)
@@ -153,6 +156,8 @@ static int analyse(const char *path, onsets *v, onsets *a)
                 {
                     see(v, f->data[0][f->linesize[0] * (f->height / 2) + f->width / 2] > 128, t);
                     v->end = t + 1.0 / FPS;
+                    v->w = f->width;
+                    v->h = f->height;
                     continue;
                 }
                 for (int k = 0; k < f->nb_samples; k++)
@@ -227,6 +232,14 @@ int main(int argc, char **argv)
             return 2;
         }
     }
+    char clip[2][1200];
+    cb_config_set(&c, "name", "pipeline", err, sizeof err);
+    cb_config_set(&c, "game_folders", "off", err, sizeof err);
+    for (int i = 0; i < 2; i++)
+    {
+        snprintf(clip[i], sizeof clip[i], "%s/pipeline%s.%s", argv[1], i ? "_2" : "", c.container);
+        remove(clip[i]);
+    }
     cb_recorder *r = cb_recorder_new(&c);
     feed(r, stall);
     cb_sleep_ms(300);
@@ -256,32 +269,49 @@ int main(int argc, char **argv)
         return bad;
     }
 
-    onsets v = { 0 }, a = { 0 };
-    if (analyse(path, &v, &a))
+    onsets v[2] = { 0 }, a[2] = { 0 };
+    static const int size[2][2] = { { 1280, 720 }, { 1000, 600 } };
+    printf("%s: dropped %lld\n", st.encoder ? st.encoder : "?", (long long)st.dropped);
+    for (int k = 0; k < 2; k++)
     {
-        fprintf(stderr, "cannot read back %s\n", path);
-        return 1;
+        int missing = 0;
+        if (analyse(clip[k], &v[k], &a[k]) || count(clip[k], &missing) < 0)
+        {
+            fprintf(stderr, "cannot read back %s\n", clip[k]);
+            return 1;
+        }
+        printf("%dx%d: video %.3f s, audio %.3f s, %d pictures missing\n", v[k].w, v[k].h, v[k].end, a[k].end,
+               missing);
+        bad |= v[k].w != size[k][0] || v[k].h != size[k][1] || (missing && !st.dropped);
+        /* One begins just as the picture changes, and AAC spreads that by 2 ms. */
+        while (a[k].n && a[k].at[a[k].n - 1] > a[k].end - 0.01)
+            a[k].n--;
+        /* The clip may start in the middle of a flash, so compare from the end. */
+        int n = v[k].n < a[k].n ? v[k].n : a[k].n;
+        bad |= n < 1 + k;
+        /* The last moments count most: the encoder must not still be holding them. */
+        if (a[k].end - v[k].end > 0.15)
+        {
+            printf("the picture ends %.2f s before the sound\n", a[k].end - v[k].end);
+            bad = 1;
+        }
+        for (int i = 1; i <= n; i++)
+        {
+            double tv = v[k].at[v[k].n - i], ta = a[k].at[a[k].n - i];
+            if (tv < 0.05)
+                break;
+            printf("  flash %.3f  beep %.3f  apart %+.1f ms\n", tv, ta, (ta - tv) * 1e3);
+            bad |= fabs(ta - tv) > 0.025;
+        }
     }
-    printf("%s: video %.2f s, audio %.2f s, dropped %lld\n", st.encoder ? st.encoder : "?", v.end,
-           a.end, (long long)st.dropped);
-    /* The clip may start in the middle of a flash, so compare from the end. */
-    int n = v.n < a.n ? v.n : a.n;
-    bad = n < 4;
-    /* The last moments count most: the encoder must not still be holding them. */
-    if (a.end - v.end > 0.15)
+    /* Put end to end, the flashes around the change are as far apart as they were. */
+    if (v[0].n && v[1].n)
     {
-        printf("the picture ends %.2f s before the sound\n", a.end - v.end);
-        bad = 1;
-    }
-    for (int i = 1; i <= n; i++)
-    {
-        double tv = v.at[v.n - i], ta = a.at[a.n - i];
-        if (tv < 0.05)
-            break;
-        printf("  flash %.3f  beep %.3f  apart %+.1f ms\n", tv, ta, (ta - tv) * 1e3);
-        bad |= fabs(ta - tv) > 0.025;
+        double apart = v[0].end - v[0].at[v[0].n - 1] + v[1].at[v[1].n - 1];
+        printf("%.3f s from the last flash before the change to the last one after it\n", apart);
+        bad |= fabs(apart - round(apart)) > 0.025;
     }
     if (bad)
-        printf("FAILED: %d flashes, %d beeps\n", v.n, a.n);
+        printf("FAILED: %d and %d flashes, %d and %d beeps\n", v[0].n, v[1].n, a[0].n, a[1].n);
     return bad;
 }

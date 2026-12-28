@@ -63,6 +63,8 @@ struct cb_venc
     AVBufferRef *hw_dev;
     AVBufferPool *pool;
     AVPacket *pkt;
+    AVBufferRef *about;     /* for the packets, see cb_packet_enc */
+    int opened_w, opened_h; /* the captured frames' size then */
 
     AVFilterGraph *graph;
     AVFilterContext *src, *sink;
@@ -355,6 +357,8 @@ cb_venc *cb_venc_open(const cb_config *cfg, int w, int h, enum AVPixelFormat for
         return NULL;
     }
     v->fed = format;
+    v->opened_w = w;
+    v->opened_h = h;
     /* If the recording is the clip, the format that looks best at its size, but
      * AV1 last: not every video editor opens it. */
     if (!strcmp(cfg->save_codec, "copy") && !strcmp(cfg->codec, "auto"))
@@ -396,6 +400,7 @@ void cb_venc_free(cb_venc **pv)
     if (!v)
         return;
     reset(v);
+    av_buffer_unref(&v->about);
     av_packet_free(&v->pkt);
     free(v);
     *pv = NULL;
@@ -410,22 +415,62 @@ const AVCodecContext *cb_venc_ctx(const cb_venc *v)
     return v->ctx;
 }
 
+bool cb_venc_fits(const cb_venc *v, int w, int h)
+{
+    return w == v->opened_w && h == v->opened_h;
+}
+
+static void free_about(void *opaque, uint8_t *data)
+{
+    AVCodecContext *x = (AVCodecContext *)data;
+    avcodec_free_context(&x);
+}
+
+/* A context that is not open, so that footage in memory does not keep an encoder busy. */
+static AVBufferRef *describe(const AVCodecContext *from)
+{
+    AVCodecContext *x = avcodec_alloc_context3(NULL);
+    AVCodecParameters *par = avcodec_parameters_alloc();
+    AVBufferRef *b = NULL;
+    if (x && par && avcodec_parameters_from_context(par, from) >= 0 &&
+        avcodec_parameters_to_context(x, par) >= 0)
+    {
+        x->time_base = from->time_base;
+        x->framerate = from->framerate;
+        b = av_buffer_create((uint8_t *)x, sizeof *x, free_about, NULL, AV_BUFFER_FLAG_READONLY);
+    }
+    avcodec_parameters_free(&par);
+    if (!b)
+        avcodec_free_context(&x);
+    return b;
+}
+
 int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, bool key, cb_ring *ring)
 {
-    f->pts = pts;
-    f->duration = 1;
-    f->pict_type = key ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
+    if (f)
+    {
+        f->pts = pts;
+        f->duration = 1;
+        f->pict_type = key ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
+    }
     int r = avcodec_send_frame(v->ctx, f);
     while (r >= 0)
     {
         r = avcodec_receive_packet(v->ctx, v->pkt);
-        if (r == AVERROR(EAGAIN))
+        if (r == AVERROR(EAGAIN) || (r == AVERROR_EOF && !f))
             return 0;
         if (r < 0)
             break;
         v->pkt->stream_index = 0;
         v->pkt->time_base = v->ctx->time_base;
         v->pkt->duration = 1;
+        av_buffer_unref(&v->pkt->opaque_ref);
+        if ((!v->about && !(v->about = describe(v->ctx))) ||
+            !(v->pkt->opaque_ref = av_buffer_ref(v->about)))
+        {
+            av_packet_unref(v->pkt);
+            return AVERROR(ENOMEM);
+        }
         r = cb_ring_push(ring, v->pkt);
     }
     return r;

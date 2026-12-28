@@ -17,13 +17,16 @@ cb_venc *cb_venc_open(const cb_config *cfg, int w, int h, enum AVPixelFormat for
 void cb_venc_free(cb_venc **v);
 const char *cb_venc_name(const cb_venc *v);
 const AVCodecContext *cb_venc_ctx(const cb_venc *v);
+/* Whether frames of this size are what it was opened for. */
+bool cb_venc_fits(const cb_venc *v, int w, int h);
 
 /* Turns a captured frame into one the encoder takes. The result does not
- * refer to the input's memory. Later frames may change size; they are scaled
- * to the size the encoder was opened with. Call from one thread at a time. */
+ * refer to the input's memory. Frames of another size are scaled to the one
+ * the encoder was opened with. Call from one thread at a time. */
 int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out);
-/* pts counts frames at cfg->fps. Packets go to the ring as stream 0. key: a clip
- * can start here. Not every encoder may heed it. */
+/* pts counts frames at cfg->fps. Packets go to the ring as stream 0, each with what
+ * cb_packet_enc tells. key: a clip can start here. Not every encoder may heed it.
+ * Without a frame: what the encoder still holds; it takes no more after that. */
 int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, bool key, cb_ring *ring);
 
 /* Calls cb for every encoder this program knows, with whether it opens. */

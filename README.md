@@ -202,7 +202,8 @@ one click in the GUI. That also works while recording:
   processor: one core of eight or, with two L3 caches, the part that games do not
   prefer. With a size limit it searches for
   the best quality that fits; `save_effort` and `save_passes` decide how long it
-  may take. Clips always keep the monitor's resolution.
+  may take. Clips always keep the monitor's resolution. If a game changes that, a clip
+  from before and after becomes two files, one for each size.
 * AV1 makes smaller files (`save_codec = av1`, or "Codec" in the settings), but
   some video editors cannot open it, Premiere Pro among them. H.264 opens
   everywhere. With "Instant" saving the key is `codec`.

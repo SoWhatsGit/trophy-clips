@@ -12,6 +12,8 @@ major.minor.patch; the ones here are tags in the repository and
   and bright highlights keep their detail.
 * "Lighter, for slower computers" in the settings, where no graphics card can record: takes
   about a third of the processor time, at 30 pictures a second.
+* Old games that change the screen's resolution are recorded in that resolution, for
+  instance 800x600, not stretched to the one before. If a clip has both, it is saved as two files.
 
 ### Changed
 

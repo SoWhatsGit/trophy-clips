@@ -4,7 +4,7 @@
 #ifndef CB_RING_H
 #define CB_RING_H
 
-#include <libavcodec/packet.h>
+#include <libavcodec/avcodec.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -46,6 +46,15 @@ int cb_ring_snapshot(cb_ring *r, int64_t dur_us, int64_t end_us, cb_snapshot *ou
 void cb_ring_discard(cb_ring *r, const cb_snapshot *s);
 /* Whether pictures are missing, where the recorder could not keep up. */
 bool cb_snapshot_has_holes(const cb_snapshot *s);
+/* What made a picture: enough to write or decode it, not an encoder that works.
+ * Valid as long as the packet. The screen's size may have changed in between. */
+const AVCodecContext *cb_packet_enc(const AVPacket *p);
+const AVCodecContext *cb_snapshot_enc(const cb_snapshot *s); /* of the first picture */
+/* If the pictures change, for instance in size, leaves those before that in s, with
+ * their sound, and moves what follows to `rest`. Returns whether they do, or an error,
+ * with s as it was. */
+int cb_snapshot_split(cb_snapshot *s, cb_snapshot *rest);
+int64_t cb_snapshot_us(const cb_snapshot *s); /* how long its pictures last */
 void cb_snapshot_free(cb_snapshot *s);
 void cb_ring_get_stats(cb_ring *r, cb_ring_stats *s);
 

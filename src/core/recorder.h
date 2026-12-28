@@ -43,7 +43,7 @@ typedef enum
 /* Takes the footage out of the buffer, which can take a moment if the next clip
  * is to go on where this one ends, and writes the clip in the background. Returns the save's id, or -1 with a message in err. */
 int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn);
-/* text: the clip's path once done, or what went wrong. While running: what keeps
+/* text: the clip's path once done, the longest one's if there are several, or what went wrong. While running: what keeps
  * it from being written, if anything does; it is tried again until it works. */
 cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char *text, size_t n);
 /* Saves not finished yet. cb_recorder_free waits for them. */
