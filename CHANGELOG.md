@@ -4,7 +4,7 @@ What changed for people who use Trophy, newest first. Versions are numbered
 major.minor.patch; the ones here are tags in the repository and
 [releases](https://github.com/SoWhatsGit/trophy-clips/releases).
 
-## Unreleased
+## 0.1.3 (2026-12-28)
 
 ### Added
 
