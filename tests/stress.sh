@@ -58,6 +58,10 @@ record() # SECONDS
     "$build/trophy-clips" save "$1" || exit 1
     "$build/trophy-clips" stop
     wait $pid
+    if [ -e "$out/recording.mp4" ]; then # keep the one from before
+        out=$out-$(date +%H%M%S)
+        mkdir -p "$out"
+    fi
     mv "$tmp"/recording*.mp4 "$out/recording.mp4"
 }
 
@@ -66,6 +70,13 @@ if [ -f "${1:-}" ]; then
 else
     record "${1:-30}"
     ref=$out/recording.mp4
+fi
+
+# An encoder can go wrong without a word, and then all the numbers mean nothing.
+bad=$(nice -n 10 ffmpeg -v error -hwaccel none -i "$ref" -map 0:v -f null - 2>&1 | wc -l)
+if [ "$bad" != 0 ]; then
+    echo "$ref is DAMAGED: the decoder complains $bad times. Look at it; nothing here counts."
+    exit 1
 fi
 
 IFS=, read -r w h secs < <(ffprobe -v error -select_streams v:0 -show_entries stream=width,height,duration -of csv=p=0 "$ref")
