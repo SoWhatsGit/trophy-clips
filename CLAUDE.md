@@ -123,6 +123,8 @@ it would tear apart are between `clang-format off` and `on`.
 
 ## Releases
 
+* The pictures in the README (`data/screenshots`) show a drawn landscape and made-up
+  numbers. Never use real footage or anybody's settings, which show their folders.
 * What users notice goes into `CHANGELOG.md` with the commit that does it, under
   "Unreleased", in words for them. Not refactoring or tests.
 * For a release: give that section the version and date, raise the version in

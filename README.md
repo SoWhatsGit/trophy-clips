@@ -3,6 +3,12 @@
 Keeps the last moments of your screen in memory and writes a clip when you ask.
 Nothing touches the disk until then, and nothing is ever drawn on the screen.
 
+<p align="center">
+  <img src="data/screenshots/window.png" width="480" alt="The main window while recording: 97 of 120 seconds in memory, and a button to save a clip">
+  <br><br>
+  <img src="data/screenshots/share.png" width="720" alt="Trim and share: a clip with a part marked on its timeline, a volume for each sound track, and a button to get a link">
+</p>
+
 **Status:** early, but in use. What has been tried so far:
 
 | | NVIDIA | AMD | Intel |
