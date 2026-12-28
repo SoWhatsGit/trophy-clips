@@ -2,6 +2,7 @@
 #include "core/os.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
@@ -12,7 +13,6 @@
 #include <sched.h>
 #include <signal.h>
 #include <sys/resource.h>
-#include <sys/signalfd.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -77,36 +77,48 @@ int64_t cb_file_size(const char *path)
     return stat(path, &st) ? -1 : st.st_size;
 }
 
-static int signal_fd = -1;
+static int events[2] = { -1, -1 }; /* a pipe: one byte for each event */
 
-/* Threads inherit the mask, so blocking late keeps Ctrl+C working normally
- * while the desktop's screen picker is open. */
-int cb_events_init(void)
+static void raise_event(char what)
 {
-    sigset_t set;
-    sigemptyset(&set);
-    sigaddset(&set, SIGINT);
-    sigaddset(&set, SIGTERM);
-    sigaddset(&set, SIGHUP);
-    sigaddset(&set, SIGUSR1); /* save */
-    pthread_sigmask(SIG_BLOCK, &set, NULL);
-    signal_fd = signalfd(-1, &set, SFD_CLOEXEC);
-    return signal_fd < 0 ? -errno : 0;
+    int e = errno;
+    /* If it is full, plenty of the same is waiting already. */
+    if (write(events[1], &what, 1) < 0) { }
+    errno = e;
 }
 
-void cb_events_save(void) { kill(getpid(), SIGUSR1); }
+static void on_signal(int sig) { raise_event(sig == SIGUSR1 ? 's' : 'q'); }
+
+/* A handler, not signalfd: that needs the signals blocked in every thread, and the
+ * libraries have started some by now. In any of those, the signal ended us.
+ * Not earlier, so that Ctrl+C works normally while the desktop's screen picker is
+ * open. */
+int cb_events_init(void)
+{
+    static const int signals[] = { SIGINT, SIGTERM, SIGHUP, SIGUSR1 /* save */ };
+    struct sigaction sa = { .sa_handler = on_signal, .sa_flags = SA_RESTART }, old;
+    if (events[0] < 0 && pipe2(events, O_CLOEXEC | O_NONBLOCK))
+        return -errno;
+    sigfillset(&sa.sa_mask);
+    for (int i = 0; i < 4; i++)
+        if (!sigaction(signals[i], NULL, &old) && old.sa_handler != SIG_IGN) /* as nohup does */
+            sigaction(signals[i], &sa, NULL);
+    return 0;
+}
+
+void cb_events_save(void) { raise_event('s'); }
 
 int cb_events_wait(intptr_t listen_socket, int timeout_ms)
 {
-    struct pollfd p[] = { { (int)listen_socket, POLLIN, 0 }, { signal_fd, POLLIN, 0 } };
-    struct signalfd_siginfo si;
+    struct pollfd p[] = { { (int)listen_socket, POLLIN, 0 }, { events[0], POLLIN, 0 } };
+    char what;
     int ev = 0;
     if (poll(p, 2, timeout_ms) <= 0)
         return 0;
     if (p[0].revents)
         ev |= CB_EV_CLIENT;
-    if (p[1].revents && read(signal_fd, &si, sizeof si) == sizeof si)
-        ev |= si.ssi_signo == SIGUSR1 ? CB_EV_SAVE : CB_EV_QUIT;
+    if (p[1].revents && read(events[0], &what, 1) == 1)
+        ev |= what == 's' ? CB_EV_SAVE : CB_EV_QUIT;
     return ev;
 }
 

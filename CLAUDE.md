@@ -82,6 +82,9 @@ People may be using the computer meanwhile:
   the processor without losing or repeating one (`src/core/decoder.h`).
 * With several GPUs take the graphics card, not the processor's (`gpu.c`).
 * The GUI does not link FFmpeg or PipeWire. Sharing is a separate program.
+* No signals that must be blocked, such as with `signalfd`: PipeWire and NVIDIA start
+  threads before us, and one that lets the signal through ends the program without a
+  word. That was the save shortcut's fate.
 * `trophy-clips-kms` needs `cap_sys_admin` again after every build. It is
   installed in `/usr/lib/trophy-clips`, not `/usr/bin`: nobody runs it by hand.
 * Never look into other programs' memory or modules on Windows, for instance to see

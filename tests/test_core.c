@@ -10,10 +10,15 @@
 #include <libavutil/mathematics.h>
 #include <libavutil/avutil.h>
 #include <libavutil/error.h>
+#include <signal.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 static int failures;
 #define CHECK(x) \
@@ -423,8 +428,41 @@ static void test_gpus(void)
     CHECK(cb_gpu_order("test_gpus.tmp", n) == 2 && n[0] == 129 && n[1] == 128);
 }
 
+static void *idle(void *stop)
+{
+    while (!*(atomic_bool *)stop)
+        cb_sleep_ms(5);
+    return NULL;
+}
+
+/* As in the recorder, where libraries have threads by the time of cb_events_init. */
+static void test_events(void)
+{
+    atomic_bool stop = false;
+    cb_thread t;
+    CHECK(cb_thread_start(&t, idle, &stop, "idle") == 0);
+    CHECK(cb_events_init() == 0);
+    CHECK(cb_events_wait(-1, 0) == 0);
+    cb_events_save();
+    CHECK(cb_events_wait(-1, 2000) == CB_EV_SAVE);
+#ifndef _WIN32
+    /* The desktop ends programs with SIGTERM or SIGHUP when logging out. */
+    static const struct { int sig, event; } signals[] = {
+        { SIGUSR1, CB_EV_SAVE }, { SIGTERM, CB_EV_QUIT }, { SIGHUP, CB_EV_QUIT }, { SIGINT, CB_EV_QUIT },
+    };
+    for (int i = 0; i < 4; i++) {
+        kill(getpid(), signals[i].sig);
+        CHECK(cb_events_wait(-1, 2000) == signals[i].event);
+    }
+    CHECK(cb_events_wait(-1, 0) == 0);
+#endif
+    stop = true;
+    cb_thread_join(t);
+}
+
 int main(void)
 {
+    test_events();
     test_gpus();
     test_bitrate();
     test_hotkey();
