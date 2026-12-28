@@ -25,7 +25,7 @@ with VAAPI is fine on that machine, unlike on the laptop.
 2. Look at what never ran on real hardware: NV12 into VAAPI (`venc.c`), the helper with its
    permission (it remembers monitors and planes), a real desktop's shared screen (`capture = portal`), and
    HDR if the monitor has it. Colours, no frozen or missing pictures.
-3. v0.1.3 is out, with one more installer, `trophy-clips-setup-0.1.3-nvidia-test.exe`: in it
+3. v0.1.4 is out, with one more installer, `trophy-clips-setup-0.1.4-nvidia-test.exe`: in it
    Trophy hands its pictures to NVENC through Direct3D 11 every other time it starts, not
    CUDA (see "On a busy NVIDIA GPU" below), and measures games meanwhile. The people who get
    it are not technical and cannot be asked to test anything: they play, and once send what
@@ -39,6 +39,7 @@ with VAAPI is fine on that machine, unlike on the laptop.
    65 frames were dropped on 28 December 2026 while clips were compressed, in three stalls of a good
    second, two of them as a clip was finished. Giving back its memory is not the reason (5 ms). The
    log now says what took long ("fell behind").
+   The version released was not used for real before, only tested: watch the first clips.
    Saving is felt in the mouse (Quake Champions, 28 December 2026, 7 or 8 clips waiting; not with 2
    or 3). Two causes to deal with:
    * Compressing ran on the part of the processor that Linux prefers when `amd_x3d_mode` is
@@ -224,7 +225,7 @@ it would tear apart are between `clang-format off` and `on`.
 ## Keeping HOW-IT-WORKS.md right
 
 It shows what happens from the screen to a shared link, for people who know nothing about it and for
-those who do. Mostly flowcharts so far, but any kind of visual is welcome: take what shows the idea best
+those who do. Mostly flowcharts, and two drawings (`data/how`), but any kind of visual is welcome: take what shows the idea best
 (timelines, bars, drawings), as long as GitHub shows it: Mermaid, or an SVG in the repository. A change to a step, a number or an order
 in there belongs into the same commit. What the operating systems do differently stays out.
 

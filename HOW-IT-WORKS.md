@@ -1,6 +1,6 @@
 # How Trophy works
 
-This page follows a clip from your screen to a link you can send. Each chart comes with a few
+This page follows a clip from your screen to a link you can send. Each picture comes with a few
 plain sentences; the *For the curious* parts have the details, and can be skipped.
 
 ## The whole idea
@@ -115,10 +115,14 @@ flowchart TD
   this clip, everything from it on to the next. Sound is cut at the same time, to the sample.
 * If the cut does not work out in time, the two clips overlap instead. Losing footage between them
   would be worse.
-* Waiting clips stay in memory until it is their turn.
+* Waiting clips stay in memory until it is their turn, so many long ones need a lot of it.
 * With `discard = 0` nothing is taken out, so clips may show the same moment twice.
 
 </details>
+
+Two clips saved in a row, put end to end in a video editor:
+
+![Clip 2 starts with the frame right after the last one of clip 1, and the sound is cut at the same moment](data/how/seam.svg)
 
 ## 3. Instant or Efficient
 
@@ -158,7 +162,9 @@ flowchart TD
 | What is in memory | the clip itself, already at its final size | an almost lossless recording |
 
 The graphics card has to finish every frame before the next one arrives, so it cannot look for
-the best way to store it. The processor can, once there is no hurry.
+the best way to store it. The processor can, once there is no hurry. For a clip of 2 minutes:
+
+![How long saving a clip of two minutes takes: Instant about a second, Efficient up to about 10, 6 or 2 minutes](data/how/time.svg)
 
 ## 4. Inside "Efficient"
 

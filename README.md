@@ -120,6 +120,9 @@ next frame, and the sound goes on without a break. Put them end to end in an
 editor and there is no seam. (Not with `discard = 0`, which keeps what was saved
 in the buffer, so that clips overlap.)
 
+Clips are saved one at a time, and up to 8 can wait for their turn, in memory. Another one is
+refused until there is room.
+
 A clip that cannot be written, say because the disk is full, stays in memory and is
 tried again until it works. If you stop the recorder first, it goes to the default
 folder instead, if that has room.
@@ -163,7 +166,7 @@ the video is. The preview is black until you press play. That site is not ours: 
 them for 30 days, and if it closes, posted links stop working. Anywhere but in
 Discord use "Copy plain link", which opens the video itself.
 
-Trophy remembers what you shared, not the copy itself: the part, its tracks, the
+Trophy remembers what you shared, not the copy itself: the part, its tracks
 and the link. Share the same part again and you get the same link
 while it works, or a new upload when it does not. Opening the clip brings back
 its last trim. The list is `~/.local/state/trophy-clips/shared.json`.
@@ -192,7 +195,7 @@ one click in the GUI. That also works while recording:
 
     capture -> fast GPU encode -> packets in memory -> slow, efficient encode -> file
 
-[HOW-IT-WORKS.md](HOW-IT-WORKS.md) shows every step in flowcharts, for everybody. In short:
+[HOW-IT-WORKS.md](HOW-IT-WORKS.md) shows every step in charts, for everybody. In short:
 
 * Recording uses a high bitrate and a cheap encoder, because it only costs RAM.
   Give it more with `max_mb` ("Memory" in the settings): "Efficient" clips then

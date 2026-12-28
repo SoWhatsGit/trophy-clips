@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 308" role="img" aria-label="How long saving a clip of two minutes takes: Instant about a second, Efficient up to about 10, 6 or 2 minutes" font-family="system-ui,-apple-system,Segoe UI,sans-serif">
+<rect x="0" y="0" width="900" height="308" rx="12" fill="#eafaf2" />
+<text x="24" y="69" font-size="15" font-weight="600" text-anchor="start" fill="#0b0b10">Instant</text>
+<rect x="130" y="44" width="122" height="38" rx="3" fill="#ffd9a0" />
+<text x="192.0" y="68" font-size="14" font-weight="400" text-anchor="middle" fill="#0b0b10">You play</text>
+<text x="24" y="125" font-size="15" font-weight="600" text-anchor="start" fill="#0b0b10">High</text>
+<rect x="130" y="100" width="122" height="38" rx="3" fill="#ffd9a0" />
+<text x="192.0" y="124" font-size="14" font-weight="400" text-anchor="middle" fill="#0b0b10">You play</text>
+<rect x="254" y="100" width="618" height="38" rx="3" fill="#cdb8ff" />
+<text x="564.0" y="124" font-size="14" font-weight="400" text-anchor="middle" fill="#0b0b10">up to about 10 minutes</text>
+<text x="24" y="181" font-size="15" font-weight="600" text-anchor="start" fill="#0b0b10">Medium</text>
+<rect x="130" y="156" width="122" height="38" rx="3" fill="#ffd9a0" />
+<text x="192.0" y="180" font-size="14" font-weight="400" text-anchor="middle" fill="#0b0b10">You play</text>
+<rect x="254" y="156" width="370" height="38" rx="3" fill="#cdb8ff" />
+<text x="440.0" y="180" font-size="14" font-weight="400" text-anchor="middle" fill="#0b0b10">up to about 6 minutes</text>
+<text x="24" y="237" font-size="15" font-weight="600" text-anchor="start" fill="#0b0b10">Low</text>
+<rect x="130" y="212" width="122" height="38" rx="3" fill="#ffd9a0" />
+<text x="192.0" y="236" font-size="14" font-weight="400" text-anchor="middle" fill="#0b0b10">You play</text>
+<rect x="254" y="212" width="122" height="38" rx="3" fill="#cdb8ff" />
+<text x="316.0" y="236" font-size="14" font-weight="400" text-anchor="middle" fill="#0b0b10">about 2</text>
+<line x1="253" y1="34" x2="253" y2="262" stroke="#d6126e" stroke-width="3"/>
+<text x="262" y="30" font-size="14" font-weight="600" text-anchor="start" fill="#a80d55">You press save</text>
+<text x="264" y="68" font-size="14" font-weight="400" text-anchor="start" fill="#0b0b10">done about a second later</text>
+<text x="24" y="290" font-size="14" font-weight="400" text-anchor="start" fill="#0b0b10">Orange: the graphics card records. Violet: the processor compresses, with "Efficient".</text>
+</svg>
