@@ -83,11 +83,12 @@ int main(void)
     CHECK(cb_config_resolve(&c, err, sizeof err) == 0);
 
     /* Compressing: always under the limit, and closer to it with more passes. */
-    static const struct { int passes; const char *effort; } how[] = {
-        { 0, "fast" }, { 1, "fast" }, { 5, "fast" }, { 1, "slow" },
+    static const struct { int passes; const char *effort, *codec; } how[] = {
+        { 0, "fast", "av1" }, { 1, "fast", "av1" }, { 5, "fast", "av1" }, { 1, "slow", "av1" },
+        { 0, "normal", "hevc" },
     };
-    int64_t size[4] = { 0 }, limit = 0;
-    for (int i = 0; i < 4; i++) {
+    int64_t size[5] = { 0 }, limit = 0;
+    for (int i = 0; i < 5; i++) {
         cb_venc *v = NULL;
         cb_snapshot s = { 0 };
         if (record(&c, 0, &v, &s) < 0) {
@@ -98,10 +99,10 @@ int main(void)
         limit = before / 6;
         cb_mux_stream st = { cb_venc_ctx(v), "video" };
         atomic_int progress = 0;
-        cb_compress_opts o = { "av1", "high", how[i].effort, how[i].passes, limit };
+        cb_compress_opts o = { how[i].codec, "high", how[i].effort, how[i].passes, limit };
         CHECK(cb_compress(&s, &st, 1, &o, &progress, err, sizeof err) >= 0);
         size[i] = cb_snapshot_size(&s);
-        printf("passes %d, %s: %lld of %lld bytes, from %lld\n", how[i].passes, how[i].effort,
+        printf("%s, passes %d, %s: %lld of %lld bytes, from %lld\n", how[i].codec, how[i].passes, how[i].effort,
                (long long)size[i], (long long)limit, (long long)before);
         CHECK(size[i] <= limit && size[i] > limit / 4);
         if (st.enc != cb_venc_ctx(v))

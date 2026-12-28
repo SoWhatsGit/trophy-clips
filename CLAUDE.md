@@ -18,6 +18,8 @@ saved in a row must fit together. Decide open questions by that.
   (`trophy` is taken on the AUR). The C prefix `cb_` is internal and stays.
 * "Efficient" (processor) is the default way to save, "Instant" (GPU) the other.
   A size limit always holds, whichever is used.
+* Clips are H.265 by default, both ways: Premiere Pro cannot open AV1, and H.264 is
+  larger. AV1 is a choice.
 * Clips are named after games only, never a browser or other programs. A game is what
   is in the pool `games` or fills the screen and is not in `no_game` (`name.c`). Its
   name is the window's title: `hl.exe` and `hl2.exe` are many games.

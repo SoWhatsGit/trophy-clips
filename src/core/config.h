@@ -54,7 +54,7 @@ typedef struct {
     int n_tracks;
 
     /* How a clip is stored. Recording favours speed; saving can take its time. */
-    char save_codec[8]; /* av1 | hevc | h264 | copy: keep what was recorded */
+    char save_codec[8]; /* hevc | av1 | h264 | copy: keep what was recorded */
     char save_quality[12]; /* high | balanced | small */
     char save_effort[8];   /* fast | normal | slow: smaller for the same quality */
     int save_passes;    /* tries at meeting save_mb, more only if none fits; 0: automatic */

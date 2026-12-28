@@ -25,7 +25,7 @@ void cb_config_defaults(cb_config *c)
     c->cursor = 1;
     strcpy(c->audio_codec, "aac");
     c->audio_kbps = 160;
-    strcpy(c->save_codec, "av1");
+    strcpy(c->save_codec, "hevc");
     strcpy(c->save_quality, "balanced");
     strcpy(c->save_effort, "normal");
     c->discard = 1;
@@ -77,7 +77,7 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
 {
     static const char *const codecs[] = { "auto", "h264", "hevc", "av1", 0 };
     static const char *const acodecs[] = { "aac", "opus", "flac", 0 };
-    static const char *const scodecs[] = { "av1", "hevc", "h264", "copy", 0 };
+    static const char *const scodecs[] = { "hevc", "av1", "h264", "copy", 0 };
     static const char *const qualities[] = { "high", "balanced", "small", 0 };
     static const char *const efforts[] = { "fast", "normal", "slow", 0 };
     static const char *const captures[] = { "auto", "driver", "portal", 0 };
@@ -134,7 +134,7 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
     }
     if (!strcmp(key, "save_codec")) {
         if (!one_of(v, scodecs))
-            FAIL("save_codec must be av1, hevc, h264 or copy, not '%s'", v);
+            FAIL("save_codec must be hevc, av1, h264 or copy, not '%s'", v);
         return set_str(c->save_codec, sizeof c->save_codec, key, v, err, errn);
     }
     if (!strcmp(key, "save_quality")) {

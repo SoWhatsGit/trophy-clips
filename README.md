@@ -146,15 +146,15 @@ one click in the GUI. That also works while recording:
     capture -> fast GPU encode -> packets in memory -> slow, efficient encode -> file
 
 * Recording uses a high bitrate and a cheap encoder, because it only costs RAM.
-* "Efficient" saving re-encodes with a slow software encoder (AV1 by default) at
+* "Efficient" saving re-encodes with a slow software encoder (H.265 by default) at
   constant quality and the lowest priority. With a size limit it searches for
   the best quality that fits; `save_effort` and `save_passes` decide how long it
   may take. Clips always keep the monitor's resolution.
-* Some video editors cannot open AV1, Premiere Pro among them. For those, set
-  `save_codec = h264` (or "Codec" in the settings), and with "Instant" saving
-  `codec = h264`.
+* AV1 makes smaller files (`save_codec = av1`, or "Codec" in the settings), but
+  some video editors cannot open it, Premiere Pro among them. H.264 opens
+  everywhere. With "Instant" saving the key is `codec`.
 * "Instant" saving (`save_codec = copy`) skips all this: the recording is the
-  clip. It then uses the best codec your GPU has, at a bitrate that keeps
+  clip. It then uses H.265 if your GPU has it, at a bitrate that keeps
   a full clip under `save_mb`. Files are larger or look less good than the
   processor's.
 * Clips are decoded on the GPU where that works, for saving and for trimming.

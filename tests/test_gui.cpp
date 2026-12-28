@@ -222,7 +222,7 @@ private slots:
             auto *box = d.findChild<QComboBox *>("how");
             box->setCurrentIndex(box->findData(how));
             d.accept();
-            QCOMPARE(read().save_codec, QString(how) == "copy" ? "copy" : "av1");
+            QCOMPARE(read().save_codec, QString(how) == "copy" ? "copy" : "hevc");
             SettingsDialog again;
             QCOMPARE(again.findChild<QComboBox *>("how")->currentData().toString(), how);
         }

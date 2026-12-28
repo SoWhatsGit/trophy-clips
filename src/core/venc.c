@@ -294,9 +294,10 @@ cb_venc *cb_venc_open(const cb_config *cfg, int w, int h)
         free(v);
         return NULL;
     }
-    /* If the recording is the clip, the format that looks best at its size. */
+    /* If the recording is the clip, the format that looks best at its size, but
+     * AV1 last: not every video editor opens it. */
     if (!strcmp(cfg->save_codec, "copy") && !strcmp(cfg->codec, "auto")) {
-        static const char *const best[] = { "av1", "hevc", "h264" };
+        static const char *const best[] = { "hevc", "h264", "av1" };
         for (int k = 0; k < 3; k++) {
             cb_config one = *cfg;
             strcpy(one.codec, best[k]);
