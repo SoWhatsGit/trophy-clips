@@ -20,6 +20,9 @@ with VAAPI is fine on that machine, unlike on the laptop.
        sudo setcap cap_sys_admin+ep build-rel/trophy-clips-kms
        TROPHY_KMS_HELPER=$PWD/build-rel/trophy-clips-kms tests/stress.sh 30
 
+   Counter-Strike 2 at 1440p60, deathmatch, RX 9070 (28 December 2026): 3% of one core, no
+   picture lost, the encoder 32% busy. Still to do: the table of "Efficient" clips.
+
 2. Look at what never ran on real hardware: NV12 into VAAPI (`venc.c`), the helper with its
    permission (it remembers monitors and planes, and tells the buffer's number), skipping
    unchanged pictures on Wayland, a real desktop's shared screen (`capture = portal`), and
@@ -139,6 +142,9 @@ it would tear apart are between `clang-format off` and `on`.
   that belongs to the driver.
 * On Linux a picture is skipped if the screen shows the same buffer (`unchanged` in `kms.c`),
   but only on Wayland: an X server may draw on what is being shown.
+* An encoder's `extradata` may be wrong: on an RX 9070 Mesa corrects FFmpeg's H.265 settings
+  and says so only in the first picture, and MP4 (`hvc1`) drops that. `cb_venc_real_headers`
+  takes them from there. No error shows while recording: decode a clip to know.
 * `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte.
 * A GPU decoder may fail at any picture; every use must be able to go on with
   the processor without losing or repeating one (`src/core/decoder.h`).

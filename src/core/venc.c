@@ -3,6 +3,7 @@
 #include "core/gpu.h"
 #include "core/os.h"
 
+#include <libavcodec/bsf.h>
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
@@ -426,14 +427,45 @@ static void free_about(void *opaque, uint8_t *data)
     avcodec_free_context(&x);
 }
 
+int cb_venc_real_headers(AVCodecParameters *par, const AVPacket *first)
+{
+    if (par->codec_id != AV_CODEC_ID_HEVC && par->codec_id != AV_CODEC_ID_H264)
+        return 0;
+    const AVBitStreamFilter *filter = av_bsf_get_by_name("extract_extradata");
+    if (!filter)
+        return 0;
+    AVBSFContext *b = NULL;
+    AVPacket *p = av_packet_clone(first);
+    int r = p ? av_bsf_alloc(filter, &b) : AVERROR(ENOMEM);
+    if (r >= 0 && (r = avcodec_parameters_copy(b->par_in, par)) >= 0 && (r = av_bsf_init(b)) >= 0 &&
+        (r = av_bsf_send_packet(b, p)) >= 0 && (r = av_bsf_receive_packet(b, p)) >= 0)
+    {
+        size_t size = 0;
+        const uint8_t *found = av_packet_get_side_data(p, AV_PKT_DATA_NEW_EXTRADATA, &size);
+        uint8_t *own = found ? av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE) : NULL;
+        if (own)
+        {
+            memcpy(own, found, size);
+            av_freep(&par->extradata);
+            par->extradata = own;
+            par->extradata_size = (int)size;
+        }
+        else if (found)
+            r = AVERROR(ENOMEM);
+    }
+    av_bsf_free(&b);
+    av_packet_free(&p);
+    return r < 0 ? r : 0;
+}
+
 /* A context that is not open, so that footage in memory does not keep an encoder busy. */
-static AVBufferRef *describe(const AVCodecContext *from)
+static AVBufferRef *describe(const AVCodecContext *from, const AVPacket *first)
 {
     AVCodecContext *x = avcodec_alloc_context3(NULL);
     AVCodecParameters *par = avcodec_parameters_alloc();
     AVBufferRef *b = NULL;
     if (x && par && avcodec_parameters_from_context(par, from) >= 0 &&
-        avcodec_parameters_to_context(x, par) >= 0)
+        cb_venc_real_headers(par, first) >= 0 && avcodec_parameters_to_context(x, par) >= 0)
     {
         x->time_base = from->time_base;
         x->framerate = from->framerate;
@@ -465,7 +497,7 @@ int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, bool key, cb_ring *ring)
         v->pkt->time_base = v->ctx->time_base;
         v->pkt->duration = 1;
         av_buffer_unref(&v->pkt->opaque_ref);
-        if ((!v->about && !(v->about = describe(v->ctx))) ||
+        if ((!v->about && !(v->about = describe(v->ctx, v->pkt))) ||
             !(v->pkt->opaque_ref = av_buffer_ref(v->about)))
         {
             av_packet_unref(v->pkt);

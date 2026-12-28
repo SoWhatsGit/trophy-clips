@@ -6,6 +6,7 @@
 #include "core/name.h"
 #include "core/os.h"
 #include "core/ring.h"
+#include "core/venc.h"
 
 #include <libavutil/mathematics.h>
 #include <libavutil/avutil.h>
@@ -513,8 +514,56 @@ static void test_events(void)
     cb_thread_join(t);
 }
 
+static bool has(const AVCodecParameters *par, const char *what, int n)
+{
+    for (int i = 0; i + n <= par->extradata_size; i++)
+        if (!memcmp(par->extradata + i, what, (size_t)n))
+            return true;
+    return false;
+}
+
+/* What Mesa's driver for an RX 9070 wrote into the first picture, and what FFmpeg had said
+ * before: with the second, not one picture could be decoded. */
+static void test_headers(void)
+{
+#define VPS "\0\0\0\1\x40\x01\x0c\x01\xff\xff\x01\x60\0\0\3\0\xb0\0\0\3\0\0\3\0\x99\x2c\x0c\0\0\3\0\4\0\0\3\0\xf3\xa0"
+#define SPS "\0\0\0\1\x42\x01\x01\x01\x60\0\0\3\0\xb0\0\0\3\0\0\3\0\x99\xa0\x01\x40\x20\x05\xa1\x62\x4b\x92"
+    static const uint8_t wrong[] = VPS SPS "\x4d\xa3\x01\x68\x08\0\0\3\0\x08\0\0\3\x01\xe6\xbe\x10\x08\x20"
+                                           "\0\0\0\1\x44\x01\xc0\x62\x19\x30\x22\x40";
+    static const uint8_t picture[] = VPS SPS "\x42\x95\xa3\x01\x68\x08\0\0\3\0\x08\0\0\3\x01\xe6\x20"
+                                             "\0\0\0\1\x44\x01\xc0\x77\xc0\x89"
+                                             "\0\0\0\1\x26\x01\xaf\x05\x28\x30\xe0\x8c";
+    const int headers = (int)sizeof picture - 1 - 12; /* all but the picture itself */
+    AVCodecParameters *par = avcodec_parameters_alloc();
+    AVPacket *p = av_packet_alloc();
+    par->codec_type = AVMEDIA_TYPE_VIDEO;
+    par->codec_id = AV_CODEC_ID_HEVC;
+    par->extradata_size = (int)sizeof wrong - 1;
+    par->extradata = av_mallocz(sizeof wrong + AV_INPUT_BUFFER_PADDING_SIZE);
+    memcpy(par->extradata, wrong, sizeof wrong - 1);
+
+    /* A picture that says nothing changes nothing. */
+    CHECK(av_new_packet(p, 12) == 0);
+    memcpy(p->data, picture + headers, 12);
+    CHECK(cb_venc_real_headers(par, p) == 0);
+    CHECK(par->extradata_size == (int)sizeof wrong - 1 && !memcmp(par->extradata, wrong, sizeof wrong - 1));
+    av_packet_unref(p);
+
+    CHECK(av_new_packet(p, (int)sizeof picture - 1) == 0);
+    memcpy(p->data, picture, sizeof picture - 1);
+    CHECK(cb_venc_real_headers(par, p) == 0);
+    /* The padding between them may differ, so compare how they end. */
+    CHECK(has(par, "\x42\x95\xa3\x01\x68\x08", 6) && has(par, "\x44\x01\xc0\x77\xc0\x89", 6));
+    CHECK(!has(par, "\x4d\xa3\x01\x68\x08", 5) && !has(par, "\x44\x01\xc0\x62", 4));
+    CHECK(!has(par, "\x26\x01\xaf", 3));       /* nothing of the picture */
+    CHECK(p->size == (int)sizeof picture - 1); /* the packet stays as it was */
+    av_packet_free(&p);
+    avcodec_parameters_free(&par);
+}
+
 int main(void)
 {
+    test_headers();
     test_events();
     test_gpus();
     test_bitrate();

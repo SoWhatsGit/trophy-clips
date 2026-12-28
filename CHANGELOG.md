@@ -34,6 +34,8 @@ major.minor.patch; the ones here are tags in the repository and
 
 ### Fixed
 
+* With AMD graphics cards on Linux, H.265 clips saved with "Instant" as MP4 were nothing but
+  green and coloured garbage.
 * The window takes any number of seconds to save, and says so if that is more than Trophy
   keeps. Before, it refused to let you type it.
 

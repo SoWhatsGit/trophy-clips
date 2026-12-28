@@ -29,6 +29,11 @@ int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out);
  * Without a frame: what the encoder still holds; it takes no more after that. */
 int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, bool key, cb_ring *ring);
 
+/* What an encoder says of its video before it starts may be wrong: Mesa's driver for AMD
+ * corrects FFmpeg's settings and tells only in the first picture. MP4 leaves out what a
+ * picture says, and then nothing can be decoded. So this takes it from there. */
+int cb_venc_real_headers(AVCodecParameters *par, const AVPacket *first);
+
 /* Calls cb for every encoder this program knows, with whether it opens. */
 void cb_venc_list(const cb_config *cfg, void (*cb)(const char *codec, const char *encoder, int ok));
 
