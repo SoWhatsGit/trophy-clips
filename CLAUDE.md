@@ -7,54 +7,41 @@ The philosophy comes from years of making videos: a clip must be good material i
 an editor later. A song or a call in the background must not ruin it, and clips
 saved in a row must fit together. Decide open questions by that.
 
-## Next, on the workstation (AMD graphics card, 7950X3D)
+## Next
 
-Start with this when a conversation begins there, and take out what is done. Encoding
-with VAAPI is fine on that machine, unlike on the laptop.
+Take out what is done.
 
-1. Numbers from before the picture stays on the graphics card (step 4), 28 December 2026, with
-   Counter-Strike 2 at 1440p60 on a 240 Hz screen: deathmatch 9% of one core, menu 7%, no picture
-   lost, the encoder 29 to 33% busy. Older ones are void: they skipped most pictures.
-   "Efficient" clips of 31 s of that deathmatch, 700 MB in memory (VMAF, worst 1%): high 79 MB
-   (97.3, 92.7), balanced 44 MB (94.0, 87.7), small 21 MB (86.4, 76.5); high within 66 MB: 95.9,
-   within 33 MB: 91.5. How long they took is void: packages were built meanwhile.
-   To measure again (`tests/stress.sh 30`), Trophy must not be running, and `setcap` is needed
-   after every build (the user has to type the password). Still to do: a normal clip of the
-   user's own, with white at 235 while KDE's brightness is at 50%.
+1. Recording stalls: four times on 28 December 2026 (7950X3D, RX 9070, 1440p120) the recorder stood still
+   for a good second and dropped 10 to 32 frames, three times just as a clip was finished. Giving
+   back 5 GB of memory is not the reason by itself (5 ms in a test outside of Trophy). Since 0.1.4 the log
+   says what took long ("fell behind").
+2. Waiting clips stay in memory, up to 8 with up to `max_mb` each, and nothing looks at the sum: 34 GB
+   with 8 of them, and 4 GB of the system's memory in swap. The mouse felt off in Quake Champions with 7 or
+   8 waiting, not with 2 or 3. Ideas: keep them on the drive; record no more than
+   `cb_config_plenty_kbps`. The other possible cause is dealt with in 0.1.4 (`spare_part`), but not tried
+   with a game: measure the worst 1% of a thread like a game's main one, as averages do not show it.
+3. The NVIDIA test version, `trophy-clips-setup-VERSION-nvidia-test.exe`: it hands frames to NVENC
+   through Direct3D 11 every other time it starts, not CUDA (see "On a busy NVIDIA GPU" below), and
+   measures games meanwhile. The people who get it are not technical and cannot be asked to test
+   anything: they play, and once send what "Copy report" gives. Wait for those. If that goes well, it
+   becomes the normal way.
+4. For v0.2.0:
+   * A sound when a clip is saved, another when that failed or was refused: in a game nobody sees
+     the window. Just play them: that the mix has them too is fine (decided), and no other track does.
+   * Frames stay on the graphics card all the way to the encoder, no copy to memory and back. Then
+     measure again, also a game's average and worst 1% of frames with Trophy off and on.
+5. Never seen on real hardware: a real desktop's shared screen (`capture = portal`), HDR, and the
+   Windows code since 0.1.3. On other computers than the 7950X3D: how long saving takes.
 
-2. Look at what never ran on real hardware: NV12 into VAAPI (`venc.c`), the helper with its
-   permission (it remembers monitors and planes), a real desktop's shared screen (`capture = portal`), and
-   HDR if the monitor has it. Colours, no frozen or missing pictures.
-3. v0.1.4 is out, with one more installer, `trophy-clips-setup-0.1.4-nvidia-test.exe`: in it
-   Trophy hands its pictures to NVENC through Direct3D 11 every other time it starts, not
-   CUDA (see "On a busy NVIDIA GPU" below), and measures games meanwhile. The people who get
-   it are not technical and cannot be asked to test anything: they play, and once send what
-   "Copy report" gives. Wait for those. It never ran on an NVIDIA card before the release, nor
-   the new Windows code on a real screen. The 6 to 10% were only measured on Linux.
-   Clips that wait to be compressed stay in memory, up to 8 of them with up to `max_mb` each, and
-   nothing looks at the sum. Two minutes at 1440p120 are 5.5 GB.
-   Ideas: keep the waiting ones on the drive; record no more than `cb_config_plenty_kbps`.
-   Time limits, measured with a real AV1 clip of 121 s at 1440p120, under 100 MB: High 404 s,
-   Medium 244 s, Low 104 s; the samples were off by 5 to 6%. Not measured: other computers.
-   65 frames were dropped on 28 December 2026 while clips were compressed, in three stalls of a good
-   second, two of them as a clip was finished. Giving back its memory is not the reason (5 ms). The
-   log now says what took long ("fell behind").
-   The version released was not used for real before, only tested: watch the first clips.
-   Saving is felt in the mouse (Quake Champions, 28 December 2026, 7 or 8 clips waiting; not with 2
-   or 3). Two causes to deal with:
-   * Compressing ran on the part of the processor that Linux prefers when `amd_x3d_mode` is
-     "frequency": the worst 1% of a thread like a game's main one took 2.1 to 2.8 ms, not 1.0.
-     `spare_part` now takes the part that ranks lower (`amd_pstate_prefcore_ranking`). Never tried
-     with a game in that mode. Averages do not show it, so measure the worst 1%.
-   * Waiting clips held 34 GB, and 4 GB of the system's memory were in swap.
-   The ninth save was refused, and nobody noticed: see the sounds in step 4.
-4. If that goes well, it becomes the normal way, and that is v0.2.0. Also for v0.2.0: keep
-   the picture on the graphics card all the way to the encoder, no copy to memory and back.
-   Then the numbers again, also a game's average and worst 1% of frames with Trophy off and
-   on.
-   And a sound when a clip is saved, another when that failed: in a game nobody sees the
-   window. Just play them: that the mix has them too is fine (decided), and no other track
-   does.
+Numbers to compare with, all on the 7950X3D with an RX 9070:
+
+* Recording Counter-Strike 2 at 1440p60 on a 240 Hz screen: deathmatch 9% of one core, menu 7%, no
+  frame lost, the encoder 29 to 33% busy. To measure again (`tests/stress.sh 30`), Trophy must not be
+  running, and `setcap` is needed after every build (the user has to type the password).
+* "Efficient" H.265 clips of 31 s of that, 700 MB in memory (VMAF, worst 1%): high 79 MB (97.3, 92.7),
+  medium 44 MB (94.0, 87.7), low 21 MB (86.4, 76.5); high within 66 MB: 95.9, within 33 MB: 91.5.
+* Saving an AV1 clip of 121 s at 1440p120, under 100 MB: High 404 s, Medium 244 s, Low 104 s. The
+  samples were off by 5 to 6%.
 
 ## Decided
 
