@@ -45,6 +45,9 @@ void cb_process_recorder(void);
 void cb_thread_urgent(void);
 /* Yield to everything else: for the calling thread and threads it starts. */
 void cb_thread_background(void);
+/* Windows threads do not inherit that. Between on and off, every new thread of
+ * the process starts that way; for libraries that start their own. */
+void cb_background_workers(bool on);
 void cb_sleep_ms(int ms);
 /* Hand freed memory back to the system after a big job. */
 void cb_trim_memory(void);

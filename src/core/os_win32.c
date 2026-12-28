@@ -54,6 +54,7 @@ static unsigned __stdcall run(void *p)
 {
     start s = *(start *)p;
     free(p);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL); /* see new_thread */
     s.fn(s.arg);
     return 0;
 }
@@ -102,6 +103,22 @@ void cb_thread_background(void)
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
 }
+
+static volatile LONG background_workers;
+
+void cb_background_workers(bool on) { InterlockedExchange(&background_workers, on); }
+
+/* Windows calls this in every thread that starts, before anything else. */
+static void NTAPI new_thread(void *module, DWORD why, void *reserved)
+{
+    if (why == DLL_THREAD_ATTACH && background_workers)
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+}
+__attribute__((section(".CRT$XLE"), used))
+static const PIMAGE_TLS_CALLBACK new_thread_entry = new_thread;
+/* Without this the program gets no list of such functions. */
+extern const IMAGE_TLS_DIRECTORY _tls_used;
+__attribute__((used)) static const IMAGE_TLS_DIRECTORY *const thread_list = &_tls_used;
 
 void cb_sleep_ms(int ms) { Sleep((DWORD)ms); }
 void cb_trim_memory(void) { _heapmin(); }

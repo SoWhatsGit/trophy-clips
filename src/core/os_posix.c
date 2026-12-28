@@ -118,6 +118,8 @@ void cb_thread_background(void)
     sched_setscheduler(0, SCHED_BATCH, &sp);
 }
 
+void cb_background_workers(bool on) { } /* threads inherit it */
+
 void cb_trim_memory(void)
 {
 #ifdef __GLIBC__

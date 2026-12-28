@@ -179,6 +179,7 @@ static int open_graph(job *j, const char *src, const char *args, const char *sin
     AVFilterInOut *in = NULL, *out = NULL;
     if (!(j->graph = avfilter_graph_alloc()))
         return AVERROR(ENOMEM);
+    j->graph->nb_threads = 2; /* plenty for `scale` */
     int r = avfilter_graph_create_filter(&j->src, avfilter_get_by_name(src), "in", args, NULL,
                                          j->graph);
     if (r >= 0)
@@ -241,16 +242,15 @@ done:
 typedef struct {
     const char *codec, *name;
     const char *preset[3]; /* per effort */
-    const char *opts;
     int crf[3];  /* per quality */
     int crf_max; /* worst the search may use */
     double halving; /* a CRF step that roughly halves the size */
 } vcodec;
 
 static const vcodec vcodecs[] = {
-    { "av1", "libsvtav1", { "8", "6", "4" }, "", { 24, 32, 40 }, 63, 10 },
-    { "hevc", "libx265", { "fast", "medium", "slow" }, "x265-params=log-level=error", { 19, 23, 28 }, 51, 6 },
-    { "h264", "libx264", { "medium", "slow", "veryslow" }, "", { 18, 21, 26 }, 51, 6 },
+    { "av1", "libsvtav1", { "8", "6", "4" }, { 24, 32, 40 }, 63, 10 },
+    { "hevc", "libx265", { "fast", "medium", "slow" }, { 19, 23, 28 }, 51, 6 },
+    { "h264", "libx264", { "medium", "slow", "veryslow" }, { 18, 21, 26 }, 51, 6 },
 };
 
 static int pick(const char *const *names, const char *name)
@@ -260,6 +260,10 @@ static int pick(const char *const *names, const char *name)
         i++;
     return i;
 }
+
+/* Somebody is playing meanwhile. Low priority alone does not help enough: what
+ * runs on the other cores still takes cache, memory bandwidth and clock speed. */
+static int workers(void) { return av_clip(av_cpu_count() / 4, 2, 8); }
 
 static int open_video_encoder(job *j, const AVCodecContext *from, const vcodec *vc, int crf,
                               int effort)
@@ -283,13 +287,20 @@ static int open_video_encoder(job *j, const AVCodecContext *from, const vcodec *
     x->color_trc = AVCOL_TRC_BT709;
     x->color_range = AVCOL_RANGE_MPEG;
     AVDictionary *opts = NULL;
-    av_dict_parse_string(&opts, vc->opts, "=", ":", 0);
     av_dict_set(&opts, "preset", vc->preset[effort], 0);
     av_dict_set_int(&opts, "crf", crf, 0);
-    /* How much it does at once, from 1 to 6; the result is the same. Left to
-     * itself it takes 6 on large machines, and many gigabytes with it. */
-    if (!strcmp(vc->name, "libsvtav1"))
-        av_dict_set(&opts, "svtav1-params", av_cpu_count() >= 24 ? "lp=5" : "lp=4", 0);
+    const int n = workers();
+    char params[64];
+    if (!strcmp(vc->name, "libsvtav1")) {
+        /* A level, not a number: 2 keeps about three cores busy, and 3 six. */
+        snprintf(params, sizeof params, "lp=%d", n >= 6 ? 3 : n >= 3 ? 2 : 1);
+        av_dict_set(&opts, "svtav1-params", params, 0);
+    } else if (!strcmp(vc->name, "libx265")) {
+        snprintf(params, sizeof params, "log-level=error:pools=%d", n);
+        av_dict_set(&opts, "x265-params", params, 0);
+    } else {
+        x->thread_count = n;
+    }
     int r = avcodec_open2(x, codec, &opts);
     av_dict_free(&opts);
     return r;
@@ -301,6 +312,7 @@ static int try_video(const cb_snapshot *in, const AVCodecContext *from, const vc
 {
     job j = { .out = out, .limit = limit, .progress = progress, .gpu = *gpu };
     char args[256], desc[160];
+    cb_background_workers(true);
     int r = open_decoder(&j, from);
     *gpu = j.gpu;
     if (r < 0 || (r = open_video_encoder(&j, from, vc, crf, effort)) < 0)
@@ -314,7 +326,9 @@ static int try_video(const cb_snapshot *in, const AVCodecContext *from, const vc
      * like to take the frame rate for constant, and the sound would drift. */
     snprintf(desc, sizeof desc, "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,fps=%d/%d",
              from->framerate.num, from->framerate.den);
-    if ((r = open_graph(&j, "buffer", args, "buffersink", desc)) >= 0)
+    r = open_graph(&j, "buffer", args, "buffersink", desc);
+    cb_background_workers(false);
+    if (r >= 0)
         r = run(&j, in);
     if (r >= 0 && j.gpu && !j.decoded)
         r = AVERROR_EXTERNAL;
@@ -323,6 +337,7 @@ static int try_video(const cb_snapshot *in, const AVCodecContext *from, const vc
         j.enc = NULL;
     }
 done:
+    cb_background_workers(false);
     job_free(&j);
     return r;
 }
