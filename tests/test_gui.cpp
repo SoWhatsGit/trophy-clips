@@ -294,7 +294,7 @@ private slots:
         auto *example = d.findChild<QLabel *>("example");
         QCOMPARE(name->text(), "{title} {date}_{time}");
         QVERIFY(example->text().startsWith("Team Fortress 2/Team Fortress 2 20"));
-        QVERIFY(example->text().contains("\nclip 20"));
+        QVERIFY(example->text().contains("\nTrophy Clip 20"));
         shot(&d, "names");
         name->setText("{titel}");
         QVERIFY(example->text().contains("'{titel}' is not one of"));
@@ -405,6 +405,19 @@ private slots:
         QCOMPARE(w.findChild<QSpinBox *>("seconds")->value(), 90);
         QCOMPARE(w.findChild<QSpinBox *>("mb")->value(), 25);
         QCOMPARE(w.findChild<QLabel *>("state")->text(), "Not recording");
+
+        // More than the buffer has can be typed, and the window says why that is too much.
+        auto *seconds = w.findChild<QSpinBox *>("seconds");
+        seconds->selectAll();
+        QTest::keyClicks(seconds, "120");
+        QVERIFY(seconds->text().startsWith("120"));
+        QTest::keyClick(seconds, Qt::Key_Return);
+        QCOMPARE(seconds->value(), 90);
+        QVERIFY(w.findChild<QLabel *>("message")->text().contains("last 90 seconds"));
+        seconds->selectAll();
+        QTest::keyClicks(seconds, "12");
+        QTest::keyClick(seconds, Qt::Key_Return);
+        QCOMPARE(seconds->value(), 12);
     }
 
     // A clip saved with the shortcut cannot be written, and later it can.

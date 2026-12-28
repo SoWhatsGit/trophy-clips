@@ -22,6 +22,7 @@ major.minor.patch; the ones here are tags in the repository and
   less than half as much.
 * New clips are called `{title} {date}_{time}`, with a space after the title, unless your
   settings say otherwise.
+* Clips without a game are called "Trophy Clip", not "clip".
 * Without a GPU that can encode, recording takes about half as much of the processor as
   before and looks the same.
 * Reading the screen from the graphics driver costs next to nothing any more: the helper
@@ -30,6 +31,11 @@ major.minor.patch; the ones here are tags in the repository and
 * Saving a clip disturbs games less, above all those that use the whole processor: it
   stays on one core of eight, and on Linux only takes time that no other program wants. It takes about twice as long for that.
   Processors with two caches, such as the 7950X3D, save as before.
+
+### Fixed
+
+* The window takes any number of seconds to save, and says so if that is more than Trophy
+  keeps. Before, it refused to let you type it.
 
 ## 0.1.2 (2026-12-28)
 

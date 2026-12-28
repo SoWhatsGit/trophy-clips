@@ -25,6 +25,38 @@
 #include <QTime>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <functional>
+
+// How much to save. More than the buffer holds can be typed, or it would seem broken; it
+// becomes the most there is, and `tooLong` tells why.
+class LengthBox : public QSpinBox
+{
+public:
+    std::function<void()> tooLong;
+
+protected:
+    QValidator::State validate(QString &text, int &pos) const override
+    {
+        QValidator::State s = QSpinBox::validate(text, pos);
+        return s == QValidator::Invalid && isTooLong(text) ? QValidator::Intermediate : s;
+    }
+    void fixup(QString &text) const override
+    {
+        if (!isTooLong(text))
+            return QSpinBox::fixup(text);
+        text = textFromValue(maximum()) + suffix();
+        if (tooLong)
+            tooLong();
+    }
+
+private:
+    bool isTooLong(QString text) const
+    {
+        bool ok;
+        int n = locale().toInt(text.remove(suffix().trimmed()).trimmed(), &ok);
+        return ok && n > maximum() && n < 100000;
+    }
+};
 
 QString configPath()
 {
@@ -123,7 +155,12 @@ Window::Window()
     box->addWidget(m_amount);
     box->addSpacing(8);
 
-    m_seconds = new QSpinBox;
+    auto *seconds = new LengthBox;
+    seconds->tooLong = [this]
+    {
+        say(tr("Trophy keeps the last %1 seconds. For more, raise the clip length in the settings.").arg(m_seconds->maximum()));
+    };
+    m_seconds = seconds;
     m_seconds->setObjectName("seconds");
     m_seconds->setRange(1, 3600);
     m_seconds->setSuffix(tr(" seconds"));
@@ -473,6 +510,7 @@ void Window::save()
 {
     if (!m_status.recording)
         return;
+    m_seconds->interpretText(); // from the tray, while something is half typed
     m_asked = m_limit->isChecked() ? m_mb->value() : -1;
     emit requestSave(m_seconds->value(), m_asked);
 }

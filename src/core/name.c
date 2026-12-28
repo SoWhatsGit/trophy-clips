@@ -7,6 +7,7 @@
 
 #define FAIL(...) return snprintf(err, errn, __VA_ARGS__), -1
 #define PART 81 /* so that a long title leaves room for the date */
+#define NO_GAME "Trophy Clip"
 
 static const struct
 {
@@ -140,7 +141,7 @@ void cb_name_expand(const char *pattern, const struct tm *t, const cb_focus *f, 
         {
             cb_name_clean(!strcmp(tokens[i].token, "app") ? f->app : f->game, part, sizeof part);
             if (!*part)
-                strcpy(part, "clip");
+                strcpy(part, NO_GAME);
         }
         len = strlen(part);
         memcpy(all + k, part, len);
@@ -149,7 +150,7 @@ void cb_name_expand(const char *pattern, const struct tm *t, const cb_focus *f, 
     all[k] = 0;
     cb_name_clean(all, out, n);
     if (!*out)
-        snprintf(out, n, "clip");
+        snprintf(out, n, NO_GAME);
 }
 
 static void without_exe(char *out, size_t n, const char *name)

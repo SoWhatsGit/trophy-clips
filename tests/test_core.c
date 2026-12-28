@@ -389,9 +389,9 @@ static void test_name(void)
     CHECK(!cb_name_wants_focus("clip {date}") && cb_name_wants_focus("{app}"));
 
     check_name("{title} {date}_{time}", &tf, "Team Fortress 2 2026-12-07_08-24-03");
-    check_name("{title} {date}_{time}", &none, "clip 2026-12-07_08-24-03");
+    check_name("{title} {date}_{time}", &none, "Trophy Clip 2026-12-07_08-24-03");
     check_name("{app} {year}{month}{day}-{hour}{minute}{second}", &tf, "hl2 20261207-082403");
-    check_name("...", &none, "clip");
+    check_name("...", &none, "Trophy Clip");
     check_name("50% {day}", &none, "50% 07");
 
     static const char *const clean[][2] = {
