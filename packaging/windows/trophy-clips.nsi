@@ -292,6 +292,7 @@ Section "Trophy" Main
     Abort
   ${EndIf}
   CreateShortcut "$SMPROGRAMS\Trophy.lnk" "$INSTDIR\trophy-clips-gui.exe"
+  CreateShortcut "$SMPROGRAMS\Trophy - Trim and share.lnk" "$INSTDIR\trophy-clips-share.exe"
 
   ; An update leaves it as it is in the settings; otherwise the section below decides
   ReadRegStr $0 HKCU "${RUN}" "Trophy"
@@ -359,6 +360,7 @@ Section "Uninstall"
   SetOutPath "$TEMP"
   RMDir "$INSTDIR" ; if nothing else is in there
   Delete "$SMPROGRAMS\Trophy.lnk"
+  Delete "$SMPROGRAMS\Trophy - Trim and share.lnk"
   Delete "$DESKTOP\Trophy.lnk"
   ReadRegStr $0 HKCU "${RUN}" "Trophy"
   ${If} $0 == '"$INSTDIR\trophy-clips-gui.exe" --background'
