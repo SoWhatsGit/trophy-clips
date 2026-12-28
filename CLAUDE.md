@@ -82,7 +82,8 @@ People may be using the computer meanwhile:
   the processor without losing or repeating one (`src/core/decoder.h`).
 * With several GPUs take the graphics card, not the processor's (`gpu.c`).
 * The GUI does not link FFmpeg or PipeWire. Sharing is a separate program.
-* `trophy-clips-kms` needs `cap_sys_admin` again after every build.
+* `trophy-clips-kms` needs `cap_sys_admin` again after every build. It is
+  installed in `/usr/lib/trophy-clips`, not `/usr/bin`: nobody runs it by hand.
 * Never look into other programs' memory or modules on Windows, for instance to see
   which graphics API they use: anti-cheat software takes it badly.
 * To test `focus.c`, run `kwin_wayland --virtual --xwayland` in a sandbox with its own
