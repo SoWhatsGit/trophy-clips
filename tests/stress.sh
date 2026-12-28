@@ -79,6 +79,13 @@ if [ "$bad" != 0 ]; then
     exit 1
 fi
 
+# Nor does the recorder know if it takes the same picture again and again. In a menu many
+# are alike, but not in a game.
+read -r new all < <(nice -n 10 ffmpeg -v error -hwaccel none -i "$ref" -map 0:v -vf scale=640:-2,mpdecimate \
+    -fps_mode passthrough -f framehash - | grep -vc '^#' | tr '\n' ' '
+    ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$ref")
+echo "$new of $all pictures differ from the one before: in a game that should be nearly all."
+
 IFS=, read -r w h secs < <(ffprobe -v error -select_streams v:0 -show_entries stream=width,height,duration -of csv=p=0 "$ref")
 echo
 echo "$ref: ${w}x$h, ${secs%.*} s, $(($(stat -c %s "$ref") / 1000000)) MB"

@@ -25,7 +25,6 @@ typedef struct
     int32_t x, y, dw, dh;   /* and where on the screen */
     uint32_t rotation;      /* DRM_MODE_ROTATE_*, DRM_MODE_REFLECT_* */
     uint32_t cursor, order; /* drawn from the lowest order up */
-    uint32_t fb;            /* the buffer's number: the same as before, and nothing was drawn */
 } cb_kms_layer;
 
 typedef struct

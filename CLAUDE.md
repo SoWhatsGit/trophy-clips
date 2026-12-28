@@ -20,12 +20,11 @@ with VAAPI is fine on that machine, unlike on the laptop.
        sudo setcap cap_sys_admin+ep build-rel/trophy-clips-kms
        TROPHY_KMS_HELPER=$PWD/build-rel/trophy-clips-kms tests/stress.sh 30
 
-   Counter-Strike 2 at 1440p60, deathmatch, RX 9070 (28 December 2026): 3% of one core, no
-   picture lost, the encoder 32% busy. Still to do: the table of "Efficient" clips.
+   Those of 28 December 2026 with Counter-Strike 2 (3 to 4% of one core) are void: two of
+   three pictures were skipped by mistake.
 
 2. Look at what never ran on real hardware: NV12 into VAAPI (`venc.c`), the helper with its
-   permission (it remembers monitors and planes, and tells the buffer's number), skipping
-   unchanged pictures on Wayland, a real desktop's shared screen (`capture = portal`), and
+   permission (it remembers monitors and planes), a real desktop's shared screen (`capture = portal`), and
    HDR if the monitor has it. Colours, no frozen or missing pictures.
 3. Keep the picture on the graphics card all the way to the encoder on AMD and Intel: no
    copy to memory and back. Then the numbers again, also a game's average and worst 1% of
@@ -140,8 +139,9 @@ it would tear apart are between `clang-format off` and `on`.
   out of its memory needs `av_image_copy_uc_from`: 0.6 ms for 1080p, not 1.0. Having no copy
   of our own at all would save only 0.1 to 0.15 more, and leave the encoder with memory
   that belongs to the driver.
-* On Linux a picture is skipped if the screen shows the same buffer (`unchanged` in `kms.c`),
-  but only on Wayland: an X server may draw on what is being shown.
+* The same buffer on the screen (`fb_id`) is not the same picture. Skipping those looked
+  free, but a game at 240 Hz goes through its few buffers in step with 60 looks a second:
+  a deathmatch came out at 11 new pictures a second, with "0 lost".
 * An encoder's `extradata` may be wrong: on an RX 9070 Mesa corrects FFmpeg's H.265 settings
   and says so only in the first picture, and MP4 (`hvc1`) drops that. `cb_venc_real_headers`
   takes them from there. No error shows while recording: decode a clip to know.

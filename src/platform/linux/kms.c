@@ -43,9 +43,6 @@ struct cb_kms
     uint32_t connector;
     float peak; /* of a screen in HDR, in cd/m2; 0: not in HDR */
     int64_t peak_due;
-    bool wayland;
-    cb_kms_reply seen; /* what the last picture was made of */
-    int64_t seen_until;
 };
 
 /* ---- helper ---- */
@@ -247,7 +244,8 @@ static cb_dmabuf buffer(const cb_kms *k, const cb_kms_layer *l)
     return b;
 }
 
-/* 0, or -1 if this GPU cannot read what is on the screen. */
+/* 0, or -1 if this GPU cannot read what is on the screen. That it shows the same buffer as
+ * last time does not mean the same picture: games go through three or four of them. */
 static int take_picture(cb_kms *k, int64_t ts)
 {
     cb_kms_reply *re = &k->re;
@@ -257,34 +255,12 @@ static int take_picture(cb_kms *k, int64_t ts)
     for (uint32_t i = 0; i < re->n_layers; i++)
     {
         const cb_kms_layer *l = &re->layers[i];
+        if (l->cursor && !k->cfg->cursor)
+            continue;
         cb_dmabuf b = buffer(k, l);
         cb_reader_add(k->reader, &b, &(cb_place){ l->sx, l->sy, l->sw, l->sh, l->x, l->y, l->dw, l->dh, l->rotation });
     }
     return cb_reader_end(k->reader, k->peak, ts);
-}
-
-/* Whether the screen still shows the last picture, which the recorder repeats itself. A
- * Wayland desktop never draws on what is being shown; an X server may. */
-static bool unchanged(cb_kms *k, int64_t now)
-{
-    cb_kms_reply *re = &k->re;
-    uint32_t n = 0;
-    bool known = k->wayland;
-    for (uint32_t i = 0; i < re->n_layers; i++)
-    {
-        if (re->layers[i].cursor && !k->cfg->cursor)
-            continue;
-        known = known && re->layers[i].fb;
-        re->layers[n++] = re->layers[i];
-    }
-    re->n_layers = n;
-    if (known && now < k->seen_until && re->w == k->seen.w && re->h == k->seen.h && n == k->seen.n_layers &&
-        !memcmp(re->layers, k->seen.layers, n * sizeof *re->layers))
-        return true;
-    k->seen = *re;
-    /* Numbers are used again, and a cursor may be drawn in place. */
-    k->seen_until = now + CB_NS / 4;
-    return false;
 }
 
 /* ---- */
@@ -323,11 +299,9 @@ static void *kms_thread(void *arg)
             continue;
         }
         look_for_hdr(k, now);
-        bool same = unchanged(k, now);
-        if (!same)
-            bad = take_picture(k, now) ? bad + 1 : 0;
+        bad = take_picture(k, now) ? bad + 1 : 0;
         /* The one from last time, which the GPU has finished by now. */
-        if (cb_reader_waiting(k->reader) > !same)
+        if (cb_reader_waiting(k->reader) > 1)
             cb_reader_hand_on(k->reader, true);
         drop_fds(k);
         if (bad == 3 * k->cfg->fps)
@@ -348,7 +322,6 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
     k->cfg = cfg;
     k->rec = rec;
     k->sock = k->screen = -1;
-    k->wayland = getenv("WAYLAND_DISPLAY") != NULL;
     int r = start_helper(k);
     if (r < 0)
     {

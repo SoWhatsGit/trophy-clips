@@ -237,7 +237,6 @@ static void look(const cb_kms_request *rq, cb_kms_reply *re, int *fds)
                                                                                                : 1;
         cb_kms_layer *l = &re->layers[re->n_layers];
         memset(l, 0, sizeof *l);
-        l->fb = p.fb_id;
         l->w = fb->width;
         l->h = fb->height;
         l->fourcc = fb->pixel_format;

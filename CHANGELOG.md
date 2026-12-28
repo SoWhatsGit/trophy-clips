@@ -26,8 +26,7 @@ major.minor.patch; the ones here are tags in the repository and
 * Without a GPU that can encode, recording takes about half as much of the processor as
   before and looks the same.
 * Reading the screen from the graphics driver costs next to nothing any more: the helper
-  took 4% of a processor core, and now 0.3%. While nothing on the screen changes, recording
-  takes less still (on Wayland).
+  took 4% of a processor core, and now 0.3%.
 * Saving a clip disturbs games less, above all those that use the whole processor: it
   stays on one core of eight, and on Linux only takes time that no other program wants. It takes about twice as long for that.
   Processors with two caches, such as the 7950X3D, save as before.
