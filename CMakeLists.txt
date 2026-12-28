@@ -108,7 +108,7 @@ if(TROPHY_GUI)
     # Only the small shared C parts; the GUI does not link FFmpeg or PipeWire.
     add_library(clipgui STATIC
       src/gui/window.cpp src/gui/window.h src/gui/settings.cpp src/gui/settings.h
-      src/gui/link.cpp src/gui/link.h src/gui/login.cpp src/gui/core.h
+      src/gui/link.cpp src/gui/link.h src/gui/login.cpp src/gui/core.h src/gui/copies.cpp src/gui/copies.h
       src/core/config.c src/core/hotkey.c src/core/name.c src/core/pool.c ${OS_SOURCES})
     target_include_directories(clipgui PUBLIC src)
     target_compile_definitions(clipgui PUBLIC ${OS_DEFS})

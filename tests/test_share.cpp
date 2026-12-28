@@ -134,10 +134,7 @@ class TestShare : public QObject {
 
     int copies() const
     {
-        int n = 0;
-        for (const char *dir : { "temp", "." })
-            n += int(QDir(m_dir.filePath(dir)).entryList({ "trophy-share-*" }, QDir::Dirs).size());
-        return n;
+        return int(QDir(Copies::folder()).entryList({ "*.mp4", "*.part" }, QDir::Files).size());
     }
 
 private slots:
@@ -421,6 +418,7 @@ private slots:
         QVERIFY(largestUpload() > 900000000);
         // but a copy is made to fit into Catbox if the clip does, or looks good there
         QCOMPARE(hostFor(uploadLimit(150000000, 600, 2560, 1440, 60)).name, "Catbox");
+        QCOMPARE(hostFor(uploadLimit(300000000, 1800, 2560, 1440, 60)).name, "Catbox");
         QCOMPARE(hostFor(uploadLimit(500000000, 90, 2560, 1440, 60)).name, "Catbox");
         QCOMPARE(hostFor(uploadLimit(500000000, 600, 2560, 1440, 60)).name, "Litterbox");
         {
@@ -485,9 +483,14 @@ private slots:
         // the host lost it: upload again
         server.forCheck = "404 Not Found";
         server.say("200 OK", "https://files.catbox.moe/new.mp4");
+        const QString copy = QDir(Copies::folder()).entryInfoList({ "*.mp4" }, QDir::Files, QDir::Time | QDir::Reversed)[0].filePath();
+        const QDateTime made = QFileInfo(copy).lastModified();
+        const int kept = copies();
         button->click();
         QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/new.mp4"), 20000);
         QCOMPARE(server.requests, before + 2);
+        QCOMPARE(copies(), kept); // from the copy that was still there
+        QCOMPARE(QFileInfo(copy).lastModified(), made);
         server.forCheck = "206 Partial Content";
 
         // renamed, and in a new window: the trim is back, with its link
@@ -542,11 +545,40 @@ private slots:
         box(1)->click();
         w.findChild<QPushButton *>("share")->click();
         w.close();
-        QCOMPARE(copies(), 1);
     }
 
-    // The copies that were shared are gone with their windows.
-    void leftovers() { QCOMPARE(copies(), 0); }
+    // The copies stay until the last of Trophy's programs is gone.
+    void leftovers()
+    {
+        QCOMPARE(copies(), 0); // share() was the last
+        auto make = [](const QString &name) {
+            QFile f(Copies::folder() + '/' + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("x");
+        };
+        {
+            Copies tray;
+            {
+                Copies window;
+                make("a.mp4.part");
+                QFile::rename(Copies::folder() + "/a.mp4.part", window.draft("a"));
+                QCOMPARE(window.finish(window.draft("a"), "a"), Copies::file("a"));
+            }
+            QCOMPARE(copies(), 1);
+        }
+        QCOMPARE(copies(), 0);
+
+        // after a crash: its lock is worth nothing, and the next one cleans up
+        make("b.mp4");
+        QFile lock(Copies::folder() + "/1-1.lock");
+        QVERIFY(lock.open(QIODevice::WriteOnly));
+        lock.write("999999999\ntrophy-clips-gui\n" + QSysInfo::machineHostName().toUtf8() + "\n");
+        lock.close();
+        {
+            Copies next;
+            QCOMPARE(copies(), 0);
+        }
+    }
 };
 
 QTEST_MAIN(TestShare)

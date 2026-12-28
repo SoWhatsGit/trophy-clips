@@ -20,6 +20,7 @@ struct Shared {
         return clip == o.clip && start == o.start && end == o.end && tracks == o.tracks &&
                volume == o.volume;
     }
+    QString key() const; // names a copy of this part
     bool online() const; // as far as the host's promise goes
 };
 

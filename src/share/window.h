@@ -2,12 +2,12 @@
 // Trim a clip, pick the tracks to hear, and get a link or a file.
 #pragma once
 
+#include "gui/copies.h"
 #include "share/history.h"
 #include "share/player.h"
 #include "share/upload.h"
 
 #include <QList>
-#include <QTemporaryDir>
 #include <QWidget>
 
 #include <memory>
@@ -83,13 +83,11 @@ private:
     Upload m_upload;
     std::thread m_cutter;
     std::atomic<bool> m_cancel{false};
-    QTemporaryDir m_dir;
+    Copies m_copies;
     QString m_file;
     QString m_print;    // the clip's fingerprint
     History m_history;
     Shared m_now;       // what is being shared; the controls may change meanwhile
-    QString m_ready;    // a finished copy, in case sending it fails
-    Shared m_readyPart;
     QString m_plain;    // the link shown, without the page for Discord
     QString m_uncopied; // a link the clipboard may have refused
     bool m_sharing = false, m_busy = false, m_silent = false;

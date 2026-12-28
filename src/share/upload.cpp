@@ -29,8 +29,9 @@ qint64 uploadLimit(qint64 clipBytes, double seconds, int width, int height, doub
 {
     // About 11 Mb/s for 1440p at 60 fps: more than two minutes of that fit.
     double decent = width * double(height) * fps * .05 / 8 * seconds;
-    return clipBytes <= catbox.maxBytes || decent <= catbox.maxBytes ? catbox.maxBytes
-                                                                     : litterbox.maxBytes;
+    // From up to one and a half times that, the difference hardly shows.
+    return clipBytes <= 310000000 || decent <= catbox.maxBytes ? catbox.maxBytes
+                                                               : litterbox.maxBytes;
 }
 
 void Upload::start(const Host &host, const QString &path)

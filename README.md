@@ -100,12 +100,14 @@ by its sound, and goes by its program's name.
 `trophy-clips-share clip.mp4`, or "Trim and share" in the window, plays a clip,
 cuts a part out of it, mixes the tracks you tick, and either saves the copy or
 uploads it and puts the link on your clipboard. Copies are H.264, which plays in
-browsers and chats; the original stays as it is.
+browsers and chats; the original stays as it is. Copies made for a link are deleted
+when Trophy quits.
 
 Links come from [Catbox](https://catbox.moe/faq.php), which takes up to 200 MB
-and keeps a file until nobody has opened it for two years. Larger copies go to
-[Litterbox](https://litterbox.catbox.moe/faq.php) for 3 days, compressed to fit its
-limit of 1 GB if they have to be. Neither needs an account, so anyone with the
+and keeps a file until nobody has opened it for two years. Copies of clips up to
+300 MB are compressed to fit, and so are larger ones where that still looks good.
+The rest goes to [Litterbox](https://litterbox.catbox.moe/faq.php) for 3 days, up to
+1 GB, but at the moment that turns Trophy away. Neither needs an account, so anyone with the
 link can watch, and you cannot take an upload back yourself. Nothing is sent
 before you press "Get a link".
 

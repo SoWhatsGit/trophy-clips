@@ -13,6 +13,15 @@
 #include <QLockFile>
 #include <QSaveFile>
 
+QString Shared::key() const
+{
+    QString s = QString("%1 %2 %3 %4").arg(clip).arg(start).arg(end).arg(tracks);
+    for (int p : volume)
+        s += QString(" %1").arg(p);
+    return QString::fromLatin1(
+        QCryptographicHash::hash(s.toUtf8(), QCryptographicHash::Sha256).toHex().left(24));
+}
+
 bool Shared::online() const
 {
     // Ten minutes, so that a link does not die on its way to someone.

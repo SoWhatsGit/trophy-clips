@@ -8,7 +8,6 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDateTime>
-#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
@@ -21,8 +20,6 @@
 #include <QPushButton>
 #include <QShortcut>
 #include <QSlider>
-#include <QStandardPaths>
-#include <QStorageInfo>
 #include <QVBoxLayout>
 
 #include <array>
@@ -69,34 +66,6 @@ void View::paintEvent(QPaintEvent *)
 
 // ---- ShareWindow
 
-// Copies go when the window closes. If the computer went first, they go now.
-static void sweep(const QString &dir)
-{
-    for (const QFileInfo &d : QDir(dir).entryInfoList({ "trophy-share-??????" }, QDir::Dirs | QDir::NoSymLinks))
-        if (d.lastModified() < QDateTime::currentDateTime().addDays(-1)) {
-            QFile::remove(d.filePath() + "/clip.mp4");
-            QFile::remove(d.filePath() + "/clip.mp4.part");
-            QDir().rmdir(d.filePath());
-        }
-}
-
-// Where copies are made: the system's temporary folder, or on disk if that is
-// too full, which /tmp can be where it is kept in memory.
-static QString copyTemplate()
-{
-    QString temp = QDir::tempPath();
-    QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-#ifdef Q_OS_WIN
-    sweep(temp); // nobody else does. /tmp empties itself, and others can write there
-#endif
-    sweep(cache);
-    if (QStorageInfo(temp).bytesAvailable() < 2 * largestUpload()) {
-        QDir().mkpath(cache);
-        temp = cache;
-    }
-    return temp + "/trophy-share-XXXXXX";
-}
-
 static QString clock(double t)
 {
     int tenths = int(std::lround(t * 10));
@@ -104,7 +73,7 @@ static QString clock(double t)
         .arg(tenths % 10);
 }
 
-ShareWindow::ShareWindow() : m_dir(copyTemplate())
+ShareWindow::ShareWindow()
 {
     setWindowTitle(tr("Trim and share"));
     auto *box = new QVBoxLayout(this);
@@ -199,9 +168,7 @@ ShareWindow::ShareWindow() : m_dir(copyTemplate())
             setBusy(false);
             say(error);
         } else if (m_sharing) {
-            m_ready = path;
-            m_readyPart = m_now;
-            this->send(path);
+            this->send(m_copies.finish(path, m_now.key()));
         } else {
             setBusy(false);
             say(tr("Saved %1 (%2 MB)").arg(QFileInfo(path).fileName())
@@ -298,7 +265,6 @@ bool ShareWindow::open(const QString &path)
     }
     m_player = std::move(p);
     m_file = path;
-    m_ready.clear();
     m_print = History::fingerprint(path);
     m_history.load();
     say(QString());
@@ -571,14 +537,15 @@ void ShareWindow::share()
 
 void ShareWindow::upload()
 {
-    if (!m_ready.isEmpty() && m_readyPart.samePart(m_now) && QFile::exists(m_ready))
-        send(m_ready);
-    else {
-        const cb_clip_info &i = m_player->info();
-        cut(m_now, m_dir.filePath("clip.mp4"),
-            uploadLimit(QFileInfo(m_file).size(), (m_now.end - m_now.start) / 1000., i.width,
-                        i.height, i.fps));
+    // It may still be there: sending it failed, or its link is gone.
+    if (const QString old = Copies::file(m_now.key()); QFile::exists(old)) {
+        send(old);
+        return;
     }
+    const cb_clip_info &i = m_player->info();
+    cut(m_now, m_copies.draft(m_now.key()),
+        uploadLimit(QFileInfo(m_file).size(), (m_now.end - m_now.start) / 1000., i.width, i.height,
+                    i.fps));
 }
 
 void ShareWindow::saveAs()

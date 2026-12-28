@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The GUI: a window and a tray icon in front of `trophy-clips run`, which is a
 // separate program and keeps going without this one.
+#include "gui/copies.h"
 #include "gui/core.h"
 #include "gui/window.h"
 
@@ -28,6 +29,7 @@ int main(int argc, char **argv)
         return 0;
     }
     QFile::remove(revealPath());
+    Copies copies; // keeps them until Trophy quits
     Window w;
     if (app.arguments().contains("--background"))
         w.startOrStop();
