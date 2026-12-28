@@ -28,9 +28,11 @@ with VAAPI is fine on that machine, unlike on the laptop.
    copy to memory and back. Then the numbers again, also a game's average and worst 1% of
    frames with Trophy off and on.
 4. Release v0.1.3, with one more installer, `trophy-clips-setup-0.1.3-nvidia-test.exe`: in it
-   NVENC gets its pictures through Direct3D 11, not CUDA (see "On a busy NVIDIA GPU"
-   below). Somebody with an NVIDIA card on Windows, who has v0.1.2, compares the two; the
-   6 to 10% were only measured on Linux.
+   Trophy hands its pictures to NVENC through Direct3D 11, not CUDA (see "On a busy NVIDIA
+   GPU" below). What the game itself uses does not matter: the picture is the finished
+   screen, from Desktop Duplication. Somebody with an NVIDIA card on Windows, who has
+   v0.1.2, compares the two, with a DirectX 11 game and a DirectX 12 or Vulkan one, as
+   those may share the card differently. The 6 to 10% were only measured on Linux.
 5. If that goes well, it becomes the normal installer, and that is v0.2.0.
 
 ## Decided
