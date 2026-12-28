@@ -59,6 +59,8 @@ saved in a row must fit together. Decide open questions by that.
 * `test_seam DIR key=value ...` puts two clips end to end and checks every frame and
   the sound. Try other codecs and containers with it after changing how clips are cut
   or written.
+* `tests/stress.sh` records a game that somebody plays and tells what that cost, and how
+  large and how good "Efficient" clips of it are. Not for the laptop's GPU, see below.
 * With the sanitizer set `LSAN_OPTIONS=exitcode=0`: drivers and Qt leak.
 * `share` needs the `ffmpeg` program. `SHOTS=DIR` makes `share` and `gui` keep
   pictures of the windows. Look at them after changing a window.

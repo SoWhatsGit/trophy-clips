@@ -197,6 +197,10 @@ add_test(NAME seam_compressed COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clip
          save_codec=h264 save_effort=fast)
 set_tests_properties(seam seam_compressed PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
 
+# Run by hand, with tests/stress.sh.
+add_executable(squeeze tests/squeeze.c ${MANIFEST})
+target_link_libraries(squeeze PRIVATE clipcore)
+
 if(TARGET clipshare)
   add_executable(test_share tests/test_share.cpp)
   target_link_libraries(test_share PRIVATE clipshare PkgConfig::AV Qt6::Test)
