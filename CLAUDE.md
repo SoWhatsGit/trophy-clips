@@ -35,6 +35,15 @@ with VAAPI is fine on that machine, unlike on the laptop.
    nothing looks at the sum. Two minutes at 1440p120 are 5.5 GB and take 6 minutes a try as AV1.
    Ideas: keep the waiting ones on the drive; guess the CRF from short samples, as the first try
    is often far off; record no more than `cb_config_plenty_kbps`.
+   Saving is felt in the mouse (Quake Champions, 28 December 2026, 7 or 8 clips waiting; not with 2
+   or 3). Two causes to deal with:
+   * The part of the processor with the smaller cache is not always the one games avoid. On the
+     7950X3D with `amd_x3d_mode` at "frequency", Linux prefers it (`amd_pstate_prefcore_ranking`), and
+     a thread like a game's main one ran there half the time while a clip was compressed: the
+     worst 1% of its work took 2.1 to 2.8 ms, not 1.0. `spare_part` should take the part that ranks
+     lower. Averages do not show it, so measure the worst 1% of such a thread.
+   * Waiting clips held 34 GB, and 4 GB of the system's memory were in swap.
+   The ninth save was refused, and nobody noticed: see the sounds in step 4.
 4. If that goes well, it becomes the normal way, and that is v0.2.0. Also for v0.2.0: keep
    the picture on the graphics card all the way to the encoder, no copy to memory and back.
    Then the numbers again, also a game's average and worst 1% of frames with Trophy off and
