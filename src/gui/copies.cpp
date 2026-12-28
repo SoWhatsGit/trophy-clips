@@ -7,9 +7,33 @@
 #include <QFile>
 #include <QFileInfo>
 
-static const qint64 kMost = 3000000000; // bytes in all
+#ifndef Q_OS_WIN
+#include <unistd.h>
+#endif
 
-QString Copies::folder() { return QFileInfo(recorderLogPath()).path() + "/copies"; }
+static const qint64 kMost = 1000000000; // bytes in all; /tmp may be kept in memory
+
+// Makes the folder too, as systems clean up there now and then.
+QString Copies::folder()
+{
+    QString dir = QDir::tempPath() + "/trophy-clips";
+    const auto mine = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
+#ifndef Q_OS_WIN // where everybody has a temporary folder of their own
+    dir += QString("-%1").arg(getuid());
+#endif
+    QDir().mkdir(dir, mine);
+#ifndef Q_OS_WIN
+    const QFileInfo f(dir);
+    if (f.isSymLink() || !f.isDir() || f.ownerId() != getuid() ||
+        (f.permissions() & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup |
+                            QFile::ReadOther | QFile::WriteOther | QFile::ExeOther))) {
+        dir = QFileInfo(recorderLogPath()).path() + "/copies"; // someone else took the name
+        QDir().mkpath(dir);
+        QFile::setPermissions(dir, mine);
+    }
+#endif
+    return dir;
+}
 
 QString Copies::file(const QString &key) { return folder() + '/' + key + ".mp4"; }
 
@@ -17,8 +41,6 @@ Copies::Copies()
 {
     static int count;
     m_id = QString("%1-%2").arg(QCoreApplication::applicationPid()).arg(++count);
-    QDir().mkpath(folder());
-    QFile::setPermissions(folder(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     if (!inUse())
         clear();
     m_lock = std::make_unique<QLockFile>(folder() + '/' + m_id + ".lock");

@@ -568,6 +568,18 @@ private slots:
         }
         QCOMPARE(copies(), 0);
 
+#ifndef Q_OS_WIN
+        // private, and not where somebody else could have put something
+        const QString usual = Copies::folder();
+        QVERIFY(usual.startsWith(m_dir.filePath("temp")));
+        QVERIFY(!(QFileInfo(usual).permissions() & (QFile::ReadOther | QFile::ReadGroup)));
+        QVERIFY(QDir(usual).removeRecursively());
+        QVERIFY(QFile::link(m_dir.path(), usual));
+        QVERIFY(!Copies::folder().startsWith(m_dir.filePath("temp")));
+        QVERIFY(QFile::remove(usual));
+        QCOMPARE(Copies::folder(), usual);
+#endif
+
         // after a crash: its lock is worth nothing, and the next one cleans up
         make("b.mp4");
         QFile lock(Copies::folder() + "/1-1.lock");

@@ -28,9 +28,10 @@ saved in a row must fit together. Decide open questions by that.
   that fails they must overlap: lost footage between two clips is the worst case.
 * Sharing: Catbox up to 200 MB, Litterbox above, no account, no choice of host.
   Copies are made to fit into Catbox if the clip has up to 300 MB or it looks good
-  anyway (`uploadLimit`). The real file name is never sent. Copies stay in a folder
-  of their own until the last of Trophy's windows and the tray icon are gone
-  (`copies.h`); the trim and its link are remembered.
+  anyway (`uploadLimit`). The real file name is never sent. Copies stay in
+  `/tmp/trophy-clips-UID` (or `%TEMP%\trophy-clips`) until the last of Trophy's
+  windows and the tray icon are gone (`copies.h`); the trim and its link are
+  remembered.
 * The link people get is for Discord, through x266.mov (`discordLink`); in a browser
   that page shows no video, so the plain link has its own button. Remember and
   check only the plain one.
