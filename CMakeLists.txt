@@ -34,7 +34,7 @@ else()
   set(OS_DEFS _GNU_SOURCE)
   set(PLATFORM_SOURCES src/platform/linux/capture.c src/platform/linux/pw_audio.c
     src/platform/linux/pw_video.c src/platform/linux/portal.c src/platform/linux/shortcut.c
-    src/platform/linux/kms.c src/platform/linux/nv12.c src/platform/linux/focus.c)
+    src/platform/linux/kms.c src/platform/linux/nv12.c src/platform/linux/reader.c src/platform/linux/focus.c)
   pkg_check_modules(PW REQUIRED IMPORTED_TARGET libpipewire-0.3)
   pkg_search_module(SDBUS REQUIRED IMPORTED_TARGET libsystemd libelogind basu)
   pkg_check_modules(GPU REQUIRED IMPORTED_TARGET libdrm gbm egl glesv2 xcb xcb-randr)

@@ -39,7 +39,7 @@ static const candidate candidates[] = {
     { "h264", "vaapi", "h264_vaapi", IN_VAAPI, "rc_mode=VBR" },
     /* Otherwise it holds back frames, up to a second of them where there are many
      * threads, and a clip would lack its last moments. */
-    { "h264", "software", "libx264", IN_YUV420P, "preset=superfast:tune=zerolatency:forced-idr=1" },
+    { "h264", "software", "libx264", IN_NV12, "preset=superfast:tune=zerolatency:forced-idr=1" },
     { "hevc", "nvenc", "hevc_nvenc", IN_BGR0, "preset=p4:tune=hq:rc=vbr:spatial-aq=1:delay=0:forced-idr=1" },
     { "hevc", "amf", "hevc_amf", IN_NV12, "usage=lowlatency_high_quality:rc=vbr_peak:quality=balanced:forced_idr=1" },
     { "hevc", "qsv", "hevc_qsv", IN_NV12, "preset=medium:async_depth=4:forced_idr=1" },
@@ -169,7 +169,10 @@ static int copy_frame(cb_venc *v, const AVFrame *in, AVFrame *out)
     out->format = in->format;
     av_image_fill_arrays(out->data, out->linesize, out->buf[0]->data, in->format, in->width,
                          in->height, 64);
-    av_image_copy2(out->data, out->linesize, in->data, in->linesize, in->format, in->width, in->height);
+    /* Where a GPU left it, the usual way of reading takes twice as long. */
+    const uint8_t *px[4] = { in->data[0], in->data[1] };
+    ptrdiff_t from[4] = { in->linesize[0], in->linesize[1] }, to[4] = { out->linesize[0], out->linesize[1] };
+    av_image_copy_uc_from(out->data, to, px, from, in->format, in->width, in->height);
     return av_frame_copy_props(out, in);
 }
 

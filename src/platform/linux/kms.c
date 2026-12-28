@@ -5,17 +5,11 @@
 #include "core/os.h"
 #include "platform/linux/internal.h"
 #include "platform/linux/kms_proto.h"
-#include "platform/linux/nv12.h"
+#include "platform/linux/reader.h"
 
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-#include <GLES3/gl3.h>
-#include <GLES2/gl2ext.h>
-#include <drm_fourcc.h>
 #include <drm_mode.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <gbm.h>
 #include <spawn.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -29,8 +23,6 @@
 #include <xcb/xcb.h>
 
 extern char **environ;
-
-#define SLOTS 2 /* pictures on their way from the GPU */
 
 struct cb_kms
 {
@@ -46,13 +38,7 @@ struct cb_kms
     int fds[CB_KMS_FDS];
     uint32_t n_fds;
 
-    int card;
-    struct gbm_device *gbm;
-    EGLDisplay dpy;
-    EGLContext ctx;
-    GLuint prog, tex, target, fbo, pbo[SLOTS];
-    GLint u_pos, u_src;
-    cb_nv12 nv12;
+    cb_reader *reader;
     int screen; /* the card the monitor is on, to ask about HDR; -1: unknown */
     uint32_t connector;
     float peak; /* of a screen in HDR, in cd/m2; 0: not in HDR */
@@ -60,12 +46,6 @@ struct cb_kms
     bool wayland;
     cb_kms_reply seen; /* what the last picture was made of */
     int64_t seen_until;
-    int64_t ts[SLOTS]; /* 0: empty */
-    int slot, w, h;
-    AVFrame *frame;
-    PFNEGLCREATEIMAGEKHRPROC create_image;
-    PFNEGLDESTROYIMAGEKHRPROC destroy_image;
-    PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_to_texture;
 };
 
 /* ---- helper ---- */
@@ -173,27 +153,6 @@ static void primary_monitor(char *name, size_t n)
     xcb_disconnect(c);
 }
 
-/* ---- GPU ---- */
-
-static const char vertex[] =
-    "#version 300 es\n"
-    "uniform vec4 pos;\n" /* left, top, right, bottom in clip space */
-    "uniform mat3 src;\n" /* corner of the quad -> texture */
-    "out vec2 uv;\n"
-    "void main() {\n"
-    "  vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n"
-    "  uv = (src * vec3(c, 1.0)).xy;\n"
-    "  gl_Position = vec4(mix(pos.xy, pos.zw, c), 0.0, 1.0);\n"
-    "}\n";
-static const char fragment[] =
-    "#version 300 es\n"
-    "#extension GL_OES_EGL_image_external_essl3 : require\n"
-    "precision highp float;\n"
-    "uniform samplerExternalOES tex;\n"
-    "in vec2 uv;\n"
-    "out vec4 color;\n"
-    "void main() { color = texture(tex, uv); }\n";
-
 /* ---- HDR ---- */
 
 /* Everybody may read this, so the helper needs not know. */
@@ -270,208 +229,38 @@ static void look_for_hdr(cb_kms *k, int64_t now)
     k->peak = peak;
 }
 
-static int gpu_open(cb_kms *k)
-{
-    static const EGLint attribs[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE };
-    k->card = open(k->re.render_node, O_RDWR | O_CLOEXEC);
-    if (k->card < 0 || !(k->gbm = gbm_create_device(k->card)))
-        return -1;
-    k->dpy = eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, k->gbm, NULL);
-    if (!k->dpy || !eglInitialize(k->dpy, NULL, NULL) || !eglBindAPI(EGL_OPENGL_ES_API))
-        return -1;
-    k->ctx = eglCreateContext(k->dpy, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, attribs);
-    if (!k->ctx || !eglMakeCurrent(k->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, k->ctx))
-        return -1;
-    k->create_image = (void *)eglGetProcAddress("eglCreateImageKHR");
-    k->destroy_image = (void *)eglGetProcAddress("eglDestroyImageKHR");
-    k->image_to_texture = (void *)eglGetProcAddress("glEGLImageTargetTexture2DOES");
-    if (!k->create_image || !k->destroy_image || !k->image_to_texture)
-        return -1;
-
-    if (!(k->prog = cb_gl_program(vertex, fragment)))
-        return -1;
-    k->u_pos = glGetUniformLocation(k->prog, "pos");
-    k->u_src = glGetUniformLocation(k->prog, "src");
-    glGenTextures(1, &k->tex);
-    glGenFramebuffers(1, &k->fbo);
-    glGenBuffers(SLOTS, k->pbo);
-    LOGD("reading %s through %s", k->re.monitor, (const char *)glGetString(GL_RENDERER));
-    return 0;
-}
-
-static void gpu_close(cb_kms *k)
-{
-    if (k->dpy)
-    {
-        eglMakeCurrent(k->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        if (k->ctx)
-            eglDestroyContext(k->dpy, k->ctx); /* and everything in it */
-        eglTerminate(k->dpy);
-        eglReleaseThread();
-    }
-    if (k->gbm)
-        gbm_device_destroy(k->gbm);
-    if (k->card >= 0)
-        close(k->card);
-    if (k->screen >= 0)
-        close(k->screen);
-}
-
-static int resize(cb_kms *k, int w, int h)
-{
-    if (k->target)
-        glDeleteTextures(1, &k->target);
-    glGenTextures(1, &k->target);
-    glBindTexture(GL_TEXTURE_2D, k->target);
-    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGB10_A2, w, h);
-    glBindFramebuffer(GL_FRAMEBUFFER, k->fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, k->target, 0);
-    for (int i = 0; i < SLOTS; i++)
-    {
-        k->ts[i] = 0;
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, k->pbo[i]);
-        glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)cb_nv12_size(w, h), NULL, GL_STREAM_READ);
-    }
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    k->w = w;
-    k->h = h;
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        return -1;
-    return cb_nv12_resize(&k->nv12, w, h);
-}
-
-static EGLImageKHR import(cb_kms *k, const cb_kms_layer *l)
-{
-    static const EGLint names[4][5] = {
-#define P(i) { EGL_DMA_BUF_PLANE##i##_FD_EXT, EGL_DMA_BUF_PLANE##i##_OFFSET_EXT, \
-               EGL_DMA_BUF_PLANE##i##_PITCH_EXT, EGL_DMA_BUF_PLANE##i##_MODIFIER_LO_EXT, \
-               EGL_DMA_BUF_PLANE##i##_MODIFIER_HI_EXT }
-        P(0), P(1), P(2), P(3)
-#undef P
-    };
-    EGLint a[7 + 4 * 10], n = 0;
-    a[n++] = EGL_WIDTH, a[n++] = (EGLint)l->w;
-    a[n++] = EGL_HEIGHT, a[n++] = (EGLint)l->h;
-    a[n++] = EGL_LINUX_DRM_FOURCC_EXT, a[n++] = (EGLint)l->fourcc;
-    for (uint32_t i = 0; i < l->n_planes && i < 4; i++)
-    {
-        if (l->fd[i] >= k->n_fds)
-            return EGL_NO_IMAGE_KHR;
-        a[n++] = names[i][0], a[n++] = k->fds[l->fd[i]];
-        a[n++] = names[i][1], a[n++] = (EGLint)l->offset[i];
-        a[n++] = names[i][2], a[n++] = (EGLint)l->pitch[i];
-        if (l->modifier != DRM_FORMAT_MOD_INVALID)
-        {
-            a[n++] = names[i][3], a[n++] = (EGLint)(l->modifier & 0xffffffff);
-            a[n++] = names[i][4], a[n++] = (EGLint)(l->modifier >> 32);
-        }
-    }
-    a[n] = EGL_NONE;
-    return k->create_image(k->dpy, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, a);
-}
-
-static int draw(cb_kms *k, const cb_kms_layer *l)
-{
-    EGLImageKHR img = import(k, l);
-    if (img == EGL_NO_IMAGE_KHR)
-        return -1;
-    glBindTexture(GL_TEXTURE_EXTERNAL_OES, k->tex);
-    k->image_to_texture(GL_TEXTURE_EXTERNAL_OES, img);
-    bool scaled = (int)l->sw != l->dw || (int)l->sh != l->dh;
-    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, scaled ? GL_LINEAR : GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, scaled ? GL_LINEAR : GL_NEAREST);
-
-    /* The hardware turns the picture counter-clockwise after mirroring it, so
-     * going from the screen back to the buffer means turning clockwise. */
-    float ox = 0, oy = 0, xx = 1, xy = 0, yx = 0, yy = 1; /* u = ox + xx*cx + yx*cy, ... */
-    if (l->rotation & DRM_MODE_ROTATE_90)
-        ox = 1, xx = 0, yx = -1, xy = 1, yy = 0;
-    else if (l->rotation & DRM_MODE_ROTATE_180)
-        ox = 1, oy = 1, xx = -1, yy = -1;
-    else if (l->rotation & DRM_MODE_ROTATE_270)
-        oy = 1, xx = 0, yx = 1, xy = -1, yy = 0;
-    if (l->rotation & DRM_MODE_REFLECT_X)
-        ox = 1 - ox, xx = -xx, yx = -yx;
-    if (l->rotation & DRM_MODE_REFLECT_Y)
-        oy = 1 - oy, xy = -xy, yy = -yy;
-    float su = (float)(l->sw / l->w), sv = (float)(l->sh / l->h);
-    float u0 = (float)(l->sx / l->w), v0 = (float)(l->sy / l->h);
-    const GLfloat src[9] = { xx * su, xy * sv, 0, yx * su, yy * sv, 0, u0 + ox * su, v0 + oy * sv, 1 };
-    glUniformMatrix3fv(k->u_src, 1, GL_FALSE, src);
-    /* Rows are read from the bottom of GL's picture, so the top goes there. */
-    glUniform4f(k->u_pos, 2.f * l->x / k->w - 1, 2.f * l->y / k->h - 1,
-                2.f * (l->x + l->dw) / k->w - 1, 2.f * (l->y + l->dh) / k->h - 1);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    k->destroy_image(k->dpy, img);
-    return 0;
-}
-
 static int by_order(const void *a, const void *b)
 {
     const cb_kms_layer *x = a, *y = b;
     return (x->order > y->order) - (x->order < y->order);
 }
 
-/* Hands on the oldest picture; by now the GPU has finished it. */
-static void deliver(cb_kms *k, int slot)
+static cb_dmabuf buffer(const cb_kms *k, const cb_kms_layer *l)
 {
-    size_t size = cb_nv12_size(k->w, k->h);
-    if (!k->ts[slot])
-        return;
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, k->pbo[slot]);
-    uint8_t *px = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)size, GL_MAP_READ_BIT);
-    if (px)
+    cb_dmabuf b = { l->w, l->h, l->fourcc, l->n_planes > 4 ? 4 : l->n_planes, l->modifier, { 0 }, { 0 }, { -1, -1, -1, -1 } };
+    for (uint32_t i = 0; i < b.n_planes; i++)
     {
-        AVFrame *f = k->frame;
-        f->width = k->w;
-        f->height = k->h;
-        f->format = AV_PIX_FMT_NV12;
-        f->colorspace = AVCOL_SPC_BT709;
-        f->color_range = AVCOL_RANGE_MPEG;
-        f->data[0] = px;
-        f->linesize[0] = f->linesize[1] = cb_nv12_stride(k->w);
-        f->data[1] = px + (size_t)f->linesize[0] * k->h;
-        cb_recorder_video(k->rec, f, k->ts[slot]);
-        f->data[0] = f->data[1] = NULL;
-        glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+        b.pitch[i] = l->pitch[i];
+        b.offset[i] = l->offset[i];
+        b.fd[i] = l->fd[i] < k->n_fds ? k->fds[l->fd[i]] : -1;
     }
-    k->ts[slot] = 0;
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    return b;
 }
 
 /* 0, or -1 if this GPU cannot read what is on the screen. */
 static int take_picture(cb_kms *k, int64_t ts)
 {
-    int drawn = 0;
     cb_kms_reply *re = &k->re;
-    if ((re->w != k->w || re->h != k->h) && resize(k, re->w, re->h))
+    if (cb_reader_begin(k->reader, re->w, re->h))
         return -1;
     qsort(re->layers, re->n_layers, sizeof *re->layers, by_order);
-    glBindFramebuffer(GL_FRAMEBUFFER, k->fbo);
-    glViewport(0, 0, k->w, k->h);
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
-    glUseProgram(k->prog);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); /* colours come multiplied already */
     for (uint32_t i = 0; i < re->n_layers; i++)
     {
-        if (re->layers[i].cursor && !k->cfg->cursor)
-            continue;
-        if (drawn)
-            glEnable(GL_BLEND);
-        else
-            glDisable(GL_BLEND);
-        drawn += !draw(k, &re->layers[i]);
+        const cb_kms_layer *l = &re->layers[i];
+        cb_dmabuf b = buffer(k, l);
+        cb_reader_add(k->reader, &b, &(cb_place){ l->sx, l->sy, l->sw, l->sh, l->x, l->y, l->dw, l->dh, l->rotation });
     }
-    cb_nv12_draw(&k->nv12, k->target, k->peak);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, k->pbo[k->slot]);
-    glReadPixels(0, 0, cb_nv12_stride(k->w) / 4, cb_nv12_rows(k->h), GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    glFlush();
-    k->ts[k->slot] = ts;
-    k->slot = (k->slot + 1) % SLOTS;
-    deliver(k, k->slot);
-    return drawn && glGetError() == GL_NO_ERROR ? 0 : -1;
+    return cb_reader_end(k->reader, k->peak, ts);
 }
 
 /* Whether the screen still shows the last picture, which the recorder repeats itself. A
@@ -498,14 +287,6 @@ static bool unchanged(cb_kms *k, int64_t now)
     return false;
 }
 
-/* Those on their way still have to be handed on. */
-static void no_picture(cb_kms *k)
-{
-    k->ts[k->slot] = 0;
-    k->slot = (k->slot + 1) % SLOTS;
-    deliver(k, k->slot);
-}
-
 /* ---- */
 
 static void *kms_thread(void *arg)
@@ -514,7 +295,7 @@ static void *kms_thread(void *arg)
     int64_t due = cb_now_ns(), every = CB_NS / k->cfg->fps;
     int bad = 0;
     cb_thread_urgent();
-    if (!eglMakeCurrent(k->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, k->ctx))
+    if (!cb_reader_use(k->reader, true))
     {
         cb_recorder_fail(k->rec, "screen capture: lost the GPU");
         return NULL;
@@ -542,10 +323,12 @@ static void *kms_thread(void *arg)
             continue;
         }
         look_for_hdr(k, now);
-        if (unchanged(k, now))
-            no_picture(k);
-        else
+        bool same = unchanged(k, now);
+        if (!same)
             bad = take_picture(k, now) ? bad + 1 : 0;
+        /* The one from last time, which the GPU has finished by now. */
+        if (cb_reader_waiting(k->reader) > !same)
+            cb_reader_hand_on(k->reader, true);
         drop_fds(k);
         if (bad == 3 * k->cfg->fps)
         {
@@ -553,7 +336,7 @@ static void *kms_thread(void *arg)
             break;
         }
     }
-    eglMakeCurrent(k->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    cb_reader_use(k->reader, false);
     return NULL;
 }
 
@@ -564,7 +347,7 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
         return NULL;
     k->cfg = cfg;
     k->rec = rec;
-    k->sock = k->card = k->screen = -1;
+    k->sock = k->screen = -1;
     k->wayland = getenv("WAYLAND_DISPLAY") != NULL;
     int r = start_helper(k);
     if (r < 0)
@@ -595,7 +378,7 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
     if (k->re.monitors > 1 && !*k->want.monitor)
         LOGW("recording %s; set `monitor` to choose another", k->re.monitor);
     snprintf(k->want.monitor, sizeof k->want.monitor, "%s", k->re.monitor); /* stay with it */
-    if (!(k->frame = av_frame_alloc()) || gpu_open(k) || resize(k, k->re.w, k->re.h))
+    if (!(k->reader = cb_reader_open(k->re.render_node, rec)) || cb_reader_begin(k->reader, k->re.w, k->re.h))
     {
         snprintf(err, errn, "cannot use the GPU %s", k->re.render_node);
         goto fail;
@@ -604,15 +387,12 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
     bool works = true;
     for (uint32_t i = 0; i < k->re.n_layers; i++)
     {
-        EGLImageKHR img = import(k, &k->re.layers[i]);
-        if (img != EGL_NO_IMAGE_KHR)
-            k->destroy_image(k->dpy, img);
-        else if (!k->re.layers[i].cursor)
-            works = false;
+        cb_dmabuf b = buffer(k, &k->re.layers[i]);
+        works = works && (k->re.layers[i].cursor || cb_reader_can(k->reader, &b));
     }
     drop_fds(k);
     find_screen(k);
-    eglMakeCurrent(k->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    cb_reader_use(k->reader, false);
     if (!works)
     {
         snprintf(err, errn, "this GPU cannot read the screen's format");
@@ -640,12 +420,13 @@ void cb_kms_stop(cb_kms **pk)
     if (k->running)
         cb_thread_join(k->thread);
     drop_fds(k);
-    gpu_close(k);
+    cb_reader_free(&k->reader);
+    if (k->screen >= 0)
+        close(k->screen);
     if (k->sock >= 0)
         close(k->sock); /* which ends the helper */
     if (k->helper > 0)
         waitpid(k->helper, NULL, 0);
-    av_frame_free(&k->frame);
     free(k);
     *pk = NULL;
 }

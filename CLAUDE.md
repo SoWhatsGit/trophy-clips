@@ -102,6 +102,10 @@ it would tear apart are between `clang-format off` and `on`.
   threads: 29% / 32% fewer frames with 4 low-priority threads, 22% / 16% with one core.
   Runs differ a lot: take the median of several, alternating.
   That takes twice as long, so with more clips waiting it takes the 4 threads.
+* `reader.c` fetches pictures from the GPU for both ways of capturing on Linux. The copy
+  out of its memory needs `av_image_copy_uc_from`: 0.6 ms for 1080p, not 1.0. Having no copy
+  of our own at all would save only 0.1 to 0.15 more, and leave the encoder with memory
+  that belongs to the driver.
 * On Linux a picture is skipped if the screen shows the same buffer (`unchanged` in `kms.c`),
   but only on Wayland: an X server may draw on what is being shown.
 * `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte.
