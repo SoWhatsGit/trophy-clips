@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // trophy-clips-share [clip]
+#include "gui/core.h"
 #include "share/window.h"
 
 #include <QApplication>
@@ -14,6 +15,8 @@ int main(int argc, char **argv)
     app.setApplicationName("trophy-clips");
     app.setDesktopFileName("trophy-clips-share");
     app.setWindowIcon(QIcon::fromTheme("trophy-clips"));
+    cb_diary_open("share", false);
+    LOGN("Trim and share opens");
     ShareWindow w;
     w.show();
     QStringList args = app.arguments().mid(1);

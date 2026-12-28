@@ -97,7 +97,7 @@ AVCodecContext *cb_decoder_open(const AVCodecParameters *par, AVRational time_ba
             if (only && *only && strcmp(only, name))
                 continue;
             if ((d = open_with(codec, par, time_base, threads, types[i])))
-                LOGD("decoding %s with %s", avcodec_get_name(par->codec_id), name);
+                LOGN("decoding %s with %s", avcodec_get_name(par->codec_id), name);
         }
         av_log_set_level(level);
     }

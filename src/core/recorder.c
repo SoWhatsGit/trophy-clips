@@ -39,6 +39,7 @@ typedef struct
     int id; /* 0: never used */
     cb_save_state state;
     cb_snapshot snap;
+    int64_t bytes, asked; /* recorded; when it was asked for */
     int64_t max_bytes;
     char name[121], folder[65]; /* short enough for Windows, which counts whole paths */
     char text[1024];
@@ -79,6 +80,7 @@ struct cb_recorder
 
     atomic_bool failed;
     atomic_llong frames, repeated, dropped;
+    atomic_int slowest; /* ms */
 };
 
 cb_recorder *cb_recorder_new(const cb_config *cfg)
@@ -102,19 +104,29 @@ cb_recorder *cb_recorder_new(const cb_config *cfg)
     return r;
 }
 
+void cb_recorder_finish(cb_recorder *r)
+{
+    if (!r->saver_started)
+        return;
+    cb_lock(&r->job_lock);
+    r->job_stop = true;
+    cb_signal(&r->job_wake);
+    cb_unlock(&r->job_lock);
+    cb_thread_join(r->saver);
+    r->saver_started = false;
+}
+
+int cb_recorder_slowest(cb_recorder *r)
+{
+    return atomic_exchange(&r->slowest, 0);
+}
+
 void cb_recorder_free(cb_recorder **pr)
 {
     cb_recorder *r = *pr;
     if (!r)
         return;
-    if (r->saver_started)
-    {
-        cb_lock(&r->job_lock);
-        r->job_stop = true;
-        cb_signal(&r->job_wake);
-        cb_unlock(&r->job_lock);
-        cb_thread_join(r->saver);
-    }
+    cb_recorder_finish(r);
     if (r->ready)
     {
         cb_lock(&r->lock);
@@ -168,7 +180,11 @@ static int encode(cb_recorder *r, AVFrame *f, int64_t slot)
     }
     cb_unlock(&r->lock);
     r->frames++;
-    return cb_venc_encode(r->venc, f, slot, cut, r->ring);
+    int64_t t = cb_now_ns();
+    int e = cb_venc_encode(r->venc, f, slot, cut, r->ring), ms = (int)((cb_now_ns() - t) / 1000000);
+    if (ms > r->slowest)
+        r->slowest = ms;
+    return e;
 }
 
 /* The screen has another size now, and the encoder for that is ready. */
@@ -194,7 +210,7 @@ static void fell_behind(cb_recorder *r, int n, int64_t work, int64_t waited, int
     if (*told && now - *told < 10 * CB_NS)
         return;
     *told = now;
-    LOGI("fell behind; skipped %d frames (the ones before took %d ms, then %d ms until it went on)",
+    LOGW("fell behind; skipped %d frames (the ones before took %d ms, then %d ms until it went on)",
          n, (int)(work / 1000000), (int)((now - waited) / 1000000));
 }
 
@@ -410,6 +426,7 @@ static int write_clip(cb_recorder *r, save_job *j, const cb_mux_stream *st, int 
                       const char *dir)
 {
     char path[800] = "";
+    int64_t t = cb_now_ns();
     int e = pick_path(r->cfg, j, dir, path, sizeof path);
     if (e < 0)
         snprintf(j->text, sizeof j->text, "cannot write to %s: %s", dir, strerror(-e));
@@ -417,6 +434,7 @@ static int write_clip(cb_recorder *r, save_job *j, const cb_mux_stream *st, int 
         snprintf(j->text, sizeof j->text, "cannot write %s: %s", path, av_err2str(e));
     else
         snprintf(j->text, sizeof j->text, "%s", path);
+    LOGN("clip %d: writing the file %s after %.2f s", j->id, e < 0 ? "failed" : "was done", (double)(cb_now_ns() - t) / 1e9);
     return e;
 }
 
@@ -507,6 +525,8 @@ static int run_job(cb_recorder *r, save_job *j)
         cb_snapshot rest;
         int split = cb_snapshot_split(&j->snap, &rest);
         int64_t us = cb_snapshot_us(&j->snap);
+        if (split > 0)
+            LOGN("clip %d: the screen changed its size; the first %.1f s are a file of their own", j->id, (double)us / 1e6);
         if (split < 0)
         {
             snprintf(j->text, sizeof j->text, "out of memory");
@@ -551,10 +571,17 @@ static void *save_thread(void *arg)
         r->progress = 0;
         /* Waiting clips fill the memory. */
         bool hurry = next <= r->last_id || r->job_stop;
+        int waiting = r->last_id - j->id;
         cb_unlock(&r->job_lock);
         cb_thread_background(hurry);
+        int64_t t = cb_now_ns();
+        LOGN("clip %d: it is its turn after %.1f s; %d more waiting; %d threads for it%s", j->id, (double)(t - j->asked) / 1e9, waiting,
+             cb_background_threads(), r->job_stop ? "; Trophy is to end after them" : "");
         int e = run_job(r, j);
+        int64_t done = cb_now_ns();
         cb_trim_memory();
+        LOGN("clip %d: %s after %.1f s of work, %.1f s after it was asked for; giving back its memory took %.0f ms", j->id,
+             e < 0 ? "failed" : "finished", (double)(done - t) / 1e9, (double)(done - j->asked) / 1e9, (double)(cb_now_ns() - done) / 1e6);
         cb_lock(&r->job_lock);
         j->state = e < 0 ? CB_SAVE_FAILED : CB_SAVE_DONE;
     }
@@ -582,9 +609,12 @@ static int64_t cut(cb_recorder *r)
     return us;
 }
 
-int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
+/* Notes that begin with "clip N: ", and those in health.c, are made into tables by report.cpp:
+ * change both. */
+static int save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
 {
     int id = -1, e;
+    int64_t asked = cb_now_ns();
     if (!r->ready)
     {
         snprintf(err, errn, "nothing recorded yet");
@@ -629,11 +659,27 @@ int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t er
         cb_name_clean(!strcmp(r->cfg->game_folders, "app") ? o->focus.app : o->focus.game,
                       j->folder, sizeof j->folder);
     j->max_bytes = mb > 0 ? mb * 1000000LL : 0;
+    j->bytes = cb_snapshot_size(&j->snap);
+    j->asked = asked;
     j->state = CB_SAVE_WAITING;
     id = j->id = ++r->last_id;
+    int before = 0;
+    for (int i = 0; i < JOBS; i++)
+        before += i != id % JOBS && (r->jobs[i].state == CB_SAVE_WAITING || r->jobs[i].state == CB_SAVE_RUNNING);
+    LOGN("clip %d: asked for; %.1f s, %.0f MB in memory, at most %d MB as a file; %d before it; cutting took %.0f ms; called '%s' in '%s'", id,
+         (double)cb_snapshot_us(&j->snap) / 1e6, (double)j->bytes / 1e6, mb > 0 ? mb : 0, before, (double)(cb_now_ns() - asked) / 1e6, j->name,
+         j->folder);
     cb_signal(&r->job_wake);
 out:
     cb_unlock(&r->job_lock);
+    return id;
+}
+
+int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
+{
+    int id = save(r, o, err, errn);
+    if (id < 0)
+        LOGW("a clip was not saved: %s", err);
     return id;
 }
 
@@ -727,6 +773,13 @@ void cb_recorder_status(cb_recorder *r, cb_status *s)
     s->repeated = r->repeated;
     s->dropped = r->dropped;
     cb_lock(&r->job_lock);
+    s->last_id = r->last_id;
+    for (int i = 0; i < JOBS; i++)
+        if (r->jobs[i].state == CB_SAVE_WAITING || r->jobs[i].state == CB_SAVE_RUNNING)
+        {
+            s->saving++;
+            s->saving_bytes += r->jobs[i].bytes;
+        }
     strcpy(s->trouble, r->trouble);
     cb_unlock(&r->job_lock);
 }

@@ -101,8 +101,14 @@ desktop cannot give programs shortcuts, bind a key to `trophy-clips save --no-wa
 
 `trophy-clips-gui` is a window and tray icon for the same things. The recorder is a
 separate program and keeps going without it. Should the recorder fail, it is started
-again, and the tray icon gets a yellow dot until you look at the window. Why it
-failed may be in `recorder-before.log`, in `~/.local/state/trophy-clips` or
+again, and the tray icon gets a yellow dot until you look at the window.
+
+If something is wrong, "Save report" in the tray icon's menu makes one `.log` file in your
+Documents folder, to be sent to whoever helps you. It has the computer and its drivers, what went
+wrong, every clip with its place in the queue, memory and load over time, the settings, and Trophy's
+diary: what all its programs did, over restarts and crashes. Nothing is sent by itself. Your
+name is taken out; the names of clips and games are in it, so have a look before you post it
+in public. The diary is `diary.log` (and `diary-before.log`, 2 MB each) in `~/.local/state/trophy-clips` or
 `%LOCALAPPDATA%\trophy-clips`.
 
 "Start recording when I log in", in its settings, works on Windows and on desktops

@@ -7,9 +7,13 @@
 #include <errno.h>
 #include <malloc.h>
 #include <process.h>
+#include <psapi.h>
+#include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <winevt.h>
 
 /* The manifest makes UTF-8 the code page, so the A functions take UTF-8. */
 
@@ -377,8 +381,30 @@ static BOOL WINAPI on_console(DWORD type)
     return TRUE;
 }
 
+/* A program with user32 in it hears nothing on the console of a shutdown, only its windows do. */
+static LRESULT CALLBACK on_window(HWND w, UINT m, WPARAM a, LPARAM b)
+{
+    if (m == WM_ENDSESSION && a)
+        on_console(CTRL_SHUTDOWN_EVENT);
+    return DefWindowProcA(w, m, a, b);
+}
+
+static void *session(void *arg)
+{
+    WNDCLASSA c = { .lpfnWndProc = on_window, .hInstance = GetModuleHandleA(NULL), .lpszClassName = "TrophyRecorder" };
+    MSG m;
+    RegisterClassA(&c);
+    /* Never shown. One for messages only would not be told either. */
+    if (CreateWindowExA(WS_EX_TOOLWINDOW, c.lpszClassName, "Trophy", WS_POPUP, 0, 0, 0, 0, NULL, NULL, c.hInstance, NULL))
+        while (GetMessageA(&m, NULL, 0, 0) > 0)
+            DispatchMessageA(&m);
+    return arg;
+}
+
 int cb_events_init(void)
 {
+    cb_thread t;
+    cb_thread_start(&t, session, NULL, "session");
     quit_event = CreateEventA(NULL, TRUE, FALSE, NULL);
     save_event = CreateEventA(NULL, FALSE, FALSE, NULL);
     SetConsoleCtrlHandler(on_console, TRUE);
@@ -400,4 +426,360 @@ int cb_events_wait(intptr_t listen, int timeout_ms)
     case WAIT_OBJECT_0 + 2: return CB_EV_CLIENT;
     default: return 0;
     }
+}
+
+/* ---- for the diary ---- */
+
+intptr_t cb_append_open(const char *path)
+{
+    /* With this right alone, Windows adds at the end whoever else writes. */
+    HANDLE h = CreateFileA(path, FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    return h == INVALID_HANDLE_VALUE ? -1 : (intptr_t)h;
+}
+void cb_append(intptr_t f, const char *text, size_t n)
+{
+    DWORD done;
+    WriteFile((HANDLE)f, text, (DWORD)n, &done, NULL);
+}
+void cb_append_sync(intptr_t f)
+{
+    /* The right to append is enough for this. */
+    FlushFileBuffers((HANDLE)f);
+}
+void cb_append_close(intptr_t f)
+{
+    CloseHandle((HANDLE)f);
+}
+
+static volatile intptr_t crash_file = -1;
+static char crash_who[16];
+
+/* "avcodec-63.dll+0x1234", which can be looked up in the same build. */
+static int place(char *out, size_t n, uintptr_t at)
+{
+    HMODULE m = NULL;
+    char path[MAX_PATH] = "?";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)at, &m))
+        GetModuleFileNameA(m, path, sizeof path);
+    const char *name = strrchr(path, '\\');
+    return snprintf(out, n, "%s+0x%llx", name ? name + 1 : path, (unsigned long long)(at - (uintptr_t)m));
+}
+
+static void crash_line(const char *what, uintptr_t at)
+{
+    char when[32], line[400], where[300] = "";
+    int ms = cb_stamp(when, sizeof when);
+    if (at)
+        place(where, sizeof where, at);
+    int n = snprintf(line, sizeof line, "%s.%03d %s: error: crashed: %s %s\n", when, ms, crash_who, what, where);
+    cb_append(crash_file, line, (size_t)(n < (int)sizeof line ? n : (int)sizeof line - 1));
+}
+
+static LONG WINAPI crashed(EXCEPTION_POINTERS *x)
+{
+    char what[64];
+    if (crash_file < 0)
+        return EXCEPTION_CONTINUE_SEARCH;
+    snprintf(what, sizeof what, "error 0x%08lx in", x->ExceptionRecord->ExceptionCode);
+    crash_line(what, (uintptr_t)x->ExceptionRecord->ExceptionAddress);
+#ifdef __x86_64__
+    CONTEXT c = *x->ContextRecord;
+    for (int i = 0; i < 30 && c.Rip; i++)
+    {
+        char line[320] = "    ";
+        int n = 4 + place(line + 4, sizeof line - 5, c.Rip);
+        line[n++] = '\n';
+        cb_append(crash_file, line, (size_t)n);
+        DWORD64 base, frame;
+        void *data;
+        RUNTIME_FUNCTION *f = RtlLookupFunctionEntry(c.Rip, &base, NULL);
+        if (f)
+        {
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &data, &frame, NULL);
+        }
+        else if (!i)
+        { /* a jump to nowhere: who came from there is on the stack */
+            c.Rip = *(DWORD64 *)c.Rsp;
+            c.Rsp += 8;
+        }
+        else
+        {
+            break;
+        }
+    }
+#endif
+    cb_append_sync(crash_file);
+    crash_file = -1;
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void gave_up(int sig)
+{
+    if (crash_file >= 0)
+        crash_line("gave up (abort)", 0);
+    crash_file = -1;
+}
+
+void cb_crash_log(intptr_t f, const char *who)
+{
+    static bool done;
+    snprintf(crash_who, sizeof crash_who, "%s", who);
+    crash_file = f;
+    if (done || f < 0)
+        return;
+    done = true;
+    SetUnhandledExceptionFilter(crashed);
+    signal(SIGABRT, gave_up);
+}
+
+static int64_t at_least_0(int64_t v)
+{
+    return v > 0 ? v : 0;
+}
+
+static double ticks(FILETIME t)
+{
+    return (double)((uint64_t)t.dwHighDateTime << 32 | t.dwLowDateTime) / 1e7;
+}
+
+void cb_load_now(cb_load *l)
+{
+    MEMORYSTATUSEX m = { .dwLength = sizeof m };
+    PROCESS_MEMORY_COUNTERS_EX p = { .cb = sizeof p };
+    FILETIME a, b, k, u, idle;
+    *l = (cb_load){ 0 };
+    if (GlobalMemoryStatusEx(&m))
+    {
+        l->total = (int64_t)m.ullTotalPhys;
+        l->free = (int64_t)m.ullAvailPhys;
+        /* These two count the memory itself too. */
+        l->swap_total = at_least_0((int64_t)(m.ullTotalPageFile - m.ullTotalPhys));
+        l->swap_free = at_least_0((int64_t)m.ullAvailPageFile - l->free);
+        l->swap_free = l->swap_free < l->swap_total ? l->swap_free : l->swap_total;
+    }
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&p, sizeof p))
+    {
+        l->mine = (int64_t)p.WorkingSetSize;
+        l->mine_swapped = at_least_0((int64_t)p.PrivateUsage - l->mine);
+    }
+    if (GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u))
+        l->cpu_mine = ticks(k) + ticks(u);
+    if (GetSystemTimes(&idle, &k, &u))
+    {
+        l->cpu_all = ticks(k) + ticks(u); /* the kernel's has the idle time in it */
+        l->cpu_busy = l->cpu_all - ticks(idle);
+    }
+}
+
+int64_t cb_disk_free(const char *path)
+{
+    ULARGE_INTEGER n;
+    return GetDiskFreeSpaceExA(path, &n, NULL, NULL) ? (int64_t)n.QuadPart : -1;
+}
+
+void cb_boot_stamp(char *out, size_t n)
+{
+    time_t at = time(NULL) - (time_t)(GetTickCount64() / 1000);
+    struct tm t;
+    localtime_s(&t, &at);
+    strftime(out, n, "%Y-%m-%d %H:%M:%S", &t);
+}
+
+typedef struct
+{
+    char *out;
+    size_t n, len;
+} lines;
+
+static void __attribute__((format(gnu_printf, 2, 3))) say(lines *l, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int k = vsnprintf(l->out + l->len, l->n - l->len, fmt, ap);
+    va_end(ap);
+    if (k > 0)
+        l->len = l->len + (size_t)k < l->n ? l->len + (size_t)k : l->n - 1;
+}
+
+/* From the machine's part of the registry: a text, or "?". */
+static const char *registry(const char *key, const char *name, char *out, DWORD n)
+{
+    if (RegGetValueA(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_SZ, NULL, out, &n))
+        strcpy(out, "?");
+    return out;
+}
+
+static int64_t registry_number(const char *key, const char *name)
+{
+    union
+    {
+        DWORD small;
+        int64_t large;
+    } v = { .large = 0 };
+    DWORD n = sizeof v, type = 0;
+    if (RegGetValueA(HKEY_LOCAL_MACHINE, key, name, RRF_RT_ANY, &type, &v, &n))
+        return -1;
+    return n == 4 ? (int64_t)v.small : v.large;
+}
+
+static void graphics_cards(lines *l)
+{
+    for (int i = 0; i < 16; i++)
+    {
+        char key[128], name[128], version[64], date[64];
+        snprintf(key, sizeof key, "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\%04d", i);
+        if (!strcmp(registry(key, "DriverDesc", name, sizeof name), "?"))
+            continue;
+        int64_t memory = registry_number(key, "HardwareInformation.qwMemorySize");
+        say(l, "Graphics: %s, driver %s of %s", name, registry(key, "DriverVersion", version, sizeof version),
+            registry(key, "DriverDate", date, sizeof date));
+        if (memory > 0)
+            say(l, ", %.1f GB", (double)memory / 1073741824.);
+        say(l, "\n");
+    }
+    DISPLAY_DEVICEA d = { .cb = sizeof d };
+    for (DWORD i = 0; EnumDisplayDevicesA(NULL, i, &d, 0); i++)
+    {
+        DEVMODEA m = { .dmSize = sizeof m };
+        if (!(d.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) || !EnumDisplaySettingsA(d.DeviceName, ENUM_CURRENT_SETTINGS, &m))
+            continue;
+        say(l, "Monitor: %lux%lu at %lu Hz on %s%s\n", m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency, d.DeviceString,
+            d.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE ? ", the primary one" : "");
+    }
+}
+
+/* Whole cores, and the L3 caches. */
+static void processor_parts(lines *l)
+{
+    DWORD size = 0;
+    int cores = 0, small = 0;
+    GetLogicalProcessorInformationEx(RelationAll, NULL, &size);
+    char *all = size ? malloc(size) : NULL, caches[256] = "";
+    if (all && GetLogicalProcessorInformationEx(RelationAll, (void *)all, &size))
+        for (DWORD at = 0; at < size;)
+        {
+            SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *x = (void *)(all + at);
+            at += x->Size;
+            size_t k = strlen(caches);
+            if (x->Relationship == RelationProcessorCore)
+            {
+                cores++;
+                small += !x->Processor.EfficiencyClass;
+            }
+            else if (x->Relationship == RelationCache && x->Cache.Level == 3)
+                snprintf(caches + k, sizeof caches - k, "%s%lu MB for %d", k ? ", " : "", x->Cache.CacheSize >> 20,
+                         __builtin_popcountll(x->Cache.GroupMask.Mask));
+        }
+    free(all);
+    say(l, ", %d cores", cores);
+    if (small && small < cores)
+        say(l, " (%d of them small)", small);
+    say(l, ", %lu threads; L3 cache %s\n", GetActiveProcessorCount(ALL_PROCESSOR_GROUPS), *caches ? caches : "?");
+}
+
+void cb_computer(char *out, size_t n)
+{
+    static const char version[] = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", bios[] = "HARDWARE\\DESCRIPTION\\System\\BIOS";
+    char a[160], b[160], c[160], d[160];
+    lines l = { out, n, 0 };
+    SYSTEM_INFO s;
+    SYSTEM_POWER_STATUS power;
+    out[0] = 0;
+    GetNativeSystemInfo(&s);
+    int64_t patch = registry_number(version, "UBR");
+    registry(version, "CurrentBuildNumber", b, sizeof b);
+    /* Windows 11 calls itself 10 in there. */
+    say(&l, "System: %s%s %s, build %s.%lld, %s\n", registry(version, "ProductName", a, sizeof a), atoi(b) >= 22000 ? " (it is 11)" : "",
+        registry(version, "DisplayVersion", c, sizeof c), b, (long long)patch,
+        s.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_AMD64 ? "x86_64" : s.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_ARM64 ? "arm64, which runs Trophy translated"
+                                                                                                                                       : "another architecture");
+    say(&l, "Processor: %s", registry("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString", a, sizeof a));
+    processor_parts(&l);
+    cb_load m;
+    cb_load_now(&m);
+    say(&l, "Memory: %.1f GB, %.1f GB free; page file %.1f GB, %.1f GB free\n", (double)m.total / 1e9, (double)m.free / 1e9,
+        (double)m.swap_total / 1e9, (double)m.swap_free / 1e9);
+    bool battery = GetSystemPowerStatus(&power) && !(power.BatteryFlag & 128) && power.BatteryFlag != 255;
+    say(&l, "Mainboard: %s %s (%s), BIOS %s%s\n", registry(bios, "BaseBoardManufacturer", a, sizeof a), registry(bios, "BaseBoardProduct", b, sizeof b),
+        registry(bios, "SystemProductName", c, sizeof c), registry(bios, "BIOSVersion", d, sizeof d),
+        !battery ? "" : power.ACLineStatus ? "; it has a battery, but is plugged in"
+                                           : "; it runs on its battery");
+    graphics_cards(&l);
+    int64_t hags = registry_number("SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "HwSchMode");
+    say(&l, "Hardware-accelerated GPU scheduling: %s\n", hags == 2 ? "on" : hags == 1 ? "off"
+                                                                                      : "not set");
+}
+
+/* What stands between two texts in an event, or empty. */
+static void between(const char *xml, const char *from, const char *to, char *out, size_t n)
+{
+    const char *a = strstr(xml, from), *b = a ? strstr(a + strlen(from), to) : NULL;
+    out[0] = 0;
+    if (b)
+        snprintf(out, n, "%.*s", (int)(b - a - (ptrdiff_t)strlen(from)), a + strlen(from));
+}
+
+/* Two weeks of the system's log, which everybody may read. */
+void cb_system_trouble(char *out, size_t n)
+{
+    static const wchar_t what[] =
+        L"*[System[((Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001) or "
+        L"(Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or "
+        L"(Provider[@Name='Microsoft-Windows-Resource-Exhaustion-Detector'] and EventID=2004) or "
+        L"(Provider[@Name='Display'] and EventID=4101)) and "
+        L"TimeCreated[timediff(@SystemTime) <= 1209600000]]]";
+    size_t len = 0;
+    out[0] = 0;
+    EVT_HANDLE q = EvtQuery(NULL, L"System", what, EvtQueryChannelPath | EvtQueryReverseDirection), e;
+    wchar_t *wide = malloc(65536 * sizeof *wide);
+    char *xml = malloc(65536 * 3);
+    DWORD got, used, props;
+    for (int i = 0; q && wide && xml && i < 15 && EvtNext(q, 1, &e, 1000, 0, &got) && got; i++)
+    {
+        char at[40], id[16], code[80];
+        bool ok = EvtRender(NULL, e, EvtRenderEventXml, 65536 * sizeof *wide, wide, &used, &props) &&
+                  WideCharToMultiByte(CP_UTF8, 0, wide, -1, xml, 65536 * 3, NULL, NULL);
+        EvtClose(e);
+        if (!ok)
+            continue;
+        between(xml, "SystemTime='", ".", at, sizeof at);
+        const char *number = strstr(xml, "<EventID");
+        between(number ? number : "", ">", "<", id, sizeof id);
+        SYSTEMTIME utc = { 0 }, t;
+        if (sscanf(at, "%hu-%hu-%huT%hu:%hu:%hu", &utc.wYear, &utc.wMonth, &utc.wDay, &utc.wHour, &utc.wMinute, &utc.wSecond) == 6 &&
+            SystemTimeToTzSpecificLocalTime(NULL, &utc, &t))
+            snprintf(at, sizeof at, "%04u-%02u-%02u %02u:%02u:%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        const char *text = "the graphics driver stopped responding and was started again";
+        code[0] = 0;
+        if (!strcmp(id, "1001"))
+        {
+            text = "blue screen, code ";
+            between(xml, "<Data Name='param1'>", " ", code, sizeof code);
+            if (!*code)
+                between(xml, "<Data>", " ", code, sizeof code);
+        }
+        else if (!strcmp(id, "41"))
+        {
+            text = "the computer went off without being shut down; blue screen code (0: none) ";
+            between(xml, "<Data Name='BugcheckCode'>", "<", code, sizeof code);
+        }
+        else if (!strcmp(id, "2004"))
+        {
+            text = "memory ran out; ";
+            snprintf(code, sizeof code, "%s", strstr(xml, "trophy-clips") ? "Trophy was among the largest programs" : "Trophy was not among the largest programs");
+        }
+        int k = snprintf(out + len, n - len, "%s Windows: %s%s\n", at, text, code);
+        if (k < 0 || (size_t)k >= n - len)
+        {
+            out[len] = 0;
+            break;
+        }
+        len += (size_t)k;
+    }
+    if (q)
+        EvtClose(q);
+    free(wide);
+    free(xml);
 }

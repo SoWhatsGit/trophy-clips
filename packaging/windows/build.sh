@@ -17,7 +17,11 @@ version=$(sed -n 's/^project(.* VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 cmake --build "$build" -j "${JOBS:-4}"
 rm -rf "$folder"
 cmake --install "$build" --prefix "$folder" --strip >/dev/null
-rm -f "$build/trophy-clips-windows.zip"
+# What tells the places in a crash (Trophy's report) apart: llvm-symbolizer --obj=FILE ADDRESS,
+# with ImageBase added to what the report says. Keep them for every release.
+mkdir -p "$build/symbols-$version"
+cp "$build"/trophy-clips*.exe "$build/symbols-$version/"
+rm -f "$build/symbols-$version"/*setup* "$build/trophy-clips-windows.zip"
 python3 -c 'import shutil, sys; shutil.make_archive(sys.argv[1], "zip", ".", "trophy-clips-windows")' \
     "$build/trophy-clips-windows"
 

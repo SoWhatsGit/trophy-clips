@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
-project(trophy-clips VERSION 0.1.4 LANGUAGES C)
+project(trophy-clips VERSION 0.1.5 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -27,14 +27,14 @@ find_package(Threads REQUIRED)
 pkg_check_modules(AV REQUIRED IMPORTED_TARGET libavcodec libavformat libavfilter libavutil)
 
 if(WIN32)
-  set(OS_SOURCES src/core/os_common.c src/core/os_win32.c src/core/ipc_win32.c)
-  set(OS_LIBS avrt advapi32)
+  set(OS_SOURCES src/core/os_common.c src/core/diary.c src/core/os_win32.c src/core/ipc_win32.c)
+  set(OS_LIBS avrt advapi32 wevtapi)
   set(OS_DEFS _WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A00000B __USE_MINGW_ANSI_STDIO=1)
   set(PLATFORM_SOURCES src/platform/windows/capture.c src/platform/windows/video.c src/platform/windows/picture.c
     src/platform/windows/audio.c src/platform/windows/shortcut.c src/platform/windows/focus.c)
   set(PLATFORM_LIBS d3d11 d3dcompiler_47 dxgi dxguid ole32 uuid mmdevapi user32 gdi32 version dwmapi)
 else()
-  set(OS_SOURCES src/core/os_common.c src/core/os_posix.c src/core/ipc_posix.c)
+  set(OS_SOURCES src/core/os_common.c src/core/diary.c src/core/os_posix.c src/core/ipc_posix.c)
   set(OS_LIBS Threads::Threads)
   set(OS_DEFS _GNU_SOURCE)
   set(PLATFORM_SOURCES src/platform/linux/capture.c src/platform/linux/pw_audio.c
@@ -61,7 +61,7 @@ endif()
 
 add_library(clipcore STATIC
   ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/name.c src/core/pool.c src/core/ring.c src/core/trial.c src/core/venc.c
-  src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c
+  src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c src/core/health.c
   ${PLATFORM_SOURCES})
 target_include_directories(clipcore PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(clipcore PUBLIC ${OS_DEFS} TROPHY_VERSION="${PROJECT_VERSION}")

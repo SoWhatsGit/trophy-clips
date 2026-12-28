@@ -4,6 +4,25 @@ What changed for people who use Trophy, newest first. Versions are numbered
 major.minor.patch; the ones here are tags in the repository and
 [releases](https://github.com/SoWhatsGit/trophy-clips/releases).
 
+## 0.1.5 (2026-12-28)
+
+### Added
+
+* Trophy keeps a diary of what it does, over restarts, crashes and blue screens: every clip with
+  its place in the queue, what it cost and how it ended, how much memory and processor time is used,
+  frames that were lost, and anything that failed. If the computer went off while Trophy was recording, it
+  notices that the next time. The diary stays on your computer and takes 4 MB at most.
+* Trophy notices when it takes more memory than it should, when the computer runs out of it, and when
+  recording stands still.
+
+### Changed
+
+* "Save report" in the tray icon's menu replaces "Copy report". It saves a `.log` file in your Documents
+  folder, ready to be sent to somebody who helps you: your computer and its drivers, what went wrong, all
+  clips, memory over time, your settings and the diary. On Windows also blue screens and
+  graphics driver failures of the last two weeks. Your name and the folder for clips are taken out of the
+  settings and paths; the names of clips and games are in it.
+
 ## 0.1.4 (2026-12-28)
 
 ### Changed

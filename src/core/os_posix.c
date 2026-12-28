@@ -1,11 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "core/os.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #ifdef __GLIBC__
+#include <execinfo.h>
+#include <gnu/libc-version.h>
 #include <malloc.h>
 #endif
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,7 +18,9 @@
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
+#include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -370,4 +376,335 @@ void cb_ipc_path(char *out, size_t n)
         snprintf(out, n, "%s/trophy-clips.sock", r);
     else
         snprintf(out, n, "%s/.trophy-clips.sock", home());
+}
+
+/* ---- for the diary ---- */
+
+intptr_t cb_append_open(const char *path)
+{
+    return open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+}
+void cb_append(intptr_t f, const char *text, size_t n)
+{
+    ssize_t r = write((int)f, text, n);
+    (void)r;
+}
+void cb_append_sync(intptr_t f)
+{
+    fdatasync((int)f);
+}
+void cb_append_close(intptr_t f)
+{
+    close((int)f);
+}
+
+#if !defined __SANITIZE_ADDRESS__ /* which reports crashes itself, and better */
+static volatile int crash_file = -1;
+static char crash_who[16];
+
+/* Not everything in here is allowed in a signal handler, but there is nothing left to
+ * lose: the alarm ends a program that hangs in it. */
+static void crashed(int sig, siginfo_t *info, void *context)
+{
+    int f = crash_file;
+    crash_file = -1;
+    alarm(5);
+    if (f >= 0)
+    {
+        char when[32], line[200], name[17] = "";
+        int ms = cb_stamp(when, sizeof when);
+        pthread_getname_np(pthread_self(), name, sizeof name);
+        int n = snprintf(line, sizeof line, "%s.%03d %s: error: crashed: signal %d (%s) at %p, in the thread %s\n",
+                         when, ms, crash_who, sig, sig == SIGSEGV ? "bad memory" : sig == SIGABRT ? "gave up"
+                                                                                                  : "other",
+                         sig == SIGABRT ? NULL : info->si_addr, name);
+        cb_append(f, line, (size_t)n);
+#ifdef __GLIBC__
+        void *at[40];
+        backtrace_symbols_fd(at, backtrace(at, 40), f);
+#endif
+        fdatasync(f);
+    }
+    /* Going back does it again, this time without us, and the system can keep what it
+     * needs. A signal that somebody sent does not come again by itself. */
+    if (info->si_code <= 0 && sig != SIGABRT)
+        raise(sig);
+}
+#endif
+
+void cb_crash_log(intptr_t f, const char *who)
+{
+#if !defined __SANITIZE_ADDRESS__
+    static bool done;
+    snprintf(crash_who, sizeof crash_who, "%s", who);
+    crash_file = (int)f;
+    if (done || f < 0)
+        return;
+    done = true;
+#ifdef __GLIBC__
+    void *at[4];
+    backtrace(at, 4); /* loads a library the first time */
+#endif
+    struct sigaction a = { .sa_sigaction = crashed, .sa_flags = SA_SIGINFO | SA_RESETHAND | SA_NODEFER };
+    static const int all[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++)
+        sigaction(all[i], &a, NULL);
+#else
+    (void)f;
+    (void)who;
+#endif
+}
+
+/* The number behind `key` in a file like /proc/meminfo, or 0. */
+static int64_t number_in(const char *path, const char *key)
+{
+    char line[256];
+    long long v = 0;
+    size_t n = strlen(key);
+    FILE *f = fopen(path, "re");
+    while (f && fgets(line, sizeof line, f))
+        if (!strncmp(line, key, n) && sscanf(line + n, "%*[ :\t]%lld", &v) == 1)
+            break;
+    if (f)
+        fclose(f);
+    return v;
+}
+
+void cb_load_now(cb_load *l)
+{
+    static const char mem[] = "/proc/meminfo", me[] = "/proc/self/status";
+    *l = (cb_load){
+        .total = number_in(mem, "MemTotal") * 1024,
+        .free = number_in(mem, "MemAvailable") * 1024,
+        .swap_total = number_in(mem, "SwapTotal") * 1024,
+        .swap_free = number_in(mem, "SwapFree") * 1024,
+        .mine = number_in(me, "VmRSS") * 1024,
+        .mine_swapped = number_in(me, "VmSwap") * 1024,
+    };
+    struct rusage u;
+    if (!getrusage(RUSAGE_SELF, &u))
+        l->cpu_mine = (double)(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + (double)(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6;
+    long long t[8] = { 0 };
+    FILE *f = fopen("/proc/stat", "re");
+    if (f && fscanf(f, "cpu %lld %lld %lld %lld %lld %lld %lld %lld", t, t + 1, t + 2, t + 3, t + 4, t + 5, t + 6, t + 7) >= 4)
+    {
+        for (int i = 0; i < 8; i++)
+            l->cpu_all += (double)t[i];
+        l->cpu_busy = l->cpu_all - (double)(t[3] + t[4]); /* idle, and idle because of a drive */
+    }
+    if (f)
+        fclose(f);
+}
+
+int64_t cb_disk_free(const char *path)
+{
+    struct statvfs s;
+    return statvfs(path, &s) ? -1 : (int64_t)s.f_bavail * (int64_t)s.f_frsize;
+}
+
+void cb_boot_stamp(char *out, size_t n)
+{
+    time_t at = (time_t)number_in("/proc/stat", "btime");
+    struct tm t;
+    localtime_r(&at, &t);
+    strftime(out, n, "%Y-%m-%d %H:%M:%S", &t);
+}
+
+/* What stands behind the first `key` in a file, up to the end of the line. */
+static void text_in(const char *path, const char *key, char *out, size_t n)
+{
+    char line[512];
+    FILE *f = fopen(path, "re");
+    out[0] = 0;
+    while (f && !*out && fgets(line, sizeof line, f))
+    {
+        char *at = strstr(line, key);
+        if (!at)
+            continue;
+        at += strlen(key);
+        at += strspn(at, " :\t");
+        at[strcspn(at, "\n")] = 0;
+        snprintf(out, n, "%s", at);
+    }
+    if (f)
+        fclose(f);
+}
+
+/* The first line of a file, or empty. */
+static void line_of(const char *path, char *out, size_t n)
+{
+    FILE *f = fopen(path, "re");
+    if (!f || !fgets(out, (int)n, f))
+        out[0] = 0;
+    if (f)
+        fclose(f);
+    out[strcspn(out, "\n")] = 0;
+}
+
+typedef struct
+{
+    char *out;
+    size_t n, len;
+} lines;
+
+static void __attribute__((format(printf, 2, 3))) say(lines *l, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int k = vsnprintf(l->out + l->len, l->n - l->len, fmt, ap);
+    va_end(ap);
+    if (k > 0)
+        l->len = l->len + (size_t)k < l->n ? l->len + (size_t)k : l->n - 1;
+}
+
+/* What the list that lspci uses calls a card. */
+static void pci_name(unsigned vendor, unsigned device, char *out, size_t n)
+{
+    static const char *const lists[] = { "/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids", "/usr/share/pci.ids" };
+    char line[256], key[12];
+    FILE *f = NULL;
+    out[0] = 0;
+    for (size_t i = 0; !f && i < sizeof lists / sizeof *lists; i++)
+        f = fopen(lists[i], "re");
+    bool there = false;
+    while (f && fgets(line, sizeof line, f))
+    {
+        snprintf(key, sizeof key, there ? "\t%04x" : "%04x", there ? device : vendor);
+        if (there && line[0] != '\t' && line[0] != '#')
+            break;
+        if (strncmp(line, key, strlen(key)))
+            continue;
+        if (there)
+        {
+            snprintf(out, n, "%s", line + strlen(key) + strspn(line + strlen(key), " "));
+            out[strcspn(out, "\n")] = 0;
+            break;
+        }
+        there = true;
+    }
+    if (f)
+        fclose(f);
+}
+
+static void graphics_cards(lines *l)
+{
+    for (int i = 0; i < 16; i++)
+    {
+        char path[96], text[128], name[160], driver[64] = "?", target[256];
+        unsigned vendor, device;
+        snprintf(path, sizeof path, "/sys/class/drm/card%d/device/vendor", i);
+        line_of(path, text, sizeof text);
+        if (sscanf(text, "%x", &vendor) != 1)
+            continue;
+        snprintf(path, sizeof path, "/sys/class/drm/card%d/device/device", i);
+        line_of(path, text, sizeof text);
+        if (sscanf(text, "%x", &device) != 1)
+            continue;
+        pci_name(vendor, device, name, sizeof name);
+        snprintf(path, sizeof path, "/sys/class/drm/card%d/device/driver", i);
+        ssize_t k = readlink(path, target, sizeof target - 1);
+        if (k > 0)
+        {
+            target[k] = 0;
+            snprintf(driver, sizeof driver, "%.60s", strrchr(target, '/') ? strrchr(target, '/') + 1 : target);
+        }
+        snprintf(path, sizeof path, "/sys/class/drm/card%d/device/mem_info_vram_total", i);
+        line_of(path, text, sizeof text);
+        say(l, "Graphics: %s %s [%04x:%04x], kernel driver %s",
+            vendor == 0x10de ? "NVIDIA" : vendor == 0x1002 ? "AMD"
+                                      : vendor == 0x8086   ? "Intel"
+                                                           : "maker unknown",
+            name, vendor, device, driver);
+        if (*text)
+            say(l, ", %.1f GB", strtod(text, NULL) / 1073741824.);
+        if (vendor == 0x10de)
+        {
+            text_in("/proc/driver/nvidia/version", "Kernel Module", text, sizeof text);
+            say(l, ", version %.40s", *text ? text : "unknown");
+        }
+        say(l, "\n");
+        /* its monitors */
+        snprintf(path, sizeof path, "/sys/class/drm/card%d", i);
+        DIR *d = opendir(path);
+        for (struct dirent *e; d && (e = readdir(d));)
+        {
+            char at[400], mode[32];
+            if (strncmp(e->d_name, "card", 4))
+                continue;
+            snprintf(at, sizeof at, "%s/%s/status", path, e->d_name);
+            line_of(at, text, sizeof text);
+            if (strcmp(text, "connected"))
+                continue;
+            snprintf(at, sizeof at, "%s/%s/modes", path, e->d_name);
+            line_of(at, mode, sizeof mode);
+            const char *plug = strchr(e->d_name, '-');
+            say(l, "Monitor: %s on card %d, up to %s\n", plug ? plug + 1 : e->d_name, i, *mode ? mode : "?");
+        }
+        if (d)
+            closedir(d);
+    }
+}
+
+static const char *env(const char *name)
+{
+    const char *v = getenv(name);
+    return v && *v ? v : "?";
+}
+
+void cb_computer(char *out, size_t n)
+{
+    char a[160], b[160], c[160], path[96];
+    lines l = { out, n, 0 };
+    struct utsname u = { 0 };
+    out[0] = 0;
+    uname(&u);
+    text_in("/etc/os-release", "PRETTY_NAME=", a, sizeof a);
+    a[strcspn(a, "\"") ? strcspn(a, "\"") : strlen(a)] = 0;
+    say(&l, "System: %s, %s %s, %s\n", *a == '"' ? strtok(a, "\"") : a, u.sysname, u.release, u.machine);
+    say(&l, "Desktop: %s %s, %s", env("XDG_CURRENT_DESKTOP"), getenv("KDE_SESSION_VERSION") ? getenv("KDE_SESSION_VERSION") : "",
+        env("XDG_SESSION_TYPE"));
+#ifdef __GLIBC__
+    say(&l, "; glibc %s", gnu_get_libc_version());
+#endif
+    say(&l, "\n");
+
+    text_in("/proc/cpuinfo", "model name", a, sizeof a);
+    text_in("/proc/cpuinfo", "cpu cores", b, sizeof b);
+    say(&l, "Processor: %s, %s cores, %ld threads", *a ? a : u.machine, *b ? b : "?", sysconf(_SC_NPROCESSORS_ONLN));
+    char seen[512] = "";
+    for (int cpu = 0; cpu < 1024; cpu++)
+    { /* its L3 caches; two of them may differ */
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cache/index3/shared_cpu_list", cpu);
+        line_of(path, a, sizeof a);
+        if (!*a)
+            break;
+        if (strtol(a, NULL, 10) != cpu)
+            continue;
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cache/index3/size", cpu);
+        line_of(path, b, sizeof b);
+        size_t k = strlen(seen);
+        snprintf(seen + k, sizeof seen - k, "%s%ld MB for %.60s", k ? ", " : "", strtol(b, NULL, 10) >> 10, a);
+    }
+    line_of("/sys/devices/system/cpu/cpu0/cpufreq/scaling_driver", a, sizeof a);
+    line_of("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", b, sizeof b);
+    say(&l, "%s%s%s%s%s%s\n", *seen ? "; L3 cache " : "", seen, *a ? "; " : "", a, *b ? " " : "", b);
+
+    cb_load m;
+    cb_load_now(&m);
+    say(&l, "Memory: %.1f GB, %.1f GB free; swap %.1f GB, %.1f GB free\n", (double)m.total / 1e9, (double)m.free / 1e9,
+        (double)m.swap_total / 1e9, (double)m.swap_free / 1e9);
+    line_of("/sys/class/dmi/id/board_vendor", a, sizeof a);
+    line_of("/sys/class/dmi/id/board_name", b, sizeof b);
+    line_of("/sys/class/dmi/id/bios_version", c, sizeof c);
+    if (*a || *b)
+        say(&l, "Mainboard: %s %s, BIOS %s%s\n", a, b, c, cb_exists("/sys/class/power_supply/BAT0") || cb_exists("/sys/class/power_supply/BAT1") ? "; it has a battery" : "");
+    graphics_cards(&l);
+}
+
+void cb_system_trouble(char *out, size_t n)
+{
+    int64_t killed = number_in("/proc/vmstat", "oom_kill");
+    out[0] = 0;
+    if (killed)
+        snprintf(out, n, "Linux ended %lld program(s) since the computer was started, as memory ran out\n", (long long)killed);
 }

@@ -411,7 +411,7 @@ static void on_state(void *ud, enum pw_stream_state old, enum pw_stream_state st
 {
     track *t = ud;
     const char *name = t->a->cfg->tracks[t->index].name;
-    LOGD("track %s: %s", name, pw_stream_state_as_string(state));
+    LOGN("track %s: %s", name, pw_stream_state_as_string(state));
     /* The track goes silent and the rest carries on. The session manager keeps
      * retrying, for instance until a microphone is plugged in. */
     if (state == PW_STREAM_STATE_ERROR && !t->warned)

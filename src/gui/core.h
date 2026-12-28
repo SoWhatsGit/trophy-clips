@@ -5,6 +5,7 @@
 extern "C"
 {
 #include "core/config.h"
+#include "core/diary.h"
 #include "core/hotkey.h"
 #include "core/ipc.h"
 #include "core/name.h"
@@ -27,7 +28,10 @@ template <size_t N> void setText(char (&out)[N], const QString &s)
 QString configPath();
 QString recorderLogPath();
 QString recorderProgram(); // TROPHY_RECORDER, for tests, is another one
-QString problemReport();   // what somebody who helps needs to know, without names
+// What somebody who helps needs to know, without names. window: what it shows; recorder: what
+// that tells of itself
+QString problemReport(const QString &window = QString(), const QString &recorder = QString());
+QString saveReport(const QString &text, const QString &dir, QString *error); // the file's path, or empty
 QString withoutNames(QString text, const QString &home, const QString &user);
 QString shareProgram(); // empty: not installed
 QString revealPath();   // when this file appears, the window shows itself

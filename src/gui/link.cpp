@@ -40,6 +40,7 @@ void Link::poll()
     s.running = r >= 0;
     if (r == 0)
     {
+        s.all = text.trimmed();
         QHash<QString, QString> f;
         for (const QString &line : text.split('\n'))
             f.insert(line.section('=', 0, 0), line.section('=', 1));

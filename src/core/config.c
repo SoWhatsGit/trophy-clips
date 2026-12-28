@@ -317,40 +317,51 @@ int cb_config_load(cb_config *c, const char *path, int optional, char *err, size
     return 0;
 }
 
-int cb_config_write(const cb_config *c, const char *path, char *err, size_t errn)
+size_t cb_config_text(const cb_config *c, char *out, size_t n)
 {
     static const char *const sources[] = { "desktop", "mic", "app", "rest", "", "pool" };
-    char tmp[1024];
-    if (snprintf(tmp, sizeof tmp, "%s.new", path) >= (int)sizeof tmp)
-        FAIL("%s: name too long", path);
-    FILE *f = fopen(tmp, "wb");
-    if (!f)
-        FAIL("%s: %s", tmp, strerror(errno));
-    fprintf(f, "# Trophy settings; `trophy-clips help` explains them\n"
-               "seconds = %d\nmax_mb = %d\ncodec = %s\nencoder = %s\nfps = %d\nbitrate = %d\n"
-               "light = %d\nkeyint = %d\ncursor = %d\naudio_codec = %s\naudio_bitrate = %d\n",
-            c->seconds, c->max_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->light, c->keyint,
-            c->cursor, c->audio_codec, c->audio_kbps);
-    fprintf(f, "save_codec = %s\nsave_quality = %s\nsave_effort = %s\nsave_passes = %d\n"
-               "save_mb = %d\ndiscard = %d\n"
-               "shortcut = %s\ndir = %s\ncontainer = %s\n",
-            c->save_codec, c->save_quality,
-            c->save_effort, c->save_passes, c->save_mb, c->discard, *c->shortcut ? c->shortcut : "none", c->dir, c->container);
-    fprintf(f, "name = %s\ngame_folders = %s\n", c->name, c->game_folders);
-    fprintf(f, "capture = %s\n", c->capture);
+    size_t len = 0;
+#define ADD(...) len += (size_t)snprintf(len < n ? out + len : NULL, len < n ? n - len : 0, __VA_ARGS__)
+    ADD("# Trophy settings; `trophy-clips help` explains them\n"
+        "seconds = %d\nmax_mb = %d\ncodec = %s\nencoder = %s\nfps = %d\nbitrate = %d\n"
+        "light = %d\nkeyint = %d\ncursor = %d\naudio_codec = %s\naudio_bitrate = %d\n",
+        c->seconds, c->max_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->light, c->keyint,
+        c->cursor, c->audio_codec, c->audio_kbps);
+    ADD("save_codec = %s\nsave_quality = %s\nsave_effort = %s\nsave_passes = %d\n"
+        "save_mb = %d\ndiscard = %d\n"
+        "shortcut = %s\ndir = %s\ncontainer = %s\n",
+        c->save_codec, c->save_quality,
+        c->save_effort, c->save_passes, c->save_mb, c->discard, *c->shortcut ? c->shortcut : "none", c->dir, c->container);
+    ADD("name = %s\ngame_folders = %s\n", c->name, c->game_folders);
+    ADD("capture = %s\n", c->capture);
     if (strcmp(c->nvidia, usual_nvidia)) /* so that the next version decides */
-        fprintf(f, "nvidia = %s\n", c->nvidia);
+        ADD("nvidia = %s\n", c->nvidia);
     if (*c->monitor)
-        fprintf(f, "monitor = %s\n", c->monitor);
+        ADD("monitor = %s\n", c->monitor);
     if (*c->pw_target)
-        fprintf(f, "pw_target = %s\n", c->pw_target);
-    fprintf(f, "audio = %s\n", c->single ? "single" : "multi");
+        ADD("pw_target = %s\n", c->pw_target);
+    ADD("audio = %s\n", c->single ? "single" : "multi");
     for (int i = 0; i < c->n_extra; i++)
     {
         const cb_track_cfg *t = &c->extra[i];
-        fprintf(f, "track = %s=%s%s%s\n", t->name, sources[t->source], *t->match ? ":" : "",
-                t->match);
+        ADD("track = %s=%s%s%s\n", t->name, sources[t->source], *t->match ? ":" : "",
+            t->match);
     }
+#undef ADD
+    return len;
+}
+
+int cb_config_write(const cb_config *c, const char *path, char *err, size_t errn)
+{
+    char tmp[1024], text[8192];
+    if (snprintf(tmp, sizeof tmp, "%s.new", path) >= (int)sizeof tmp)
+        FAIL("%s: name too long", path);
+    if (cb_config_text(c, text, sizeof text) >= sizeof text)
+        FAIL("could not write %s", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f)
+        FAIL("%s: %s", tmp, strerror(errno));
+    fputs(text, f);
     int bad = ferror(f);
     if (fclose(f) || bad || cb_replace_file(tmp, path))
     {

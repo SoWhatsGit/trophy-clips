@@ -145,7 +145,7 @@ static void on_state(void *ud, enum pw_stream_state old, enum pw_stream_state st
                      const char *error)
 {
     cb_pw_video *v = ud;
-    LOGD("video stream: %s", pw_stream_state_as_string(state));
+    LOGN("video stream: %s", pw_stream_state_as_string(state));
     if (v->stopping)
         return;
     if (state == PW_STREAM_STATE_ERROR)
@@ -179,7 +179,7 @@ static void on_param(void *ud, uint32_t id, const struct spa_pod *param)
         cb_reader_use(v->reader, false);
     }
     v->on_gpu = v->reader && v->info.flags & SPA_VIDEO_FLAG_MODIFIER;
-    LOGD("video format %ux%u, %s, %s", v->info.size.width, v->info.size.height,
+    LOGN("video format %ux%u, %s, %s", v->info.size.width, v->info.size.height,
          av_get_pix_fmt_name(v->fmt), v->on_gpu ? "on the GPU" : "in memory");
 
     uint8_t buf[1024];

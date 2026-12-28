@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The parts of os.h that need no operating system. */
+#include "core/diary.h"
 #include "core/ipc.h"
 #include "core/os.h"
 
@@ -13,25 +14,42 @@ int cb_log_level = CB_INFO;
 
 void cb_log(int level, const char *fmt, ...)
 {
-    static const char *tag[] = { "error: ", "warning: ", "", "debug: " };
-    if (level > cb_log_level)
+    static const char *tag[] = { "error: ", "warning: ", "", "", "debug: " };
+    if (level > cb_log_level && level > CB_NOTE)
         return;
     char line[1024];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
-    fprintf(stderr, "%s%s\n", tag[level], line);
+    if (level <= CB_NOTE)
+        cb_diary_write(level, line);
+    if (level <= cb_log_level)
+        fprintf(stderr, "%s%s\n", tag[level], line);
+}
+
+static void local(time_t at, struct tm *t)
+{
+#ifdef _WIN32
+    localtime_s(t, &at);
+#else
+    localtime_r(&at, t);
+#endif
 }
 
 void cb_local_time(struct tm *t)
 {
-    time_t now = time(NULL);
-#ifdef _WIN32
-    localtime_s(t, &now);
-#else
-    localtime_r(&now, t);
-#endif
+    local(time(NULL), t);
+}
+
+int cb_stamp(char *out, size_t n)
+{
+    struct timespec ts;
+    struct tm t;
+    timespec_get(&ts, TIME_UTC);
+    local(ts.tv_sec, &t);
+    strftime(out, n, "%Y-%m-%d %H:%M:%S", &t);
+    return (int)(ts.tv_nsec / 1000000);
 }
 
 const char *cb_strcasestr(const char *hay, const char *needle)

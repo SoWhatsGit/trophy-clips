@@ -47,11 +47,15 @@ int main(int argc, char **argv)
     }
     QFile::remove(revealPath());
     QFile::remove(quitPath());
+    cb_diary_open("window", false);
+    LOGN("Trophy " TROPHY_VERSION " opens%s", app.arguments().contains("--background") ? " in the tray" : "");
     Copies copies; // keeps them until Trophy quits
     Window w;
     if (app.arguments().contains("--background"))
         w.startOrStop();
     else
         w.show();
-    return app.exec();
+    int r = app.exec();
+    LOGN("Trophy closes");
+    return r;
 }

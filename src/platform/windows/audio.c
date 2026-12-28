@@ -532,12 +532,12 @@ static void follow_device(cb_win_audio *a, int track, kind k)
         HRESULT r = open_device(a, &s, dev);
         if (SUCCEEDED(r))
         {
-            LOGD("track %s: %s opened", a->cfg->tracks[track].name, k == SPEAKERS ? "output" : "input");
+            LOGN("track %s: %s opened", a->cfg->tracks[track].name, k == SPEAKERS ? "output" : "input");
             add_source(a, &s);
         }
         else
         {
-            LOGD("track %s: error 0x%08lx", a->cfg->tracks[track].name, r);
+            LOGN("track %s: error 0x%08lx", a->cfg->tracks[track].name, r);
             close_source(&s);
         }
     }

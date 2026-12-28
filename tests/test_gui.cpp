@@ -413,11 +413,48 @@ private slots:
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write(("the screen is on Some GPU\r\nerror: no space in " + QDir::homePath() + "/Videos\r\n").toUtf8());
         f.close();
-        QString r = problemReport();
-        QVERIFY(r.startsWith("Trophy "));
+        // An evening: a clip that worked, one that waited, and then the computer went off.
+        static const char evening[] =
+            "2026-12-28 20:00:00.000 recorder: Trophy 0.1.5 starts recording\n"
+            "2026-12-28 20:00:00.100 recorder: reading frames from Some Card (some driver), OpenGL ES 3.2\n"
+            "2026-12-28 20:00:30.000 recorder: memory: Trophy has 2.1 GB, 0.0 of it swapped out (1.5 recorded, 0.0 in 0 clips being saved or waiting); 20.0 of 32.0 GB free, swap 8.0 of 8.0 GB free\n"
+            "2026-12-28 20:00:30.000 recorder: work: 120.0 frames a second, 118.5 of them new, 3 left out so far, the slowest took 9 ms; processor: Trophy 0.12 threads, all programs 40%; 512.0 GB free for clips\n"
+            "2026-12-28 20:10:00.000 recorder: clip 1: asked for; 60.5 s, 1500 MB in memory, at most 100 MB as a file; 0 before it; cutting took 3 ms; called 'Some Game' in 'Some Game'\n"
+            "2026-12-28 20:10:00.100 recorder: clip 1: it is its turn after 0.1 s; 0 more waiting; 8 threads for it\n"
+            "2026-12-28 20:10:09.000 recorder: try 1: libx265, crf 23, preset medium, at most 99.0 MB, decoding on the processor; 280 s left of 300\n"
+            "2026-12-28 20:10:20.000 recorder: clip 2: asked for; 20.0 s, 500 MB in memory, at most 0 MB as a file; 1 before it; cutting took 3 ms; called 'Some Game' in 'Some Game'\n"
+            "2026-12-28 20:12:00.000 recorder: saved HOME/Videos/a.mp4: 98.7 MB, from 1500.0 MB in memory, in 119.0 s\n"
+            "2026-12-28 20:12:00.100 recorder: clip 1: finished after 119.9 s of work, 120.0 s after it was asked for; giving back its memory took 90 ms\n"
+            "2026-12-28 20:12:00.100 recorder: clip 2: it is its turn after 100.1 s; 0 more waiting; 8 threads for it\n"
+            "2026-12-28 20:12:01.000 recorder: warning: fell behind; skipped 3 frames\n"
+            "2026-12-28 20:12:05.000 recorder: warning: fell behind; skipped 30 frames\n"
+            "2026-12-28 20:12:06.000 recorder: error: crashed: signal 11 (bad memory) at (nil), in the thread save\n"
+            "trophy-clips(+0x834e) [0x560f20c4634e]\n";
+        char diary[600];
+        cb_diary_path(diary, sizeof diary, false);
+        QFile e(QString::fromUtf8(diary));
+        QVERIFY(e.open(QIODevice::WriteOnly));
+        e.write(QByteArray(evening).replace("HOME", QDir::homePath().toUtf8()));
+        e.close();
+        QString r = problemReport("window text", "buffered_seconds=3\ndir=/secret/place\njobs=1 done"), why;
+        r.replace(QRegularExpression(" +"), " ");
+        QVERIFY(r.startsWith("TROPHY REPORT"));
+        for (const char *title : { "THIS COMPUTER", "WHAT THE RECORDER USES", "RIGHT NOW", "WHAT WENT WRONG", "CLIPS", "MEMORY AND WORK", "SETTINGS", "WHAT HAPPENED" })
+            QVERIFY2(r.contains(QString("====\n") + title), title);
+        QVERIFY(r.contains("\nProcessor: ") && r.contains("window text") && r.contains("jobs=1 done"));
+        QVERIFY(r.contains("====\nreading frames from Some Card"));
+        QVERIFY(r.contains("\n1 2026-12-28 20:10:00 60.5 s 1500 MB 100 MB 0 0.1 s 119.9 s 1 98.7 MB finished Some Game\n"));
+        QVERIFY(r.contains("\n2 2026-12-28 20:10:20 20.0 s 500 MB none 1 100.1 s 0 not finished Some Game\n"));
+        QVERIFY(r.contains("\n2026-12-28 20:00:30 2.1 0.0 1.5 0.0 0 20.0 8.0 120.0 118.5 3 9 0.12 40 512.0"));
+        QVERIFY(r.contains("fell behind; skipped 3 frames (2 times, until 2026-12-28 20:12:05)"));
+        QVERIFY(r.contains("error: crashed: signal 11 (bad memory) at (nil), in the thread save\n trophy-clips(+0x834e)"));
         QVERIFY(r.contains("Some GPU\nerror: no space in ~/Videos"));
-        QVERIFY(!r.contains(QDir::homePath()) && !r.contains("dir ="));
+        QVERIFY(!r.contains(QDir::homePath()) && !r.contains("secret") && r.contains("dir = (left out)"));
+        QString path = saveReport(r, m_dir.path() + "/Documents", &why);
+        QVERIFY2(path.endsWith(".log") && QFileInfo(path).size() > 1000, qPrintable(why));
+        QVERIFY(saveReport(r, path + "/x", &why).isEmpty() && !why.isEmpty());
         QFile::remove(recorderLogPath());
+        QFile::remove(QString::fromUtf8(diary));
     }
 
     void windowWithoutRecorder()

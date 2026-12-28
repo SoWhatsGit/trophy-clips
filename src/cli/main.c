@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "core/diary.h"
+#include "core/health.h"
 #include "core/ipc.h"
 #include "core/os.h"
 #include "core/recorder.h"
@@ -9,6 +11,7 @@
 
 #include <getopt.h>
 #include <libavutil/log.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -203,9 +206,10 @@ typedef struct
     bool quit;
 } app;
 
-static int save(app *a, cb_save_opts *o, char *err, size_t n)
+static int save(app *a, cb_save_opts *o, const char *who, char *err, size_t n)
 {
     char why[768];
+    LOGN("%s wants a clip: %d seconds (0: all), at most %d MB (0: as set, -1: any)", who, o->seconds, o->max_mb);
     cb_pool games = { 0 };
     if (cb_pool_load(&games, CB_GAME_POOL, why, sizeof why))
         LOGW("%s", why);
@@ -223,7 +227,7 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
     { /* save [seconds [max_mb]] */
         cb_save_opts o = { 0 };
         sscanf(req + 4, "%d %d", &o.seconds, &o.max_mb);
-        int id = save(a, &o, text, sizeof text);
+        int id = save(a, &o, "the window or a command", text, sizeof text);
         if (id < 0)
             snprintf(reply, n, "err %s\n", text);
         else
@@ -255,8 +259,22 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
             k += snprintf(reply + k, n - k, "%s%s", i ? "," : "", a->cfg->tracks[i].name);
         cb_shortcut_keys(a->keys, text, sizeof text);
         if (k < (int)n)
-            snprintf(reply + k, n - k, "\nsaving=%d\ntrouble=%s\nshortcut=%s\ndir=%s\n",
-                     cb_recorder_saving(a->rec), s.trouble, text, a->cfg->dir);
+            k += snprintf(reply + k, n - k, "\nsaving=%d\nsaving_mb=%.1f\ntrouble=%s\nshortcut=%s\ndir=%s\njobs=",
+                          s.saving, (double)s.saving_bytes / 1048576, s.trouble, text, a->cfg->dir);
+        const int first = s.last_id > 8 ? s.last_id - 7 : 1;
+        for (int id = first; id <= s.last_id && k < (int)n; id++)
+        {
+            static const char *const states[] = { "unknown", "waiting", "running", "done", "failed" };
+            int pct;
+            cb_save_state state = cb_recorder_save_state(a->rec, id, &pct, text, sizeof text);
+            k += snprintf(reply + k, n - k, "%s%d %s", id > first ? ", " : "", id, states[state]);
+            if (state == CB_SAVE_RUNNING && k < (int)n)
+                k += snprintf(reply + k, n - k, " %d%%", pct);
+        }
+        cb_load l;
+        cb_load_now(&l);
+        if (k < (int)n)
+            snprintf(reply + k, n - k, "\nmemory_mb=%.0f\nswapped_mb=%.0f\n", (double)l.mine / 1048576, (double)l.mine_swapped / 1048576);
     }
     else if (!strcmp(req, "reload-pools"))
     {
@@ -265,6 +283,7 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
     }
     else if (!strcmp(req, "stop"))
     {
+        LOGN("asked to stop");
         a->quit = true;
         snprintf(reply, n, "ok\n");
     }
@@ -393,13 +412,55 @@ static void trial_step(trial *t)
 }
 #endif
 
+/* What FFmpeg has to say is for the diary too. */
+static void on_av_log(void *about, int level, const char *fmt, va_list ap)
+{
+    static _Thread_local int prefix = 1;
+    char line[900];
+    va_list again;
+    if (level > av_log_get_level())
+        return;
+    va_copy(again, ap);
+    av_log_default_callback(about, level, fmt, ap);
+    av_log_format_line2(about, level, fmt, again, line, sizeof line, &prefix);
+    va_end(again);
+    line[strcspn(line, "\r\n")] = 0;
+    if (*line)
+        cb_diary_write(CB_NOTE, line);
+}
+
+/* All settings on a few lines, but not where the clips go. */
+static void note_settings(const cb_config *cfg)
+{
+    char text[8192], line[900] = "";
+    cb_config_text(cfg, text, sizeof text);
+    char *rest = text, *one;
+    while ((one = strtok_r(rest, "\n", &rest)))
+    {
+        if (*one == '#' || !strncmp(one, "dir =", 5))
+            continue;
+        size_t k = strlen(line);
+        if (k + strlen(one) + 3 >= sizeof line)
+        {
+            LOGN("settings: %s", line);
+            line[0] = 0;
+            k = 0;
+        }
+        snprintf(line + k, sizeof line - k, "%s%s", k ? "; " : "", one);
+    }
+    LOGN("settings: %s", line);
+    LOGN("recording at %d kbit/s into at most %zu MB; FFmpeg %s", cb_config_video_kbps(cfg), cb_config_max_bytes(cfg) >> 20, av_version_info());
+}
+
 static int cmd_run(int argc, char **argv)
 {
     cb_config cfg;
     char err[512] = "";
+    cb_diary_open("recorder", true);
     int r = load_config(&cfg, argc, argv);
     if (r)
         return r - 1;
+    av_log_set_callback(on_av_log);
     if (cb_log_level < CB_DEBUG)
         av_log_set_level(AV_LOG_ERROR);
 
@@ -411,6 +472,8 @@ static int cmd_run(int argc, char **argv)
         LOGE("%s", err);
         return 1;
     }
+    cb_diary_begin();
+    note_settings(&cfg);
 #ifdef _WIN32
     trial t = { .a = &a };
     bool trying = !strcmp(cfg.nvidia, "try");
@@ -419,6 +482,7 @@ static int cmd_run(int argc, char **argv)
         cb_trial_path(t.path, sizeof t.path);
         t.fresh = cb_trial_turn(t.path);
         strcpy(cfg.nvidia, t.fresh ? "d3d11" : "cuda");
+        LOGN("NVENC gets its frames through %s this time", cfg.nvidia);
     }
 #else
     if (!strcmp(cfg.nvidia, "try"))
@@ -429,11 +493,13 @@ static int cmd_run(int argc, char **argv)
     if (!cap)
     {
         LOGE("%s", *err ? err : "out of memory");
+        cb_diary_end();
         cb_recorder_free(&a.rec);
         cb_ipc_close(lfd);
         return 1;
     }
     a.cap = cap;
+    cb_health *health = cb_health_start(a.rec, cfg.dir);
     cb_events_init();
     a.keys = cb_shortcut_start(cfg.shortcut);
     while (!a.quit && !cb_recorder_failed(a.rec))
@@ -443,9 +509,12 @@ static int cmd_run(int argc, char **argv)
         if (ev & CB_EV_CLIENT)
             cb_ipc_serve(lfd, on_request, &a);
         if (ev & CB_EV_QUIT)
+        {
             a.quit = true;
-        if ((ev & CB_EV_SAVE) && save(&a, &(cb_save_opts){ 0 }, out, sizeof out) < 0)
-            LOGE("%s", out);
+            LOGN("the system or a terminal ended Trophy");
+        }
+        if (ev & CB_EV_SAVE)
+            save(&a, &(cb_save_opts){ 0 }, "the shortcut", out, sizeof out);
 #ifdef _WIN32
         if (trying)
             trial_step(&t);
@@ -459,11 +528,19 @@ static int cmd_run(int argc, char **argv)
     cb_shortcut_stop(&a.keys);
     cb_capture_stop(&cap);
     if (cb_recorder_saving(a.rec))
+    {
         LOGI("finishing the clip that is being saved");
+        LOGN("%d clips to finish before Trophy ends", cb_recorder_saving(a.rec));
+    }
+    cb_recorder_finish(a.rec);
+    cb_health_stop(&health);
     cb_recorder_free(&a.rec);
     cb_ipc_close(lfd);
     if (!failed)
         LOGI("stopped"); /* as wanted: the window looks for this, or starts us again */
+    else
+        LOGN("recording could not go on");
+    cb_diary_end();
     return failed;
 }
 

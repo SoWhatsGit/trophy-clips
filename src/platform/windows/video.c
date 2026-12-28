@@ -426,7 +426,7 @@ static void *video_thread(void *arg)
         r = v->dup ? dup_next(v) : dup_open(v);
         if (SUCCEEDED(r))
             continue;
-        LOGD("screen capture interrupted: 0x%08lx", r);
+        LOGN("screen capture interrupted: 0x%08lx", r);
         dup_close(v);
         if (transient(r))
         {

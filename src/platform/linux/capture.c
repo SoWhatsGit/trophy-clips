@@ -59,6 +59,7 @@ static const struct pw_core_events core_events = {
 static cb_capture *open_pipewire(cb_recorder *rec, char *err, size_t errn)
 {
     pw_init(NULL, NULL);
+    LOGN("PipeWire %s", pw_get_library_version());
     cb_capture *c = calloc(1, sizeof *c);
     if (!c)
         return NULL;

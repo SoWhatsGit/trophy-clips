@@ -12,6 +12,7 @@ struct Status
     int seconds = 0, width = 0, height = 0;
     QString encoder, shortcut;
     QString trouble; // what keeps a clip from being written
+    QString all;     // everything the recorder told, for a report
 };
 Q_DECLARE_METATYPE(Status)
 

@@ -792,6 +792,7 @@ void SettingsDialog::accept()
         m_error->show();
         return;
     }
+    LOGN("the settings were changed");
     if (m_login->isChecked() != startsAtLogin() && !setStartsAtLogin(m_login->isChecked()))
     {
         m_error->setText(tr("Saved, but starting at login could not be changed."));

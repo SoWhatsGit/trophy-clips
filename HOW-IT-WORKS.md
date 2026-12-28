@@ -246,6 +246,48 @@ flowchart LR
 
 Your clip itself is never changed.
 
+## 6. When something goes wrong
+
+Trophy keeps a diary on your computer, all the time, because most problems happen once, in the middle of a
+game, and nobody can say later what happened. Nothing of it is sent until you send it.
+
+```mermaid
+flowchart LR
+    R["The recorder:<br/>every clip, encoder,<br/>lost frames, errors"] --> D[("The diary<br/>on the drive")]
+    W["The windows:<br/>what was pressed,<br/>what failed"] --> D
+    H["A look every 2 seconds:<br/>memory, processor, drive,<br/>is it still recording?"] --> D
+    X["A crash:<br/>where in the program"] --> D
+    D --> S(["Save report"])
+    P["Your computer: processor,<br/>graphics cards, drivers,<br/>blue screens on Windows"] --> S
+    S --> F["One .log file<br/>in your Documents"]
+
+    classDef you fill:#f6c945,stroke:#8a6d00,color:#1b1b1b
+    classDef done fill:#8fdc9a,stroke:#2b7a38,color:#1b1b1b
+    class S you
+    class F done
+```
+
+If the computer goes off or Trophy is ended by force, the diary stops in the middle. The next start sees that and
+notes when it was last heard of, and how much memory it had then.
+
+<details>
+<summary><b>For the curious</b></summary>
+
+* **On the drive**, not only in the system's memory: it is written through within 2 seconds, so that a blue screen
+  leaves the lines before it.
+* **Memory and load** are written down every 10 minutes, every minute while clips are being saved, and at once
+  when memory grows by a quarter and more than 1 GB.
+* **Warnings** come when less than 7% of the computer's memory is free, when Trophy has more than 8 GB
+  that its recordings do not explain, when less than 2 GB are free for clips, and when no frame was
+  recorded for 5 seconds.
+* **In the report** each clip is a line: when it was asked for, how many were before it, how long it waited and
+  worked, how many tries it took, how large it became, and how it ended.
+* **Left out** are your name, the folder for clips in the settings, links of shared clips, serial numbers, and titles of
+  windows that are no games. The names of games and clips are in it.
+* The diary takes 4 MB at most: two files, of which the older one is replaced.
+
+</details>
+
 ## Where this is in the code
 
 | Step | Files in `src/` |
@@ -258,3 +300,4 @@ Your clip itself is never changed.
 | Writing files | `core/mux.c` |
 | Names | `core/name.c` |
 | Sharing | `share/` |
+| The diary and the report | `core/diary.c`, `core/health.c`, `gui/report.cpp` |

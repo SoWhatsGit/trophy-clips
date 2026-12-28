@@ -94,7 +94,7 @@ cb_reader *cb_reader_open(const char *node, cb_recorder *rec)
     glGenFramebuffers(1, &r->fbo);
     for (int i = 0; i < CB_READER_SLOTS; i++)
         glGenBuffers(1, &r->slot[i].pbo);
-    LOGD("reading pictures from %s", (const char *)glGetString(GL_RENDERER));
+    LOGN("reading frames from %s, %s", (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION));
     return r;
 fail:
     cb_reader_free(&r);

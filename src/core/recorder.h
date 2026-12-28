@@ -19,6 +19,9 @@ typedef struct
     bool d3d11;          /* it is NVENC, without CUDA */
     int width, height;
     int64_t frames, repeated, dropped;
+    int last_id; /* of a save */
+    int saving;  /* clips, also waiting ones, and what was recorded of them */
+    int64_t saving_bytes;
     char trouble[600]; /* why a clip is still waiting to be written, or empty */
 } cb_status;
 
@@ -50,6 +53,10 @@ cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char
 /* Saves not finished yet. cb_recorder_free waits for them. */
 int cb_recorder_saving(cb_recorder *r);
 void cb_recorder_status(cb_recorder *r, cb_status *s);
+/* The longest that encoding a frame took since this was asked before, in ms. */
+int cb_recorder_slowest(cb_recorder *r);
+/* Once capturing has stopped: waits until all clips are written. */
+void cb_recorder_finish(cb_recorder *r);
 /* Decodes the last two seconds in memory on the processor, which takes about as long. How
  * many pictures are bad, or -1 if there is nothing to decode. An encoder may write garbage
  * without a word. */

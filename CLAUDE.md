@@ -17,20 +17,29 @@ Take out what is done.
    says what took long ("fell behind").
 2. Waiting clips stay in memory, up to 8 with up to `max_mb` each, and nothing looks at the sum: 34 GB
    with 8 of them, and 4 GB of the system's memory in swap. The mouse felt off in Quake Champions with 7 or
-   8 waiting, not with 2 or 3. Ideas: keep them on the drive; record no more than
-   `cb_config_plenty_kbps`. The other possible cause is dealt with in 0.1.4 (`spare_part`), but not tried
+   8 waiting, not with 2 or 3. Planned for v0.2.0: the recording of a waiting clip goes to a file on the
+   drive, and is deleted when the clip is done or Trophy starts again. Not in `/tmp`, which is memory on many
+   Linux systems, but in the cache folder or next to the clips. Also: record no more than `cb_config_plenty_kbps`. The other possible cause is dealt with in 0.1.4 (`spare_part`), but not tried
    with a game: measure the worst 1% of a thread like a game's main one, as averages do not show it.
 3. The NVIDIA test version, `trophy-clips-setup-VERSION-nvidia-test.exe`: it hands frames to NVENC
    through Direct3D 11 every other time it starts, not CUDA (see "On a busy NVIDIA GPU" below), and
    measures games meanwhile. The people who get it are not technical and cannot be asked to test
-   anything: they play, and once send what "Copy report" gives. Wait for those. If that goes well, it
+   anything: they play, and once send the file that "Save report" makes. Wait for those. If that goes well, it
    becomes the normal way.
 4. For v0.2.0:
    * A sound when a clip is saved, another when that failed or was refused: in a game nobody sees
      the window. Just play them: that the mix has them too is fine (decided), and no other track does.
    * Frames stay on the graphics card all the way to the encoder, no copy to memory and back. Then
      measure again, also a game's average and worst 1% of frames with Trophy off and on.
-5. Never seen on real hardware: a real desktop's shared screen (`capture = portal`), HDR, and the
+5. While Trophy finishes clips after "stop", it answers nobody: `trophy-clips status` hangs and the window
+   looks stuck, for minutes with several clips. It should go on answering, and the window say what it waits for.
+6. Later, wished for by the user:
+   * macOS, perhaps v0.3.0, rather sooner than later: ScreenCaptureKit for the screen and the sound of
+     programs, VideoToolbox to encode. Building it needs a Mac or a cloud one.
+   * Trophy on Windows updates itself, once the repository is public: GitHub tells the newest release
+     without an account, and the installer already asks a running Trophy to quit. Never during a game or with
+     clips waiting; check a signature with a key of ours that is not on GitHub.
+7. Never seen on real hardware: a real desktop's shared screen (`capture = portal`), HDR, and the
    Windows code since 0.1.3. On other computers than the 7950X3D: how long saving takes.
 
 Numbers to compare with, all on the 7950X3D with an RX 9070:
@@ -199,6 +208,16 @@ it would tear apart are between `clang-format off` and `on`.
 * D-Bus tokens allow no hyphens: `trophy`, not `trophy-clips`.
 * A new config key goes into `config.c` (set, write, defaults), the CLI's help
   and option list, and `test_core.c`. The GUI shows only what people choose.
+
+* `diary.log` is what people send ("Save report", `report.cpp`), as most bugs cannot be reproduced here: what one
+  would ask them has to be in it. So a new feature gets its `LOGN` lines: what it was asked, what it chose and why,
+  how long it took, how it ended. `LOGN` is only for the diary, `LOGD` only for the terminal with `--verbose`. Never in there:
+  titles of windows that are no games, links of shared clips, names of other files, serial numbers.
+* `report.cpp` makes tables of the lines "clip N: ..." (`recorder.c`, `compress.c`) and "memory: ", "work: "
+  (`health.c`): change both, and the test `report` in `test_gui.cpp`.
+* Tests must not write the user's diary: give them their own `XDG_STATE_HOME`, which has to be absolute.
+* A crash in a report on Windows is "trophy-clips.exe+0x1234": look it up with the files that `build.sh` keeps in
+  `build-win/symbols-VERSION`.
 
 ## Packages
 

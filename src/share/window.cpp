@@ -178,6 +178,7 @@ ShareWindow::ShareWindow()
         m_cutter.join();
         if (path.isEmpty())
         {
+            LOGW("a clip could not be cut or copied: %s", error.toUtf8().constData());
             setBusy(false);
             say(error);
         }
@@ -199,6 +200,7 @@ ShareWindow::ShareWindow()
     });
     connect(&m_upload, &Upload::failed, this, [this](const QString &why)
     {
+        LOGW("sending a clip failed: %s", why.toUtf8().constData());
         setBusy(false);
         say(tr("%1 You can try again.").arg(why));
     });
@@ -303,6 +305,7 @@ bool ShareWindow::open(const QString &path)
     QString why;
     if (!p->open(path, &why))
     {
+        LOGW("a video could not be opened: %s", why.toUtf8().constData());
         say(tr("%1: %2").arg(QFileInfo(path).fileName(), why));
         return false;
     }

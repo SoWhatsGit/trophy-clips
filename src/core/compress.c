@@ -494,7 +494,7 @@ static int sample(const cb_snapshot *in, const AVCodecContext *from, const vcode
     g->bytes = (whole / pieces * wholes + rest / (k - pieces) * ((double)pictures - wholes)) *
                ((double)all / n) / ((double)taken / k);
     g->secs = (double)pictures / k * (double)(cb_now_ns() - t) / 1e9;
-    LOGD("a sample with crf %d, preset %s: %.1f MB in %.0f s", crf, vc->preset[preset], g->bytes / 1e6, g->secs);
+    LOGN("a sample with crf %d, preset %s: %.1f MB in %.0f s", crf, vc->preset[preset], g->bytes / 1e6, g->secs);
     r = 1;
 done:
     plist_free(&l);
@@ -617,6 +617,8 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compres
          * Always stop if this would only make the recording larger. */
         bool last_resort = crf == vc->crf_max;
         int64_t limit = room && !last_resort ? FFMIN(room, vbytes) : vbytes;
+        LOGN("try %d: %s, crf %d, preset %s, at most %.1f MB, decoding on the %s; %.0f s left of %.0f", i + 1, vc->name, crf, vc->preset[preset],
+             (double)limit / 1e6, gpu ? "graphics card if it can" : "processor", o->passes ? 0. : LEFT, o->passes ? 0. : budget);
         r = compress_video(snap, st[0].enc, vc, crf, preset, limit, progress, &l, &x, &gpu);
         double took = (cb_now_ns() - t) / 1e9;
         if (r == AVERROR(EFBIG))

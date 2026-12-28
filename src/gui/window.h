@@ -48,7 +48,7 @@ private:
     void save();
     void quit();
     void reveal();
-    void copyReport();
+    void report();
     void readDefaults();
     void say(const QString &text, bool file = false);
     QString lastError() const;

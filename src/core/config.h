@@ -77,6 +77,8 @@ void cb_config_defaults(cb_config *c);
 /* Return 0, or -1 with a message in err. A missing file is not an error for
  * cb_config_load when `optional` is set. */
 int cb_config_load(cb_config *c, const char *path, int optional, char *err, size_t errn);
+/* As it would stand in the file. Returns the length it needs, like snprintf. */
+size_t cb_config_text(const cb_config *c, char *out, size_t n);
 /* Replaces the file. */
 int cb_config_write(const cb_config *c, const char *path, char *err, size_t errn);
 int cb_config_parse(cb_config *c, const char *text, char *err, size_t errn);

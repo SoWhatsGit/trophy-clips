@@ -721,6 +721,6 @@ int cb_clip_export(const cb_clip_cut *cut, char *err, size_t errn)
         encoder = SOFTWARE;
         r = export(cut, &encoder, err, errn);
     }
-    LOGD("copied with %s", h264_encoders[encoder].name);
+    LOGN("copied with %s", h264_encoders[encoder].name);
     return r;
 }

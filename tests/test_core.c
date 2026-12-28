@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Unit tests for the parts that need neither a GPU nor a desktop. */
 #include "core/config.h"
+#include "core/diary.h"
 #include "core/gpu.h"
 #include "core/hotkey.h"
 #include "core/name.h"
@@ -18,7 +19,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -517,6 +520,20 @@ static void test_events(void)
         CHECK(cb_events_wait(-1, 2000) == signals[i].event);
     }
     CHECK(cb_events_wait(-1, 0) == 0);
+#else
+    /* The computer is shut down. Without a display Wine has no windows. */
+    HWND w = NULL;
+    for (int i = 0; !w && i < 20; i++, Sleep(50))
+        w = FindWindowA("TrophyRecorder", NULL);
+    if (w)
+    {
+        PostMessageA(w, WM_ENDSESSION, TRUE, 0);
+        CHECK(cb_events_wait(-1, 2000) == CB_EV_QUIT);
+    }
+    else
+    {
+        puts("no windows here: not tried how a shutdown is heard of");
+    }
 #endif
     stop = true;
     cb_thread_join(t);
@@ -623,8 +640,145 @@ static void test_trial(void)
     remove(path);
 }
 
-int main(void)
+/* ---- the diary ---- */
+
+static char *diary(bool before)
 {
+    char path[600];
+    static char text[1 << 20];
+    cb_diary_path(path, sizeof path, before);
+    FILE *f = fopen(path, "rb");
+    text[f ? fread(text, 1, sizeof text - 1, f) : 0] = 0;
+    if (f)
+        fclose(f);
+    return text;
+}
+
+static int count(const char *text, const char *what)
+{
+    int n = 0;
+    while ((text = strstr(text, what)))
+    {
+        n++;
+        text++;
+    }
+    return n;
+}
+
+static void test_diary(const char *self)
+{
+    char path[600], line[400];
+#ifdef _WIN32
+    _putenv_s("TROPHY_HOME", "test_diary.tmp/trophy-clips");
+#else
+    setenv("XDG_STATE_HOME", "/proc/self/cwd/test_diary.tmp", 1);
+#endif
+    for (int i = 0; i < 2; i++)
+    {
+        cb_diary_path(path, sizeof path, i);
+        remove(path);
+    }
+    cb_diary_open("recorder", true);
+    LOGN("only for the diary");
+    LOGD("for nobody");
+    LOGW("two\nlines");
+    char *t = diary(false);
+    CHECK(strstr(t, " recorder: only for the diary\n") && strstr(t, " recorder: warning: two lines\n"));
+    CHECK(!strstr(t, "for nobody"));
+    int y, mo, d, h, mi, s, ms;
+    CHECK(sscanf(t, "%d-%d-%d %d:%d:%d.%d ", &y, &mo, &d, &h, &mi, &s, &ms) == 7 && t[23] == ' ');
+
+    /* the same again and again is one line; too many are left out, but no error */
+    for (int i = 0; i < 1000; i++)
+        LOGN("same");
+    for (int i = 0; i < 1000; i++)
+        LOGN("line %d", i);
+    cb_log_level = -1; /* nothing on the terminal */
+    LOGE("important");
+    cb_log_level = CB_INFO;
+    t = diary(false);
+    CHECK(count(t, ": same\n") == 1 && strstr(t, "(that 999 more times)\n"));
+    CHECK(count(t, ": line ") > 100 && count(t, ": line ") < 200 && strstr(t, "error: important\n"));
+    cb_diary_close();
+    LOGN("after the end");
+    CHECK(!strstr(diary(false), "after the end"));
+
+    /* how the time before ended */
+    cb_diary_open("recorder", true);
+    cb_diary_begin();
+    CHECK(!strstr(diary(false), "the time before"));
+    LOGN("memory: 30 GB");
+    cb_diary_close(); /* as if the computer had gone off */
+    cb_diary_open("recorder", true);
+    cb_diary_begin();
+    t = diary(false);
+    CHECK(count(t, "warning: the time before, Trophy ended without a word") == 1 && strstr(t, "its memory then: 30 GB\n"));
+    CHECK(strstr(t, "Processor: ") && strstr(t, "Memory: ") && strstr(t, "System: "));
+    cb_diary_end();
+    cb_diary_close();
+    cb_diary_open("recorder", true);
+    cb_diary_begin();
+    CHECK(count(diary(false), "warning: the time before") == 1);
+    cb_diary_close();
+
+    /* two files, and it is known across them */
+    cb_diary_path(path, sizeof path, false);
+    FILE *f = fopen(path, "ab");
+    memset(line, 'x', sizeof line - 2);
+    line[sizeof line - 2] = '\n';
+    line[sizeof line - 1] = 0;
+    for (int i = 0; f && i < 6000; i++)
+        fputs(line, f);
+    if (f)
+        fclose(f);
+    cb_diary_open("recorder", true);
+    LOGN("in the new one");
+    CHECK(cb_file_size(path) < 1000 && strstr(diary(false), "in the new one"));
+    cb_diary_path(path, sizeof path, true);
+    CHECK(cb_file_size(path) > 2000000);
+    cb_diary_close();
+
+#if !defined __SANITIZE_ADDRESS__
+    /* a crash says where */
+    snprintf(line, sizeof line, "\"%s\" crash", self);
+    CHECK(system(line) != 0);
+    t = strstr(diary(false), "error: crashed: ");
+    CHECK(t && count(t, "test_core") > 0);
+#else
+    (void)self;
+#endif
+}
+
+static void __attribute__((noinline)) crash(void)
+{
+    volatile int *volatile nowhere = NULL;
+    *nowhere = 1;
+}
+
+static void test_computer(void)
+{
+    char text[4096];
+    cb_load l;
+    cb_computer(text, sizeof text);
+    printf("%s", text);
+    cb_system_trouble(text, sizeof text);
+    printf("%s", text);
+    cb_load_now(&l);
+    CHECK(l.total > (1 << 28) && l.free > 0 && l.free <= l.total && l.mine > (1 << 20) && l.mine < l.total);
+    CHECK(l.cpu_all > 0 && l.cpu_busy >= 0 && l.cpu_busy <= l.cpu_all && l.cpu_mine > 0);
+    CHECK(cb_disk_free(".") > 0 && cb_disk_free("no/such/folder") == -1);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && !strcmp(argv[1], "crash"))
+    {
+#ifdef _WIN32
+        SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS); /* no window about it */
+#endif
+        cb_diary_open("recorder", true);
+        crash();
+    }
     test_headers();
     test_trial();
     test_events();
@@ -636,6 +790,8 @@ int main(void)
     test_holes();
     test_config();
     test_pool();
+    test_computer();
+    test_diary(argv[0]);
     if (!failures)
         puts("ok");
     return failures != 0;

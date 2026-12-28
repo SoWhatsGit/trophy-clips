@@ -389,7 +389,7 @@ static int open_candidate(cb_venc *v, const cb_config *cfg, const candidate *c, 
                 LOGI("using the GPU at /dev/dri/renderD%d", gpu[d]);
             break;
         }
-        LOGD("%s: %s", c->name, av_err2str(r));
+        LOGN("%s does not work here: %s", c->name, av_err2str(r));
         reset(v);
         /* Not every encoder takes a bitrate that only memory limits. */
         cb_config less = *cfg;

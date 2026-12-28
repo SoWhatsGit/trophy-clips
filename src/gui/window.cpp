@@ -17,6 +17,7 @@
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
+#include <QMimeData>
 #include <QMessageBox>
 #include <QPainter>
 #include <QProcess>
@@ -225,7 +226,7 @@ Window::Window()
     if (!shareProgram().isEmpty())
         menu->addAction(tr("Trim and share…"), this, &Window::openShare);
     menu->addAction(tr("Settings…"), this, &Window::openSettings);
-    menu->addAction(tr("Copy report"), this, &Window::copyReport);
+    menu->addAction(tr("Save report"), this, &Window::report)->setObjectName("report");
     menu->addAction(tr("Quit"), this, &Window::quit);
     m_tray.setContextMenu(menu);
     connect(&m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r)
@@ -276,6 +277,7 @@ Window::Window()
     });
     connect(m_link, &Link::saveFailed, this, [this](const QString &why)
     {
+        LOGN("told that a clip was not saved: %s", why.toUtf8().constData());
         m_progress->hide();
         say(why);
     });
@@ -427,6 +429,7 @@ void Window::recorderGone()
         say(tr("Recording was stopped.")); // from a terminal, or while logging out
         return;
     }
+    LOGW("the recorder is gone%s%s", why.isEmpty() ? "" : ": ", why.toUtf8().constData());
     if (m_seen)
     { // the first time, not when starting it again did not help
         QString time = QLocale().toString(QTime::currentTime(), QLocale::ShortFormat);
@@ -474,6 +477,7 @@ void Window::startOrStop()
     }
     else if (m_status.running)
     {
+        LOGN("told to stop recording");
         m_started = false;
         emit requestStop();
     }
@@ -502,6 +506,7 @@ bool Window::launch()
         say(tr("Cannot start %1: %2").arg(recorderProgram(), p.errorString()));
         return false;
     }
+    LOGN("started a recorder%s", m_tries ? " again" : "");
     m_started = true;
     m_seen = false;
     m_since.start();
@@ -541,12 +546,28 @@ void Window::openShare()
         say(tr("Cannot start %1.").arg(shareProgram()));
 }
 
-void Window::copyReport()
+// A file, as it is far too long for a message in most chats.
+void Window::report()
 {
-    QGuiApplication::clipboard()->setText(problemReport());
+    QStringList shown{ m_state->text(), m_amount->text(), m_notice, m_message->text() };
+    shown.removeAll(QString());
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation), why;
+    QString path = saveReport(problemReport(shown.join("; "), m_status.all), dir.isEmpty() ? QDir::homePath() : dir, &why);
     reveal();
-    say(tr("The report is copied. Paste it into a chat with whoever helps you. It has your settings, "
-           "your graphics card and what Trophy did lately, such as which clips it saved, but not your name."));
+    if (path.isEmpty())
+    {
+        say(tr("The report could not be saved: %1").arg(why));
+        return;
+    }
+    LOGN("a report was saved");
+    auto *file = new QMimeData; // to be pasted into a chat
+    file->setUrls({ QUrl::fromLocalFile(path) });
+    QGuiApplication::clipboard()->setMimeData(file);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).path()));
+    say(tr("The report is %1 in the folder that just opened. Send it to whoever helps you: drag it "
+           "into the chat, or paste it there. It tells about your computer, your settings and what "
+           "Trophy did, such as which clips it saved, but not your name.")
+            .arg(QFileInfo(path).fileName()));
 }
 
 void Window::reveal()

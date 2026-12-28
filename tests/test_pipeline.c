@@ -11,6 +11,8 @@
  * nevertheless. */
 #include "core/atrack.h"
 #include "core/os.h"
+#include "core/diary.h"
+#include "core/health.h"
 #include "core/recorder.h"
 
 #include <libavformat/avformat.h>
@@ -240,7 +242,18 @@ int main(int argc, char **argv)
         snprintf(clip[i], sizeof clip[i], "%s/pipeline%s.%s", argv[1], i ? "_2" : "", c.container);
         remove(clip[i]);
     }
+    /* The diary, somewhere else than the user's. */
+    snprintf(path, sizeof path, "%s%s/state", *argv[1] == '/' ? "" : "/proc/self/cwd/", argv[1]);
+#ifdef _WIN32
+    snprintf(path, sizeof path, "%s/state", argv[1]);
+    _putenv_s("TROPHY_HOME", path);
+#else
+    setenv("XDG_STATE_HOME", path, 1);
+#endif
+    cb_diary_open("recorder", true);
+    cb_diary_begin();
     cb_recorder *r = cb_recorder_new(&c);
+    cb_health *health = cb_health_start(r, argv[1]);
     feed(r, stall);
     cb_sleep_ms(300);
     int damaged = cb_recorder_check(r);
@@ -257,7 +270,10 @@ int main(int argc, char **argv)
     int bad = state != CB_SAVE_DONE;
     cb_status st;
     cb_recorder_status(r, &st);
+    cb_recorder_finish(r);
+    cb_health_stop(&health);
     cb_recorder_free(&r);
+    cb_diary_end();
     if (bad)
     {
         fprintf(stderr, "save failed: %s\n", path);
