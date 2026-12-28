@@ -156,6 +156,29 @@ int main(void)
         cb_venc_free(&v);
     }
 
+    /* The memory a clip takes is what its size says, also with AV1. */
+    {
+        cb_venc *v = NULL;
+        cb_snapshot s = { 0 };
+        CHECK(record(&c, 0, &v, &s) >= 0);
+        cb_mux_stream st = { cb_venc_ctx(v), "video" };
+        cb_compress_opts o = { "av1", "balanced", "fast", 0, 0 };
+        CHECK(cb_compress(&s, &st, 1, &o, NULL, err, sizeof err) >= 0);
+        size_t held = 0, used = 0;
+        for (int i = 0; i < s.n; i++)
+        {
+            held += s.pkts[i]->buf->size;
+            used += (size_t)s.pkts[i]->size;
+        }
+        printf("av1: %zu bytes in %zu of memory\n", used, held);
+        CHECK(held < used + used / 4 + (size_t)s.n * 1100);
+        CHECK(!avcodec_is_open((AVCodecContext *)st.enc));
+        if (st.enc != cb_venc_ctx(v))
+            avcodec_free_context((AVCodecContext **)&st.enc);
+        cb_snapshot_free(&s);
+        cb_venc_free(&v);
+    }
+
     /* Instant: what the GPU, if there is one to try, or x264 records fits. */
     strcpy(c.save_codec, "copy");
     c.save_mb = 2;

@@ -31,6 +31,9 @@ typedef struct
 
 cb_ring *cb_ring_new(int64_t keep_us, size_t max_bytes);
 void cb_ring_free(cb_ring **r);
+/* For packets that are kept. Encoders may put each into a buffer that would hold the largest
+ * one: SVT-AV1 took 15 GB for 160 MB of video. This gives it one of its own size. */
+void cb_packet_fit(AVPacket *p);
 /* Takes over the packet's reference; pkt is blank afterwards. */
 int cb_ring_push(cb_ring *r, AVPacket *pkt);
 /* Waits for a keyframe at or after `us`, and for streams 1 to n - 1 to get as

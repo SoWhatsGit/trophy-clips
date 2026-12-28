@@ -114,12 +114,28 @@ static void evict(cb_ring *r)
     }
 }
 
+void cb_packet_fit(AVPacket *p)
+{
+    size_t need = (size_t)p->size + AV_INPUT_BUFFER_PADDING_SIZE;
+    if (!p->buf || p->buf->size <= need + need / 4 + 1024)
+        return;
+    AVBufferRef *b = av_buffer_alloc(need);
+    if (!b)
+        return; /* it works as it is */
+    memcpy(b->data, p->data, (size_t)p->size);
+    memset(b->data + p->size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+    av_buffer_unref(&p->buf);
+    p->buf = b;
+    p->data = b->data;
+}
+
 int cb_ring_push(cb_ring *r, AVPacket *src)
 {
     AVPacket *pkt = av_packet_alloc();
     if (!pkt)
         return AVERROR(ENOMEM);
     av_packet_move_ref(pkt, src);
+    cb_packet_fit(pkt);
 
     cb_lock(&r->lock);
     if (r->n == r->cap)

@@ -4,6 +4,21 @@ What changed for people who use Trophy, newest first. Versions are numbered
 major.minor.patch; the ones here are tags in the repository and
 [releases](https://github.com/SoWhatsGit/trophy-clips/releases).
 
+## 0.1.4 (2026-12-28)
+
+### Changed
+
+* A clip that fills 80% of the size limit is done. Before, Trophy went on trying to get to 90%,
+  which could take many more minutes and was hardly seen. "Passes" in the settings still
+  gets closer.
+
+### Fixed
+
+* Saving long clips as AV1 took far too much memory, more with every picture: over 30 GB for
+  two minutes at 1440p and 120 pictures a second. The same happened while recording where
+  only the processor's AV1 encoder is available.
+* While Trophy tries again to meet the size limit, the try before no longer takes memory.
+
 ## 0.1.3 (2026-12-28)
 
 ### Added

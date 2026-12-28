@@ -46,6 +46,7 @@ static int plist_add(plist *l, AVPacket *src)
     if (!k)
         return AVERROR(ENOMEM);
     av_packet_move_ref(k, src);
+    cb_packet_fit(k);
     l->p[l->n++] = k;
     l->bytes += k->size;
     return 0;
@@ -347,6 +348,28 @@ static int open_video_encoder(job *j, const AVCodecContext *from, const vcodec *
     return r;
 }
 
+/* Leaves what is needed to write the video. An encoder that is done still holds on to a
+ * gigabyte, and there may be more tries. */
+static int close_encoder(AVCodecContext **enc)
+{
+    AVCodecContext *x = avcodec_alloc_context3(NULL);
+    AVCodecParameters *par = avcodec_parameters_alloc();
+    int r = x && par ? avcodec_parameters_from_context(par, *enc) : AVERROR(ENOMEM);
+    if (r >= 0)
+        r = avcodec_parameters_to_context(x, par);
+    avcodec_parameters_free(&par);
+    if (r < 0)
+    {
+        avcodec_free_context(&x);
+        return r;
+    }
+    x->time_base = (*enc)->time_base;
+    x->framerate = (*enc)->framerate;
+    avcodec_free_context(enc);
+    *enc = x;
+    return 0;
+}
+
 static int try_video(const cb_snapshot *in, const AVCodecContext *from, const vcodec *vc,
                      int crf, int effort, int64_t limit, atomic_int *progress, plist *out,
                      AVCodecContext **enc, bool *gpu)
@@ -374,7 +397,7 @@ static int try_video(const cb_snapshot *in, const AVCodecContext *from, const vc
         r = run(&j, in);
     if (r >= 0 && j.gpu && !j.decoded)
         r = AVERROR_EXTERNAL;
-    if (r >= 0)
+    if (r >= 0 && (r = close_encoder(&j.enc)) >= 0)
     {
         *enc = j.enc;
         j.enc = NULL;
@@ -418,7 +441,8 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compres
     const int quality = pick((const char *[]){ "high", "balanced", "small" }, o->quality);
     const int effort = pick((const char *[]){ "fast", "normal", "slow" }, o->effort);
     /* Close enough to the limit. Whoever asks for passes wants to get closer. */
-    const double full = o->passes ? 0.98 : 0.9;
+    /* Another try can take minutes, and a fifth more data is hardly seen. */
+    const double full = o->passes ? 0.98 : 0.8;
     const vcodec *vc = choose(o->codec);
     AVCodecContext *enc[MAX_STREAMS] = { 0 }, *best = NULL;
     plist audio = { 0 }, video = { 0 };

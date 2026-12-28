@@ -31,6 +31,10 @@ with VAAPI is fine on that machine, unlike on the laptop.
    it are not technical and cannot be asked to test anything: they play, and once send what
    "Copy report" gives. Wait for those. It never ran on an NVIDIA card before the release, nor
    the new Windows code on a real screen. The 6 to 10% were only measured on Linux.
+   Clips that wait to be compressed stay in memory, up to 8 of them with up to `max_mb` each, and
+   nothing looks at the sum. Two minutes at 1440p120 are 5.5 GB and take 6 minutes a try as AV1.
+   Ideas: keep the waiting ones on the drive; guess the CRF from short samples, as the first try
+   is often far off; record no more than `cb_config_plenty_kbps`.
 4. If that goes well, it becomes the normal way, and that is v0.2.0. Also for v0.2.0: keep
    the picture on the graphics card all the way to the encoder, no copy to memory and back.
    Then the numbers again, also a game's average and worst 1% of frames with Trophy off and
@@ -146,6 +150,9 @@ it would tear apart are between `clang-format off` and `on`.
 * The same buffer on the screen (`fb_id`) is not the same picture. Skipping those looked
   free, but a game at 240 Hz goes through its few buffers in step with 60 looks a second:
   a deathmatch came out at 11 new pictures a second, with "0 lost".
+* An encoder may put every packet into a buffer that would hold its largest one: SVT-AV1 does,
+  through FFmpeg, and 160 MB of video took 15 GB. Whatever keeps packets has to call
+  `cb_packet_fit`. Sizes do not show it, only the memory of the process.
 * An encoder's `extradata` may be wrong: on an RX 9070 Mesa corrects FFmpeg's H.265 settings
   and says so only in the first picture, and MP4 (`hvc1`) drops that. `cb_venc_real_headers`
   takes them from there. No error shows while recording: decode a clip to know.
