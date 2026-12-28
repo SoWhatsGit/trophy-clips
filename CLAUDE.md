@@ -35,6 +35,11 @@ with VAAPI is fine on that machine, unlike on the laptop.
    nothing looks at the sum. Two minutes at 1440p120 are 5.5 GB and take 6 minutes a try as AV1.
    Ideas: keep the waiting ones on the drive; guess the CRF from short samples, as the first try
    is often far off; record no more than `cb_config_plenty_kbps`.
+   With that the time limits from "Decided". On the workstation, AV1 at 1440p120: one try takes 2.8
+   to 3.2 times the clip, all of them 9 to 10 times (CRF 24, 36, 41, 42 for one clip). To measure
+   first: what faster presets cost in quality with AV1, and whether 1:1 for Low is possible.
+   Names: Quake Champions puts its version into the window's title ("Quake Champions CLIENT
+   1.31.RETAIL.239135 241448"), so each update would get a folder of its own.
    Saving is felt in the mouse (Quake Champions, 28 December 2026, 7 or 8 clips waiting; not with 2
    or 3). Two causes to deal with:
    * The part of the processor with the smaller cache is not always the one games avoid. On the
@@ -74,6 +79,10 @@ with VAAPI is fine on that machine, unlike on the laptop.
 * The window has one choice for how clips look: High, Medium, Low (`balanced` and `small` in the
   file), with nothing about size, which the limit decides. `save_effort` and `save_passes`
   are only in the file and the CLI.
+* Saving with "Efficient" may take 5 times as long as the clip with High, 3 times with Medium, as
+  long as the clip with Low (not built yet; see step 3). These are limits, not goals. If it would
+  take longer, a faster preset, chosen before it starts, never fewer pictures or pixels. The
+  size limit wins over the time. If the fastest preset is too slow, it takes what it takes.
 * Clips are compressed right when they are saved, never put off until the game ends.
 * Clips are H.265 by default, both ways: Premiere Pro cannot open AV1, and H.264 is
   larger. AV1 is a choice.
