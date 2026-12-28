@@ -70,6 +70,13 @@ desktop cannot give programs shortcuts, bind a key to `trophy-clips save --no-wa
 `trophy-clips-gui` is a window and tray icon for the same things. The recorder is a
 separate program and keeps going without it.
 
+"Start recording when I log in", in its settings, works on Windows and on desktops
+such as KDE, GNOME and Xfce. Window managers mostly ignore `~/.config/autostart`, so
+start it from their own configuration:
+
+    exec trophy-clips-gui --background         # Sway, i3
+    exec-once = trophy-clips-gui --background  # Hyprland
+
 Settings live in `~/.config/trophy-clips/config`, or `%APPDATA%\trophy-clips\config`, as `key = value`, with the names of
 the options in `trophy-clips help`.
 
