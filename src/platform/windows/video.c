@@ -5,10 +5,11 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d11.h>
-#include <dxgi1_2.h>
+#include <dxgi1_6.h>
 
 #include "core/os.h"
 #include "platform/windows/internal.h"
+#include "platform/windows/picture.h"
 
 #include <libavutil/frame.h>
 #include <stdatomic.h>
@@ -40,17 +41,13 @@ struct cb_win_video
     ID3D11Device *dev;
     ID3D11DeviceContext *ctx;
     IDXGIOutputDuplication *dup;
-    ID3D11Texture2D *copy; /* readable by the CPU */
-    int w, h;              /* of the copy; the screen may be rotated against it */
+    cb_picture *picture; /* NULL until the first one has come */
     DXGI_MODE_ROTATION rotation;
-    bool have_picture;
-    uint8_t *turned; /* upright picture, if the screen is rotated */
-    size_t turned_size;
-
-    cb_cursor cursor;
-    uint8_t *shape, *under;
+    float white, peak; /* of a screen in HDR, in cd/m2; 0: not in HDR */
+    uint8_t *shape;
     UINT shape_size;
-    size_t under_size;
+    DXGI_OUTDUPL_POINTER_SHAPE_INFO shape_info;
+    bool shape_new; /* the picture does not have it yet */
     int cx, cy;
     bool cursor_on;
 
@@ -59,6 +56,7 @@ struct cb_win_video
     HBITMAP bitmap;
     HGDIOBJ old;
     uint8_t *bits;
+    int w, h;
 };
 
 /* Sleep() is as coarse as 16 ms. */
@@ -74,18 +72,22 @@ static void sleep_until(cb_win_video *v, int64_t t)
         cb_sleep_ms((int)(left / 1000000));
 }
 
-static void deliver(cb_win_video *v, uint8_t *px, int stride, int w, int h, int64_t ts)
+static void deliver(cb_win_video *v, enum AVPixelFormat format, uint8_t *px, int stride, int w, int h,
+                    int64_t ts)
 {
+    bool nv12 = format == AV_PIX_FMT_NV12;
     AVFrame *f = v->frame;
     f->width = w;
     f->height = h;
-    f->format = AV_PIX_FMT_BGR0;
-    f->colorspace = AVCOL_SPC_RGB;
-    f->color_range = AVCOL_RANGE_JPEG;
+    f->format = format;
+    f->colorspace = nv12 ? AVCOL_SPC_BT709 : AVCOL_SPC_RGB;
+    f->color_range = nv12 ? AVCOL_RANGE_MPEG : AVCOL_RANGE_JPEG;
     f->data[0] = px;
+    f->data[1] = nv12 ? px + (size_t)stride * h : NULL;
     f->linesize[0] = stride;
+    f->linesize[1] = nv12 ? stride : 0;
     cb_recorder_video(v->rec, f, ts);
-    f->data[0] = NULL;
+    f->data[0] = f->data[1] = NULL;
 }
 
 /* ---- Desktop Duplication ---- */
@@ -93,10 +95,9 @@ static void deliver(cb_win_video *v, uint8_t *px, int stride, int w, int h, int6
 static void dup_close(cb_win_video *v)
 {
     RELEASE(v->dup);
-    RELEASE(v->copy);
+    cb_picture_free(&v->picture);
     RELEASE(v->ctx);
     RELEASE(v->dev);
-    v->have_picture = false;
 }
 
 /* The adapter and output showing the primary monitor, whose corner is 0, 0. */
@@ -128,6 +129,53 @@ static HRESULT find_primary(IDXGIAdapter1 **adapter, IDXGIOutput1 **output)
     return r;
 }
 
+/* How bright Windows shows normal white on this screen in HDR, which people can set. */
+static float normal_white(const WCHAR *screen)
+{
+    UINT32 np = 0, nm = 0;
+    float white = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm))
+        return 200;
+    DISPLAYCONFIG_PATH_INFO *paths = calloc(np + 1, sizeof *paths);
+    DISPLAYCONFIG_MODE_INFO *modes = calloc(nm + 1, sizeof *modes);
+    if (paths && modes && !QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, paths, &nm, modes, NULL))
+    {
+        for (UINT32 i = 0; i < np && !white; i++)
+        {
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME n = { .header = { DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof n, paths[i].sourceInfo.adapterId, paths[i].sourceInfo.id } };
+            DISPLAYCONFIG_SDR_WHITE_LEVEL l = { .header = { DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, sizeof l, paths[i].targetInfo.adapterId, paths[i].targetInfo.id } };
+            if (!DisplayConfigGetDeviceInfo(&n.header) && !wcscmp(n.viewGdiDeviceName, screen) &&
+                !DisplayConfigGetDeviceInfo(&l.header))
+                white = (float)l.SDRWhiteLevel * 80 / 1000;
+        }
+    }
+    free(paths);
+    free(modes);
+    return white >= 80 ? white : 200;
+}
+
+/* The usual way gives a screen in HDR with its highlights cut off. */
+static bool dup_open_hdr(cb_win_video *v, IDXGIOutput1 *output)
+{
+    static const DXGI_FORMAT formats[] = { DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM };
+    IDXGIOutput6 *o = NULL;
+    DXGI_OUTPUT_DESC1 d;
+    float was = v->white;
+    v->white = 0;
+    if (SUCCEEDED(IDXGIOutput1_QueryInterface(output, &IID_IDXGIOutput6, (void **)&o)) &&
+        SUCCEEDED(IDXGIOutput6_GetDesc1(o, &d)) && d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 &&
+        SUCCEEDED(IDXGIOutput6_DuplicateOutput1(o, (IUnknown *)v->dev, 0, 2, formats, &v->dup)))
+    {
+        v->white = normal_white(d.DeviceName);
+        v->peak = d.MaxLuminance > 0 ? d.MaxLuminance : 1000;
+        if (!was)
+            LOGI("the screen is in HDR (white at %.0f, up to %.0f cd/m2); clips get normal colours",
+                 v->white, v->peak);
+    }
+    RELEASE(o);
+    return v->dup != NULL;
+}
+
 static HRESULT dup_open(cb_win_video *v)
 {
     IDXGIAdapter1 *adapter = NULL;
@@ -137,7 +185,7 @@ static HRESULT dup_open(cb_win_video *v)
     if (SUCCEEDED(r))
         r = D3D11CreateDevice((IDXGIAdapter *)adapter, D3D_DRIVER_TYPE_UNKNOWN, NULL, 0, NULL, 0,
                               D3D11_SDK_VERSION, &v->dev, NULL, &v->ctx);
-    if (SUCCEEDED(r))
+    if (SUCCEEDED(r) && !dup_open_hdr(v, output))
         r = IDXGIOutput1_DuplicateOutput(output, (IUnknown *)v->dev, &v->dup);
     if (SUCCEEDED(r))
     {
@@ -160,30 +208,23 @@ static HRESULT keep_picture(cb_win_video *v, IDXGIResource *res)
         return r;
     D3D11_TEXTURE2D_DESC d;
     ID3D11Texture2D_GetDesc(tex, &d);
-    if (!v->copy)
+    if (!v->picture)
     {
-        if (d.Format != DXGI_FORMAT_B8G8R8A8_UNORM)
+        bool hdr = d.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+        if (!hdr && d.Format != DXGI_FORMAT_B8G8R8A8_UNORM)
         {
             LOGE("unexpected screen format %d", d.Format);
             r = E_NOTIMPL;
         }
         else
         {
-            d.MipLevels = d.ArraySize = 1;
-            d.SampleDesc = (DXGI_SAMPLE_DESC){ 1, 0 };
-            d.Usage = D3D11_USAGE_STAGING;
-            d.BindFlags = d.MiscFlags = 0;
-            d.CPUAccessFlags = D3D11_CPU_ACCESS_READ | D3D11_CPU_ACCESS_WRITE;
-            r = ID3D11Device_CreateTexture2D(v->dev, &d, NULL, &v->copy);
-            v->w = (int)d.Width;
-            v->h = (int)d.Height;
+            r = cb_picture_open(&v->picture, v->dev, (int)d.Width, (int)d.Height, v->rotation,
+                                hdr ? v->white : 0, v->peak);
+            v->shape_new = v->shape_info.Width > 0; /* the cursor may still look the same */
         }
     }
     if (SUCCEEDED(r))
-    {
-        ID3D11DeviceContext_CopyResource(v->ctx, (ID3D11Resource *)v->copy, (ID3D11Resource *)tex);
-        v->have_picture = true;
-    }
+        r = cb_picture_take(v->picture, tex);
     RELEASE(tex);
     return r;
 }
@@ -206,85 +247,24 @@ static void update_cursor(cb_win_video *v, const DXGI_OUTDUPL_FRAME_INFO *info)
         v->shape = p;
         v->shape_size = info->PointerShapeBufferSize;
     }
-    DXGI_OUTDUPL_POINTER_SHAPE_INFO s;
     UINT got;
-    v->cursor.data = NULL;
-    if (FAILED(IDXGIOutputDuplication_GetFramePointerShape(v->dup, v->shape_size, v->shape, &got,
-                                                           &s)))
-        return;
-    int h = (int)s.Height;
-    if (s.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME)
-        h /= 2; /* two masks */
-    size_t need = (size_t)s.Width * h * 4;
-    if (need > v->under_size)
-    {
-        uint8_t *p = realloc(v->under, need);
-        if (!p)
-            return;
-        v->under = p;
-        v->under_size = need;
-    }
-    v->cursor = (cb_cursor){ (int)s.Type, (int)s.Width, h, (int)s.Pitch, v->shape };
-}
-
-/* Monitors on their side: the picture arrives as the panel scans it out. */
-static uint8_t *turn(cb_win_video *v, const uint8_t *px, int stride, int *w, int *h)
-{
-    bool swap = v->rotation != DXGI_MODE_ROTATION_ROTATE180;
-    int dw = swap ? v->h : v->w, dh = swap ? v->w : v->h;
-    size_t need = (size_t)dw * dh * 4;
-    if (need > v->turned_size)
-    {
-        uint8_t *p = realloc(v->turned, need);
-        if (!p)
-            return NULL;
-        v->turned = p;
-        v->turned_size = need;
-    }
-    uint32_t *d = (uint32_t *)v->turned;
-    for (int y = 0; y < v->h; y++)
-    {
-        const uint32_t *s = (const uint32_t *)(px + (size_t)y * stride);
-        for (int x = 0; x < v->w; x++)
-        {
-            int tx = v->w - 1 - x, ty = v->h - 1 - y; /* 180 degrees */
-            if (v->rotation == DXGI_MODE_ROTATION_ROTATE90)
-                tx = v->h - 1 - y, ty = x;
-            else if (v->rotation == DXGI_MODE_ROTATION_ROTATE270)
-                tx = y, ty = v->w - 1 - x;
-            d[(size_t)ty * dw + tx] = s[x];
-        }
-    }
-    *w = dw;
-    *h = dh;
-    return v->turned;
+    v->shape_new = SUCCEEDED(IDXGIOutputDuplication_GetFramePointerShape(v->dup, v->shape_size, v->shape,
+                                                                         &got, &v->shape_info));
 }
 
 static HRESULT send_picture(cb_win_video *v, int64_t ts)
 {
-    D3D11_MAPPED_SUBRESOURCE m;
-    HRESULT r = ID3D11DeviceContext_Map(v->ctx, (ID3D11Resource *)v->copy, 0, D3D11_MAP_READ_WRITE,
-                                        0, &m);
+    uint8_t *px;
+    int stride, w, h;
+    if (v->shape_new)
+        cb_picture_shape(v->picture, &v->shape_info, v->shape);
+    v->shape_new = false;
+    HRESULT r = cb_picture_fetch(v->picture, v->cfg->cursor && v->cursor_on, v->cx, v->cy, &px, &stride,
+                                 &w, &h);
     if (FAILED(r))
         return r;
-    uint8_t *px = m.pData;
-    int stride = (int)m.RowPitch, w = v->w, h = v->h;
-    bool turned = v->rotation > DXGI_MODE_ROTATION_IDENTITY;
-    if (turned)
-    {
-        px = turn(v, px, stride, &w, &h);
-        stride = w * 4;
-    }
-    if (px)
-    {
-        bool draw = v->cfg->cursor && v->cursor_on && v->cursor.data;
-        if (draw)
-            cb_cursor_draw(&v->cursor, px, stride, w, h, v->cx, v->cy, v->under);
-        deliver(v, px, stride, w, h, ts);
-        if (draw && !turned) /* the picture may be needed again */
-            cb_cursor_undraw(&v->cursor, px, stride, w, h, v->cx, v->cy, v->under);
-    }
-    ID3D11DeviceContext_Unmap(v->ctx, (ID3D11Resource *)v->copy, 0);
+    deliver(v, AV_PIX_FMT_NV12, px, stride, w, h, ts);
+    cb_picture_done(v->picture);
     return S_OK;
 }
 
@@ -300,7 +280,7 @@ static HRESULT dup_next(cb_win_video *v)
     int64_t now = cb_now_ns(), ts = now;
     bool drawn = info.LastPresentTime.QuadPart != 0;
     update_cursor(v, &info);
-    if (drawn || !v->have_picture)
+    if (drawn || !v->picture)
         r = keep_picture(v, res);
     RELEASE(res);
     IDXGIOutputDuplication_ReleaseFrame(v->dup);
@@ -382,7 +362,7 @@ static bool gdi_next(cb_win_video *v)
             DeleteObject(ii.hbmColor);
     }
     GdiFlush();
-    deliver(v, v->bits, v->w * 4, v->w, v->h, ts);
+    deliver(v, AV_PIX_FMT_BGR0, v->bits, v->w * 4, v->w, v->h, ts);
     return true;
 }
 
@@ -482,9 +462,7 @@ void cb_win_video_stop(cb_win_video **pv)
     if (v->timer)
         CloseHandle(v->timer);
     av_frame_free(&v->frame);
-    free(v->turned);
     free(v->shape);
-    free(v->under);
     free(v);
     *pv = NULL;
 }

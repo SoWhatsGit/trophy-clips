@@ -25,9 +25,9 @@ if(WIN32)
   set(OS_SOURCES src/core/os_common.c src/core/os_win32.c src/core/ipc_win32.c)
   set(OS_LIBS avrt advapi32)
   set(OS_DEFS _WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A00000B __USE_MINGW_ANSI_STDIO=1)
-  set(PLATFORM_SOURCES src/platform/windows/capture.c src/platform/windows/video.c src/platform/windows/cursor.c
+  set(PLATFORM_SOURCES src/platform/windows/capture.c src/platform/windows/video.c src/platform/windows/picture.c
     src/platform/windows/audio.c src/platform/windows/shortcut.c src/platform/windows/focus.c)
-  set(PLATFORM_LIBS d3d11 dxgi dxguid ole32 uuid mmdevapi user32 gdi32 version dwmapi)
+  set(PLATFORM_LIBS d3d11 d3dcompiler_47 dxgi dxguid ole32 uuid mmdevapi user32 gdi32 version dwmapi)
 else()
   set(OS_SOURCES src/core/os_common.c src/core/os_posix.c src/core/ipc_posix.c)
   set(OS_LIBS Threads::Threads)
@@ -168,6 +168,11 @@ if(NOT WIN32)
   target_link_libraries(test_nv12 PRIVATE clipcore)
   add_test(NAME nv12 COMMAND test_nv12)
   set_tests_properties(nv12 PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json" SKIP_RETURN_CODE 77)
+else()
+  add_executable(test_picture tests/test_picture.c ${MANIFEST})
+  target_link_libraries(test_picture PRIVATE clipcore)
+  add_test(NAME picture COMMAND test_picture)
+  set_tests_properties(picture PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # Drives the recorder with synthetic media and writes a clip to inspect.

@@ -12,7 +12,7 @@ saved in a row must fit together. Decide open questions by that.
 * C17 for the core and the CLI; C++ only for Qt (Widgets) and where an API needs it.
 * No overlays: never draw anything on the screen being recorded.
 * Whole desktop, primary monitor, its own resolution. Never scale.
-* A screen in HDR is brought down to normal colours (`nv12.c`): HDR clips look washed out
+* A screen in HDR is brought down to normal colours (`nv12.c`, `picture.c`): HDR clips look washed out
   in chats, browsers and most editors.
 * Recording must cost close to nothing, on old and slow machines too; quality and small
   files are paid for when saving. Measure changes to it with a moving picture: a still
@@ -54,7 +54,7 @@ saved in a row must fit together. Decide open questions by that.
     ctest --test-dir build-rel
     cmake -B build -DTROPHY_SANITIZE=ON     # the same tests, memory-checked
 
-* `core`, `compress`, `pipeline`, `stall`, `seam`, `share` and `gui`; about two minutes
+* `core`, `nv12` (`picture` on Windows), `compress`, `pipeline`, `stall`, `seam`, `share` and `gui`; about two minutes
   in all. `pipeline`, `stall` and `seam` run in real time: a busy machine makes them fail.
 * `test_seam DIR key=value ...` puts two clips end to end and checks every frame and
   the sound. Try other codecs and containers with it after changing how clips are cut
