@@ -202,10 +202,26 @@ static void last_cores(const cpu_set_t *allowed, int n, cpu_set_t *part)
     }
 }
 
-/* The processors that share the smallest of several L3 caches; the last of equals. */
+/* How much Linux likes to put work on a processor, or 0 if it does not say. */
+static long rank(int cpu)
+{
+    char path[96];
+    long n = 0;
+    snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpufreq/amd_pstate_prefcore_ranking", cpu);
+    FILE *f = fopen(path, "r");
+    if (f && fscanf(f, "%ld", &n) != 1)
+        n = 0;
+    if (f)
+        fclose(f);
+    return n;
+}
+
+/* Of several parts that have an L3 cache each, the one where games are not: Linux fills the
+ * other first. That can be either on processors with 3D V-Cache, and change while they run.
+ * If Linux does not say, the one with the smallest cache; the last of equals. */
 static bool spare_part(const cpu_set_t *allowed, cpu_set_t *part)
 {
-    long best = 0;
+    long best = 0, best_rank = 0;
     int parts = 0;
     for (int cpu = 0; cpu < CPU_SETSIZE; cpu++)
     {
@@ -230,8 +246,13 @@ static bool spare_part(const cpu_set_t *allowed, cpu_set_t *part)
         cpu_set_t these;
         CPU_ZERO(&these);
         add_list(list, allowed, &these);
-        if (!parts++ || kb <= best)
+        long liked = 0;
+        for (int i = cpu; i < CPU_SETSIZE; i++)
+            if (CPU_ISSET(i, &these) && rank(i) > liked)
+                liked = rank(i);
+        if (!parts++ || (liked && best_rank && liked != best_rank ? liked < best_rank : kb <= best))
         {
+            best_rank = liked;
             best = kb;
             *part = these;
         }

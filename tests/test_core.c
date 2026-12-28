@@ -428,6 +428,11 @@ static void test_name(void)
     check_game("javaw.exe", "Minecraft* 1.21.4 - Singleplayer", false, "Minecraft");
     check_game("javaw.exe", "Minecraft Dungeons", false, "Minecraft Dungeons");
     check_game("x.exe", "Some Game v0.9.1", true, "Some Game");
+    check_game("x.exe", "Quake Champions CLIENT 1.31.RETAIL.239135 241448", true, "Quake Champions");
+    check_game("x.exe", "Some Game 2 Version 1.2.3 (beta)", true, "Some Game 2");
+    check_game("x.exe", "1.2.3", true, "1.2.3");
+    check_game("x.exe", "F.E.A.R. 3", true, "F.E.A.R. 3");
+    check_game("x.exe", "Thief 2X v. 1", true, "Thief 2X v. 1");
     check_game("firefox", "Video - Mozilla Firefox", true, "");
     check_game("firefox-bin", "Video", true, "");
     check_game("obs64.exe", "OBS", true, "");

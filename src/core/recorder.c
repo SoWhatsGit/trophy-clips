@@ -185,18 +185,34 @@ static int take_over(cb_recorder *r)
     return e;
 }
 
+/* Frames left out, and what took so long: the work before, or waking up from `waited` on.
+ * Once in ten seconds is enough for the log of a computer that never keeps up. */
+static void fell_behind(cb_recorder *r, int n, int64_t work, int64_t waited, int64_t *told)
+{
+    int64_t now = cb_now_ns();
+    r->dropped += n;
+    if (*told && now - *told < 10 * CB_NS)
+        return;
+    *told = now;
+    LOGI("fell behind; skipped %d frames (the ones before took %d ms, then %d ms until it went on)",
+         n, (int)(work / 1000000), (int)((now - waited) / 1000000));
+}
+
 /* Puts frames on a constant frame rate grid and encodes them. */
 static void *encode_thread(void *arg)
 {
     cb_recorder *r = arg;
     AVFrame *cur = NULL; /* what the screen currently shows */
     int64_t last = -1;   /* last slot encoded */
+    int64_t began = cb_now_ns(), work = 0, told = 0;
     cb_thread_urgent();
 
     for (;;)
     {
         qitem it = { 0 };
         bool stop;
+        int64_t waited = cb_now_ns();
+        work = waited - began;
         cb_lock(&r->lock);
         int64_t deadline = cur ? slot_time(r, last + 1) + REPEAT_AFTER_NS : INT64_MAX;
         while (!r->stop && !r->q_n && cb_now_ns() < deadline)
@@ -208,6 +224,7 @@ static void *encode_thread(void *arg)
             memmove(r->q, r->q + 1, --r->q_n * sizeof *r->q);
         }
         cb_unlock(&r->lock);
+        began = cb_now_ns();
         if (stop)
         {
             av_frame_free(&it.f);
@@ -220,14 +237,12 @@ static void *encode_thread(void *arg)
         int64_t oldest = av_rescale(cb_now_ns() - r->t0, r->cfg->fps, CB_NS) - r->cfg->fps;
         if (last + 1 < oldest && oldest <= upto)
         {
-            r->dropped += oldest - last - 1;
-            LOGD("fell behind; skipped %d frames", (int)(oldest - last - 1));
+            fell_behind(r, (int)(oldest - last - 1), work, waited, &told);
             last = oldest - 1;
         }
         else if (!it.f && upto < oldest)
         {
-            r->dropped += oldest - last - 1;
-            LOGD("fell behind; skipped %d frames", (int)(oldest - last - 1));
+            fell_behind(r, (int)(oldest - last - 1), work, waited, &told);
             last = oldest - 1;
             upto = oldest;
         }

@@ -210,17 +210,25 @@ static void steady_title(char *t)
     }
     if (!strncmp(t, "Minecraft", 9) && (t[9] == '*' || (t[9] == ' ' && t[10] >= '0' && t[10] <= '9')))
         t[9] = 0;
-    /* A version: "v1.2", "1.2.3"; but "Counter-Strike 1.6" is a name. */
-    char *v = strrchr(t, ' ');
-    if (!v || v == t)
+    /* A version, and what follows it: "v1.2", "1.2.3", "CLIENT 1.31.RETAIL.239135 241448"; but
+     * "Counter-Strike 1.6" is a name. */
+    for (char *w = t; (w = strchr(w, ' ')); w++)
+    {
+        const bool marked = w[1] == 'v' || w[1] == 'V';
+        const char *s = w + 1 + marked;
+        int dots = 0;
+        if (w == t || *s < '0' || *s > '9')
+            continue;
+        for (; *s && *s != ' '; s++)
+            dots += *s == '.';
+        if (dots < (marked ? 1 : 2))
+            continue;
+        *w = 0;
+        char *last = strrchr(t, ' ');
+        if (last && last > t && (!strcasecmp(last, " client") || !strcasecmp(last, " version")))
+            *last = 0;
         return;
-    bool marked = v[1] == 'v' || v[1] == 'V';
-    const char *digits = v + 1 + marked;
-    int dots = 0;
-    for (const char *s = digits; *s; s++)
-        dots += *s == '.';
-    if (*digits && strspn(digits, "0123456789.") == strlen(digits) && dots >= (marked ? 1 : 2))
-        *v = 0;
+    }
 }
 
 void cb_focus_set(cb_focus *f, const cb_pool *games, const char *const *names, int n,
