@@ -240,13 +240,15 @@ private slots:
     {
         QTest::addColumn<QByteArray>("encoder");
         QTest::newRow("whatever works") << QByteArray();
-        for (const char *e : { "h264_nvenc", "libx264" }) // the first may not exist here
+        for (const char *e : { "h264_nvenc", "libx264", "libopenh264" }) // not every FFmpeg has all
             QTest::newRow(e) << QByteArray(e);
     }
 
     void cut()
     {
         QFETCH(QByteArray, encoder);
+        if (!encoder.isEmpty() && !avcodec_find_encoder_by_name(encoder))
+            QSKIP("this FFmpeg does not have it");
         qputenv("TROPHY_SHARE_ENCODER", encoder);
         auto reset = qScopeGuard([]
         {

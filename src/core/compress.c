@@ -269,6 +269,23 @@ static const vcodec vcodecs[] = {
     { "h264", "libx264", { "medium", "slow", "veryslow" }, { 18, 21, 26 }, 51, 6 },
 };
 
+/* Some distributions leave x264 and x265 out of their FFmpeg. Another format beats
+ * a clip that ignores the size limit; AV1 comes last, as editors like it least. */
+static const vcodec *choose(const char *codec)
+{
+    static const char *const order[] = { "hevc", "h264", "av1" };
+    const vcodec *vc = vcodecs, *wanted;
+    while (strcmp(vc->codec, codec))
+        vc++;
+    wanted = vc;
+    for (int i = 0; i < 3 && !avcodec_find_encoder_by_name(vc->name); i++)
+        for (vc = vcodecs; strcmp(vc->codec, order[i]);)
+            vc++;
+    if (vc != wanted)
+        LOGW("this FFmpeg has no %s; using %s", wanted->name, vc->name);
+    return vc;
+}
+
 static int pick(const char *const *names, const char *name)
 {
     int i = 0;
@@ -403,9 +420,7 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compres
     const int effort = pick((const char *[]){ "fast", "normal", "slow" }, o->effort);
     /* Close enough to the limit. Whoever asks for passes wants to get closer. */
     const double full = o->passes ? 0.98 : 0.9;
-    const vcodec *vc = vcodecs;
-    while (strcmp(vc->codec, o->codec))
-        vc++;
+    const vcodec *vc = choose(o->codec);
     AVCodecContext *enc[MAX_STREAMS] = { 0 }, *best = NULL;
     plist audio = { 0 }, video = { 0 };
     int64_t abytes = 0, vbytes = 0, last = snap->start;

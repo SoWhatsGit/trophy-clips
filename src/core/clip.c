@@ -407,11 +407,12 @@ static const h264_encoder h264_encoders[] = {
     { "h264_amf", AV_PIX_FMT_NV12, "usage=transcoding:quality=quality:rc=vbr_peak", 0 },
     { "h264_qsv", AV_PIX_FMT_NV12, "preset=medium", 0 },
     { "libx264", AV_PIX_FMT_YUV420P, "preset=faster:crf=20", 1 },
+    { "libopenh264", AV_PIX_FMT_YUV420P, "rc_mode=bitrate", 0 }, /* Fedora has no libx264 */
 };
 enum
 {
     N_H264 = sizeof h264_encoders / sizeof *h264_encoders,
-    SOFTWARE = N_H264 - 1
+    SOFTWARE = N_H264 - 2 /* the first that needs no GPU */
 };
 
 typedef struct

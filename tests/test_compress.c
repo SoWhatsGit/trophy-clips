@@ -129,7 +129,8 @@ int main(void)
         cb_snapshot_free(&s);
         cb_venc_free(&v);
     }
-    CHECK(size[0] > limit * 0.7 && size[2] > limit * 0.8 && size[2] >= size[1]);
+    /* Older versions of SVT-AV1 go in larger steps. */
+    CHECK(size[0] > limit * 0.7 && size[2] > limit * 0.7 && size[2] >= size[1]);
 
     /* Pictures the recorder had to skip are filled in. */
     {
