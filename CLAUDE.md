@@ -7,6 +7,32 @@ The philosophy comes from years of making videos: a clip must be good material i
 an editor later. A song or a call in the background must not ruin it, and clips
 saved in a row must fit together. Decide open questions by that.
 
+## Next, on the workstation (AMD graphics card, 7950X3D)
+
+Start with this when a conversation begins there, and take out what is done. Encoding
+with VAAPI is fine on that machine, unlike on the laptop.
+
+1. Numbers from before step 3, with a demanding game running. Trophy must not be running,
+   and `setcap` is needed after every build (the user has to type the password):
+
+       git pull
+       cmake -B build-rel -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build-rel -j8
+       sudo setcap cap_sys_admin+ep build-rel/trophy-clips-kms
+       TROPHY_KMS_HELPER=$PWD/build-rel/trophy-clips-kms tests/stress.sh 30
+
+2. Look at what never ran on real hardware: NV12 into VAAPI (`venc.c`), the helper with its
+   permission (it remembers monitors and planes, and tells the buffer's number), skipping
+   unchanged pictures on Wayland, a real desktop's shared screen (`capture = portal`), and
+   HDR if the monitor has it. Colours, no frozen or missing pictures.
+3. Keep the picture on the graphics card all the way to the encoder on AMD and Intel: no
+   copy to memory and back. Then the numbers again, also a game's average and worst 1% of
+   frames with Trophy off and on.
+4. Release v0.1.3, with one more installer, `trophy-clips-setup-0.1.3-nvidia-test.exe`: in it
+   NVENC gets its pictures through Direct3D 11, not CUDA (see "On a busy NVIDIA GPU"
+   below). Somebody with an NVIDIA card on Windows, who has v0.1.2, compares the two; the
+   6 to 10% were only measured on Linux.
+5. If that goes well, it becomes the normal installer, and that is v0.2.0.
+
 ## Decided
 
 * C17 for the core and the CLI; C++ only for Qt (Widgets) and where an API needs it.
