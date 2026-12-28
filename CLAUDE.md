@@ -20,8 +20,10 @@ with VAAPI is fine on that machine, unlike on the laptop.
        sudo setcap cap_sys_admin+ep build-rel/trophy-clips-kms
        TROPHY_KMS_HELPER=$PWD/build-rel/trophy-clips-kms tests/stress.sh 30
 
-   Those of 28 December 2026 with Counter-Strike 2 (3 to 4% of one core) are void: two of
-   three pictures were skipped by mistake.
+   Counter-Strike 2 at 1440p60 on a 240 Hz screen, 28 December 2026: deathmatch 9% of one
+   core, menu 7%, no picture lost, the encoder 29 to 33% busy. Still to do: the table of
+   "Efficient" clips (`tests/stress.sh ~/Videos/trophy-stress/dm3/recording.mp4`). Older
+   numbers are void: they skipped most pictures.
 
 2. Look at what never ran on real hardware: NV12 into VAAPI (`venc.c`), the helper with its
    permission (it remembers monitors and planes), a real desktop's shared screen (`capture = portal`), and
