@@ -3,12 +3,17 @@
 # Builds the Windows version on Linux: the folder, a zip of it, and the installer.
 # Needs what data/windows-toolchain.cmake says and, in .win/nsis, the zip version
 # of NSIS (nsis.sourceforge.io), which runs in Wine; or makensis itself.
+# With --nvidia-test: the version that takes turns in how NVENC gets its pictures and
+# measures games meanwhile (src/core/trial.h). Its setup has that in its name.
 set -e
 cd "$(dirname "$0")/../.."
-top=$PWD build=$PWD/build-win folder=$PWD/trophy-clips-windows
+top=$PWD build=$PWD/build-win folder=$PWD/trophy-clips-windows kind= option=OFF
+if [ "${1:-}" = --nvidia-test ]; then
+    build=$build-nvidia kind=-nvidia-test option=ON
+fi
 version=$(sed -n 's/^project(.* VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 
-[ -f "$build/CMakeCache.txt" ] || cmake -B "$build" --toolchain data/windows-toolchain.cmake
+[ -f "$build/CMakeCache.txt" ] || cmake -B "$build" --toolchain data/windows-toolchain.cmake -DTROPHY_NVIDIA_TEST=$option
 cmake --build "$build" -j "${JOBS:-4}"
 rm -rf "$folder"
 cmake --install "$build" --prefix "$folder" --strip >/dev/null
@@ -22,7 +27,7 @@ mkdir -p "$lists"
 (cd "$folder" && find . -type f | sed 's|^\./||; s|/|\\|g; s|.*|Delete "$INSTDIR\\&"|'
  find . -mindepth 1 -depth -type d | sed 's|^\./||; s|/|\\|g; s|.*|RMDir "$INSTDIR\\&"|') >"$lists/remove.nsh"
 
-out=trophy-clips-setup-$version.exe
+out=trophy-clips-setup-$version$kind.exe
 rm -f "$build/$out"
 if command -v makensis >/dev/null; then
     makensis -V2 -DVERSION="$version" -DFROM="$folder" -DOUT="$build/$out" -DLISTS="$lists" \

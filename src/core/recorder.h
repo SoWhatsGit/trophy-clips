@@ -16,6 +16,7 @@ typedef struct
 {
     cb_ring_stats ring;
     const char *encoder; /* NULL until the first frame arrived */
+    bool d3d11;          /* it is NVENC, without CUDA */
     int width, height;
     int64_t frames, repeated, dropped;
     char trouble[600]; /* why a clip is still waiting to be written, or empty */
@@ -49,6 +50,10 @@ cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char
 /* Saves not finished yet. cb_recorder_free waits for them. */
 int cb_recorder_saving(cb_recorder *r);
 void cb_recorder_status(cb_recorder *r, cb_status *s);
+/* Decodes the last two seconds in memory on the processor, which takes about as long. How
+ * many pictures are bad, or -1 if there is nothing to decode. An encoder may write garbage
+ * without a word. */
+int cb_recorder_check(cb_recorder *r);
 /* True once recording cannot go on; the reason has been logged. */
 bool cb_recorder_failed(cb_recorder *r);
 

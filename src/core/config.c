@@ -12,12 +12,19 @@
 
 #define FAIL(...) return snprintf(err, errn, __VA_ARGS__), -1
 
+#ifdef TROPHY_NVIDIA_TEST
+static const char usual_nvidia[] = "try";
+#else
+static const char usual_nvidia[] = "cuda";
+#endif
+
 void cb_config_defaults(cb_config *c)
 {
     memset(c, 0, sizeof *c);
     c->seconds = 60;
     strcpy(c->codec, "auto");
     strcpy(c->encoder, "auto");
+    strcpy(c->nvidia, usual_nvidia);
     strcpy(c->capture, "auto");
     c->fps = 60;
     c->bitrate_kbps = 40000;
@@ -82,6 +89,7 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
     static const char *const efforts[] = { "fast", "normal", "slow", 0 };
     static const char *const captures[] = { "auto", "driver", "portal", 0 };
     static const char *const containers[] = { "mp4", "mkv", 0 };
+    static const char *const nvidia[] = { "cuda", "d3d11", "try", 0 };
 
     if (!strcmp(key, "seconds"))
         return set_int(&c->seconds, key, v, 1, 3600, err, errn);
@@ -101,6 +109,12 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
         return set_int(&c->audio_kbps, key, v, 16, 512, err, errn);
     if (!strcmp(key, "encoder"))
         return set_str(c->encoder, sizeof c->encoder, key, v, err, errn);
+    if (!strcmp(key, "nvidia"))
+    {
+        if (!one_of(v, nvidia))
+            FAIL("nvidia must be cuda, d3d11 or try, not '%s'", v);
+        return set_str(c->nvidia, sizeof c->nvidia, key, v, err, errn);
+    }
     if (!strcmp(key, "pw_target"))
         return set_str(c->pw_target, sizeof c->pw_target, key, v, err, errn);
     if (!strcmp(key, "monitor"))
@@ -324,6 +338,8 @@ int cb_config_write(const cb_config *c, const char *path, char *err, size_t errn
             c->save_effort, c->save_passes, c->save_mb, c->discard, *c->shortcut ? c->shortcut : "none", c->dir, c->container);
     fprintf(f, "name = %s\ngame_folders = %s\n", c->name, c->game_folders);
     fprintf(f, "capture = %s\n", c->capture);
+    if (strcmp(c->nvidia, usual_nvidia)) /* so that the next version decides */
+        fprintf(f, "nvidia = %s\n", c->nvidia);
     if (*c->monitor)
         fprintf(f, "monitor = %s\n", c->monitor);
     if (*c->pw_target)

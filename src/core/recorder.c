@@ -650,6 +650,51 @@ int cb_recorder_saving(cb_recorder *r)
     return n;
 }
 
+static int decode(AVCodecContext *d, const AVPacket *p, AVFrame *f, int *good)
+{
+    int bad = avcodec_send_packet(d, p) < 0, r;
+    while ((r = avcodec_receive_frame(d, f)) >= 0)
+    {
+        if (f->decode_error_flags || (f->flags & AV_FRAME_FLAG_CORRUPT))
+            bad++;
+        else
+            ++*good;
+        av_frame_unref(f);
+    }
+    return bad + (r != AVERROR(EAGAIN) && r != AVERROR_EOF);
+}
+
+int cb_recorder_check(cb_recorder *r)
+{
+    cb_snapshot s;
+    if (cb_ring_snapshot(r->ring, 2000000, CB_RING_ALL, &s) < 0)
+        return -1;
+    const AVCodecContext *from = cb_snapshot_enc(&s);
+    const AVCodec *codec = from ? avcodec_find_decoder(from->codec_id) : NULL;
+    AVCodecContext *d = codec ? avcodec_alloc_context3(codec) : NULL;
+    AVCodecParameters *par = avcodec_parameters_alloc();
+    AVFrame *f = av_frame_alloc();
+    int bad = 0, good = 0;
+    bool ok = d && par && f && avcodec_parameters_from_context(par, from) >= 0 &&
+              avcodec_parameters_to_context(d, par) >= 0;
+    if (ok)
+    {
+        d->thread_count = 2;
+        d->err_recognition = AV_EF_EXPLODE;
+        ok = avcodec_open2(d, codec, NULL) >= 0;
+    }
+    for (int i = 0; ok && i < s.n; i++)
+        if (s.pkts[i]->stream_index == 0 && cb_packet_enc(s.pkts[i]) == from)
+            bad += decode(d, s.pkts[i], f, &good);
+    if (ok)
+        bad += decode(d, NULL, f, &good);
+    av_frame_free(&f);
+    avcodec_parameters_free(&par);
+    avcodec_free_context(&d);
+    cb_snapshot_free(&s);
+    return bad || good ? bad : -1;
+}
+
 void cb_recorder_status(cb_recorder *r, cb_status *s)
 {
     memset(s, 0, sizeof *s);
@@ -658,6 +703,7 @@ void cb_recorder_status(cb_recorder *r, cb_status *s)
     {
         cb_lock(&r->lock);
         s->encoder = cb_venc_name(r->venc);
+        s->d3d11 = cb_venc_d3d11(r->venc);
         s->width = cb_venc_ctx(r->venc)->width;
         s->height = cb_venc_ctx(r->venc)->height;
         cb_unlock(&r->lock);

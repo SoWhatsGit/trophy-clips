@@ -3,6 +3,11 @@
 #include "core/gpu.h"
 #include "core/os.h"
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <libavutil/hwcontext_d3d11va.h>
+#endif
 #include <libavcodec/bsf.h>
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
@@ -22,7 +27,8 @@ typedef enum
     IN_BGR0,
     IN_VAAPI,
     IN_YUV420P,
-    IN_NV12
+    IN_NV12,
+    IN_D3D11
 } input_kind;
 
 typedef struct
@@ -70,12 +76,15 @@ struct cb_venc
     AVFilterGraph *graph;
     AVFilterContext *src, *sink;
     int in_w, in_h, in_fmt;
+    bool d3d11; /* NVENC without CUDA */
 };
 
 /* NVENC takes NV12 just as well, and would turn RGB into YUV on the part of the GPU
  * that games need. */
 static input_kind input(const cb_venc *v, const candidate *c)
 {
+    if (v->d3d11)
+        return IN_D3D11;
     return c->input == IN_BGR0 && v->fed == AV_PIX_FMT_NV12 ? IN_NV12 : c->input;
 }
 
@@ -110,10 +119,11 @@ static int graph_open(cb_venc *v, const AVFrame *in, int out_w, int out_h)
         break;
     case IN_YUV420P:
     case IN_NV12:
+    case IN_D3D11: /* uploaded after this */
         snprintf(desc, sizeof desc, "scale=%d:%d:flags=bilinear:out_color_matrix=bt709:"
                                     "out_range=tv,format=%s",
                  out_w, out_h,
-                 input(v, v->cand) == IN_NV12 ? "nv12" : "yuv420p");
+                 input(v, v->cand) == IN_YUV420P ? "yuv420p" : "nv12");
         break;
     }
 
@@ -179,7 +189,32 @@ static int copy_frame(cb_venc *v, const AVFrame *in, AVFrame *out)
     return av_frame_copy_props(out, in);
 }
 
+/* Into the GPU's memory; `in` is not needed any more after this. */
+static int upload(cb_venc *v, const AVFrame *in, AVFrame *out)
+{
+    int r = av_hwframe_get_buffer(v->ctx->hw_frames_ctx, out, 0);
+    if (r >= 0)
+        r = av_hwframe_transfer_data(out, in, 0);
+    return r < 0 ? r : av_frame_copy_props(out, in);
+}
+
+static int convert(cb_venc *v, const AVFrame *in, AVFrame *out);
+
 int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out)
+{
+    if (!v->d3d11)
+        return convert(v, in, out);
+    if (in->format == AV_PIX_FMT_NV12 && in->width == v->ctx->width && in->height == v->ctx->height)
+        return upload(v, in, out);
+    AVFrame *f = av_frame_alloc();
+    int r = f ? convert(v, in, f) : AVERROR(ENOMEM);
+    if (r >= 0)
+        r = upload(v, f, out);
+    av_frame_free(&f);
+    return r;
+}
+
+static int convert(cb_venc *v, const AVFrame *in, AVFrame *out)
 {
     int r;
     bool resized = in->width != v->ctx->width || in->height != v->ctx->height;
@@ -224,12 +259,40 @@ static int open_vaapi_device(cb_venc *v, int number)
     return av_hwdevice_ctx_create(&v->hw_dev, AV_HWDEVICE_TYPE_VAAPI, node, NULL, 0);
 }
 
+/* NVENC takes Direct3D 11 textures too. With CUDA in the program, which FFmpeg uses
+ * otherwise, a game loses 6 to 10% of its frames on a busy GPU, whatever is encoded. */
+static int open_d3d11(cb_venc *v, AVCodecContext *x)
+{
+#ifdef _WIN32
+    AVDictionary *opts = NULL;
+    int r = av_dict_set(&opts, "vendor_id", "0x10de", 0); /* the screen may hang on another GPU */
+    if (r >= 0)
+        r = av_hwdevice_ctx_create(&v->hw_dev, AV_HWDEVICE_TYPE_D3D11VA, NULL, opts, 0);
+    av_dict_free(&opts);
+    if (r < 0)
+        return r;
+    if (!(x->hw_frames_ctx = av_hwframe_ctx_alloc(v->hw_dev)))
+        return AVERROR(ENOMEM);
+    AVHWFramesContext *f = (AVHWFramesContext *)x->hw_frames_ctx->data;
+    f->format = AV_PIX_FMT_D3D11;
+    f->sw_format = AV_PIX_FMT_NV12;
+    f->width = x->width;
+    f->height = x->height;
+    ((AVD3D11VAFramesContext *)f->hwctx)->BindFlags = D3D11_BIND_RENDER_TARGET;
+    return av_hwframe_ctx_init(x->hw_frames_ctx);
+#else
+    (void)v, (void)x;
+    return AVERROR(ENOSYS);
+#endif
+}
+
 static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w, int h, int dev)
 {
     const AVCodec *codec = avcodec_find_encoder_by_name(c->name);
     if (!codec)
         return AVERROR_ENCODER_NOT_FOUND;
     v->cand = c;
+    v->d3d11 = !strcmp(c->family, "nvenc") && !strcmp(cfg->nvidia, "d3d11");
     int r;
     if (c->input == IN_VAAPI && (r = open_vaapi_device(v, dev)) < 0)
         return r;
@@ -267,6 +330,7 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     x->pix_fmt = input(v, c) == IN_BGR0  ? AV_PIX_FMT_BGR0
                : input(v, c) == IN_VAAPI ? AV_PIX_FMT_VAAPI
                : input(v, c) == IN_NV12  ? AV_PIX_FMT_NV12
+               : input(v, c) == IN_D3D11 ? AV_PIX_FMT_D3D11
                                          : AV_PIX_FMT_YUV420P;
 
     if (c->input == IN_VAAPI)
@@ -286,6 +350,9 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
         if (!x->hw_frames_ctx)
             return AVERROR(ENOMEM);
     }
+
+    if (v->d3d11 && (r = open_d3d11(v, x)) < 0)
+        return r;
 
     AVDictionary *opts = NULL;
     r = av_dict_parse_string(&opts, c->opts, "=", ":", 0);
@@ -336,6 +403,16 @@ static int open_candidate(cb_venc *v, const cb_config *cfg, const candidate *c, 
         }
     }
     av_log_set_level(level);
+    if (r < 0 && !strcmp(c->family, "nvenc") && !strcmp(cfg->nvidia, "d3d11"))
+    {
+        cb_config usual = *cfg;
+        strcpy(usual.nvidia, "cuda");
+        if (open_candidate(v, &usual, c, w, h) >= 0)
+        {
+            LOGW("%s does not take pictures through Direct3D 11 here (%s); using CUDA", c->name, av_err2str(r));
+            return 0;
+        }
+    }
     return r;
 }
 
@@ -410,6 +487,10 @@ void cb_venc_free(cb_venc **pv)
 const char *cb_venc_name(const cb_venc *v)
 {
     return v->cand->name;
+}
+bool cb_venc_d3d11(const cb_venc *v)
+{
+    return v->d3d11;
 }
 const AVCodecContext *cb_venc_ctx(const cb_venc *v)
 {

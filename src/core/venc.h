@@ -16,6 +16,7 @@ typedef struct cb_venc cb_venc;
 cb_venc *cb_venc_open(const cb_config *cfg, int w, int h, enum AVPixelFormat format);
 void cb_venc_free(cb_venc **v);
 const char *cb_venc_name(const cb_venc *v);
+bool cb_venc_d3d11(const cb_venc *v); /* NVENC, without CUDA */
 const AVCodecContext *cb_venc_ctx(const cb_venc *v);
 /* Whether frames of this size are what it was opened for. */
 bool cb_venc_fits(const cb_venc *v, int w, int h);

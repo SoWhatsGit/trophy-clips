@@ -10,6 +10,7 @@ extern "C"
 #include "core/name.h"
 #include "core/os.h"
 #include "core/pool.h"
+#include "core/trial.h"
 }
 
 #include <QString>
@@ -26,9 +27,11 @@ template <size_t N> void setText(char (&out)[N], const QString &s)
 QString configPath();
 QString recorderLogPath();
 QString recorderProgram(); // TROPHY_RECORDER, for tests, is another one
-QString shareProgram();    // empty: not installed
-QString revealPath();      // when this file appears, the window shows itself
-QString quitPath();        // and with this one it stops recording and quits
+QString problemReport();   // what somebody who helps needs to know, without names
+QString withoutNames(QString text, const QString &home, const QString &user);
+QString shareProgram(); // empty: not installed
+QString revealPath();   // when this file appears, the window shows itself
+QString quitPath();     // and with this one it stops recording and quits
 // Starting with the session, already recording, with only the tray icon.
 bool startsAtLogin();
 bool setStartsAtLogin(bool on);

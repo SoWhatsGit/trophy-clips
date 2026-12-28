@@ -6,6 +6,7 @@
 #include "core/name.h"
 #include "core/os.h"
 #include "core/ring.h"
+#include "core/trial.h"
 #include "core/venc.h"
 
 #include <libavutil/mathematics.h>
@@ -260,6 +261,7 @@ static void test_config(void)
     c.save_mb = 25;
     c.save_passes = 3;
     c.light = 1;
+    strcpy(c.nvidia, "d3d11");
     strcpy(c.save_effort, "slow");
     strcpy(c.name, "{app} {day}");
     strcpy(c.game_folders, "app");
@@ -267,6 +269,7 @@ static void test_config(void)
     cb_config_defaults(&d);
     CHECK(cb_config_load(&d, "test_config.tmp", 0, err, sizeof err) == 0);
     CHECK(d.seconds == c.seconds && d.save_mb == 25 && d.save_passes == 3 && d.light == 1 && !strcmp(d.save_effort, "slow") && !strcmp(d.dir, c.dir) && d.n_extra == 3 && d.single);
+    CHECK(!strcmp(d.nvidia, "d3d11"));
     CHECK(!strcmp(d.name, "{app} {day}") && !strcmp(d.game_folders, "app"));
     CHECK(!memcmp(&d.extra[1], &c.extra[1], sizeof d.extra[1]));
     remove("test_config.tmp");
@@ -276,7 +279,7 @@ static void test_config(void)
         "seconds=0", "seconds=abc", "seconds", "nonsense=1", "codec=vp8", "track=x",
         "track=x=app", "track=x=foo", "track==rest", "track=a=rest\ntrack=a=desktop", "track=mic=mic", "track=mix=desktop",
         "audio=stereo",
-        "container=avi", "name=", "name=a/b", "name={foo}", "game_folders=1", "save_effort=huge", "save_passes=10", "light=2", "fps=99999999999999999999",
+        "container=avi", "name=", "name=a/b", "name={foo}", "game_folders=1", "save_effort=huge", "save_passes=10", "light=2", "nvidia=opencl", "fps=99999999999999999999",
     };
     /* clang-format on */
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
@@ -561,9 +564,64 @@ static void test_headers(void)
     avcodec_parameters_free(&par);
 }
 
+static void play(const char *path, int minutes, int hz, double usual, double fresh)
+{
+    bool n = cb_trial_turn(path);
+    if (n)
+        cb_trial_works(path);
+    for (int i = 0; i < minutes; i++)
+        cb_trial_minute(path, n, "Some Game: Part 2", 2560, 1440, hz, (n ? fresh : usual) + i % 3, 50);
+}
+
+static void test_trial(void)
+{
+    const char *path = "test_trial.tmp";
+    char text[4096];
+    remove(path);
+    cb_trial_report(path, text, sizeof text);
+    CHECK(!*text);
+    /* the new way first, then always the one with less */
+    CHECK(cb_trial_turn(path));
+    cb_trial_works(path);
+    CHECK(cb_trial_turn(path));
+    cb_trial_works(path);
+    cb_trial_minute(path, true, "Some Game: Part 2", 2560, 1440, 144, 107, 50);
+    CHECK(!cb_trial_turn(path));
+    cb_trial_report(path, text, sizeof text);
+    CHECK(strstr(text, "Too early to tell"));
+    for (int i = 0; i < 6; i++)
+        play(path, 12, 144, 100, 107);
+    cb_trial_report(path, text, sizeof text);
+    CHECK(strstr(text, "games show 6.9% more pictures (1 game)."));
+    CHECK(strstr(text, "Some Game: Part 2 (144 Hz): usual 101 fps in 36 min, new 108 fps in"));
+    /* a frame rate that the screen limits says nothing */
+    remove(path);
+    for (int i = 0; i < 6; i++)
+        play(path, 12, 60, 59, 59);
+    cb_trial_report(path, text, sizeof text);
+    CHECK(strstr(text, "Nothing to see"));
+    /* what does not work here is not tried again */
+    cb_trial_broken(path, "the video was damaged");
+    CHECK(!cb_trial_turn(path) && !cb_trial_turn(path));
+    cb_trial_report(path, text, sizeof text);
+    CHECK(strstr(text, "does not work here (the video was damaged)"));
+    /* nor what takes the recorder down */
+    remove(path);
+    CHECK(cb_trial_turn(path) && cb_trial_turn(path) && cb_trial_turn(path) && !cb_trial_turn(path));
+    /* and nonsense in the file does no harm */
+    FILE *f = fopen(path, "wb");
+    fputs("minute 7 1x1 1 1 1 x\nminute 1 1x1 1 nan 1 x\nminute\nminute 1 1x1 60 30 1 \n\nstart\n", f);
+    fclose(f);
+    CHECK(cb_trial_turn(path));
+    cb_trial_report(path, text, sizeof text);
+    CHECK(strstr(text, "Too early to tell"));
+    remove(path);
+}
+
 int main(void)
 {
     test_headers();
+    test_trial();
     test_events();
     test_gpus();
     test_bitrate();

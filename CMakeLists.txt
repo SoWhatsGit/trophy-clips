@@ -17,6 +17,11 @@ if(TROPHY_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+option(TROPHY_NVIDIA_TEST "Windows: take turns in how NVENC gets its pictures, and measure games" OFF)
+if(TROPHY_NVIDIA_TEST)
+  add_compile_definitions(TROPHY_NVIDIA_TEST)
+endif()
+
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 pkg_check_modules(AV REQUIRED IMPORTED_TARGET libavcodec libavformat libavfilter libavutil)
@@ -55,7 +60,7 @@ else()
 endif()
 
 add_library(clipcore STATIC
-  ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/name.c src/core/pool.c src/core/ring.c src/core/venc.c
+  ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/name.c src/core/pool.c src/core/ring.c src/core/trial.c src/core/venc.c
   src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c
   ${PLATFORM_SOURCES})
 target_include_directories(clipcore PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
@@ -123,10 +128,10 @@ if(TROPHY_GUI)
     # Only the small shared C parts; the GUI does not link FFmpeg or PipeWire.
     add_library(clipgui STATIC
       src/gui/window.cpp src/gui/window.h src/gui/settings.cpp src/gui/settings.h
-      src/gui/link.cpp src/gui/link.h src/gui/login.cpp src/gui/core.h src/gui/copies.cpp src/gui/copies.h
-      src/core/config.c src/core/hotkey.c src/core/name.c src/core/pool.c ${OS_SOURCES})
+      src/gui/link.cpp src/gui/link.h src/gui/login.cpp src/gui/report.cpp src/gui/core.h src/gui/copies.cpp src/gui/copies.h
+      src/core/config.c src/core/hotkey.c src/core/name.c src/core/pool.c src/core/trial.c ${OS_SOURCES})
     target_include_directories(clipgui PUBLIC src)
-    target_compile_definitions(clipgui PUBLIC ${OS_DEFS})
+    target_compile_definitions(clipgui PUBLIC ${OS_DEFS} TROPHY_VERSION="${PROJECT_VERSION}")
     target_link_libraries(clipgui PUBLIC Qt6::Widgets ${OS_LIBS})
     add_executable(trophy-clips-gui WIN32 src/gui/main.cpp ${MANIFEST})
     target_link_libraries(trophy-clips-gui PRIVATE clipgui)

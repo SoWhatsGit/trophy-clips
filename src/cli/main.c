@@ -2,12 +2,14 @@
 #include "core/ipc.h"
 #include "core/os.h"
 #include "core/recorder.h"
+#include "core/trial.h"
 #include "core/venc.h"
 #include "platform/capture.h"
 #include "platform/shortcut.h"
 
 #include <getopt.h>
 #include <libavutil/log.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +44,9 @@ static const char usage[] =
     "                            gets the best bitrate that fits, whatever --bitrate says\n"
     "  --codec auto|h264|hevc|av1  video codec in memory (auto)\n"
     "  --encoder NAME            auto, nvenc, vaapi, software or an FFmpeg name (auto)\n"
+    "  --nvidia cuda|d3d11|try   Windows, with an NVIDIA card: how it gets the pictures. The\n"
+    "                            second is new and may cost games less. The third\n"
+    "                            takes turns and measures games (cuda)\n"
     "  --fps N                   frame rate (60)\n"
     "  --bitrate KBPS            video bitrate in memory (40000)\n"
     "  --light 0|1               without a GPU that can record: take a third less of the\n"
@@ -94,6 +99,7 @@ static const struct option options[] = {
     { "max_mb", 1, 0, 's' },
     { "codec", 1, 0, 's' },
     { "encoder", 1, 0, 's' },
+    { "nvidia", 1, 0, 's' },
     { "fps", 1, 0, 's' },
     { "bitrate", 1, 0, 's' },
     { "light", 1, 0, 's' },
@@ -268,6 +274,125 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
     }
 }
 
+#ifdef _WIN32
+/* ---- NVENC with and without CUDA in turns, see trial.h ---- */
+
+#define CHECK_AFTER (10 * CB_NS) /* long enough for footage to look at */
+#define LOOK_EVERY (10 * CB_NS)  /* which game is in front */
+
+typedef struct
+{
+    app *a;
+    char path[600];
+    bool fresh;    /* the new way was wanted */
+    int64_t begun; /* recording */
+    cb_thread checker;
+    atomic_int checked; /* 0: not yet, 1: at it, 2: done */
+    int bad;
+
+    /* this minute */
+    int64_t since, second, looked;
+    int64_t shown, shown_then, shown_before;
+    double worst;
+    cb_focus game;
+    bool spoiled;
+} trial;
+
+static void *check_thread(void *arg)
+{
+    trial *t = arg;
+    cb_thread_background(false);
+    t->bad = cb_recorder_check(t->a->rec);
+    t->checked = 2;
+    return NULL;
+}
+
+static void trial_focus(trial *t, cb_focus *f)
+{
+    char why[768];
+    cb_pool games = { 0 };
+    cb_pool_load(&games, CB_GAME_POOL, why, sizeof why);
+    cb_capture_focus(t->a->cap, t->a->cfg, &games, f);
+    cb_pool_free(&games);
+}
+
+/* Counts what games show, a minute at a time. */
+static void trial_measure(trial *t, const cb_status *s, int64_t now)
+{
+    int hz;
+    if (!cb_capture_shown(t->a->cap, &t->shown, &hz))
+        return;
+    if (!t->since)
+    {
+        t->since = t->second = t->looked = now;
+        t->shown_then = t->shown_before = t->shown;
+        t->worst = 1e9;
+        t->spoiled = false;
+        trial_focus(t, &t->game);
+        return;
+    }
+    if (now - t->second >= CB_NS)
+    {
+        double fps = (double)(t->shown - t->shown_before) * CB_NS / (double)(now - t->second);
+        t->worst = fps < t->worst ? fps : t->worst;
+        t->shown_before = t->shown;
+        t->second = now;
+    }
+    if (now - t->looked >= LOOK_EVERY)
+    {
+        cb_focus f;
+        trial_focus(t, &f);
+        t->spoiled |= strcmp(f.game, t->game.game) != 0;
+        t->looked = now;
+    }
+    /* Compressing a clip costs games more than this is about. */
+    t->spoiled |= cb_recorder_saving(t->a->rec) > 0;
+    if (now - t->since < 60 * CB_NS)
+        return;
+    if (!t->spoiled && *t->game.game)
+        cb_trial_minute(t->path, s->d3d11, t->game.game, s->width, s->height, hz,
+                        (double)(t->shown - t->shown_then) * CB_NS / (double)(now - t->since), t->worst);
+    t->since = 0;
+}
+
+static void trial_step(trial *t)
+{
+    cb_status s;
+    int64_t now = cb_now_ns();
+    cb_recorder_status(t->a->rec, &s);
+    if (!s.encoder || !strstr(s.encoder, "nvenc"))
+        return;
+    if (!t->begun)
+    {
+        t->begun = now;
+        if (t->fresh && !s.d3d11)
+            cb_trial_broken(t->path, "NVENC does not take the pictures");
+    }
+    if (s.d3d11 && t->checked != 2)
+    {
+        if (!t->checked && now - t->begun > CHECK_AFTER)
+        {
+            t->checked = 1;
+            if (cb_thread_start(&t->checker, check_thread, t, "check"))
+                t->checked = 0;
+        }
+        return;
+    }
+    if (s.d3d11 && t->bad > 0)
+    {
+        cb_trial_broken(t->path, "the video was damaged");
+        cb_recorder_fail(t->a->rec, "a new way of recording does not work on this computer; the usual one is used from now on");
+        return;
+    }
+    if (s.d3d11 && !t->bad)
+    {
+        cb_trial_works(t->path);
+        t->bad = -1; /* noted */
+    }
+    trial_measure(t, &s, now);
+}
+#endif
+
 static int cmd_run(int argc, char **argv)
 {
     cb_config cfg;
@@ -286,6 +411,19 @@ static int cmd_run(int argc, char **argv)
         LOGE("%s", err);
         return 1;
     }
+#ifdef _WIN32
+    trial t = { .a = &a };
+    bool trying = !strcmp(cfg.nvidia, "try");
+    if (trying)
+    {
+        cb_trial_path(t.path, sizeof t.path);
+        t.fresh = cb_trial_turn(t.path);
+        strcpy(cfg.nvidia, t.fresh ? "d3d11" : "cuda");
+    }
+#else
+    if (!strcmp(cfg.nvidia, "try"))
+        strcpy(cfg.nvidia, "cuda");
+#endif
     a.rec = cb_recorder_new(&cfg);
     cb_capture *cap = a.rec ? cb_capture_start(&cfg, a.rec, err, sizeof err) : NULL;
     if (!cap)
@@ -308,7 +446,15 @@ static int cmd_run(int argc, char **argv)
             a.quit = true;
         if ((ev & CB_EV_SAVE) && save(&a, &(cb_save_opts){ 0 }, out, sizeof out) < 0)
             LOGE("%s", out);
+#ifdef _WIN32
+        if (trying)
+            trial_step(&t);
+#endif
     }
+#ifdef _WIN32
+    if (t.checked)
+        cb_thread_join(t.checker);
+#endif
     bool failed = cb_recorder_failed(a.rec);
     cb_shortcut_stop(&a.keys);
     cb_capture_stop(&cap);

@@ -41,6 +41,11 @@ void cb_capture_reload_pools(cb_capture *c)
         cb_win_audio_reload_pools(c->audio);
 }
 
+bool cb_capture_shown(cb_capture *c, int64_t *pictures, int *hz)
+{
+    return cb_win_video_shown(c->video, pictures, hz);
+}
+
 int cb_capture_list_apps(const cb_config *cfg,
                          void (*cb)(const char *, const char *, const char *, int),
                          char *err, size_t errn)

@@ -114,6 +114,8 @@ People may be using the computer meanwhile:
 * No VAAPI encoding or decoding tests on a GPU that drives the screen: a small
   clip hung an AMD encoder and reset the desktop. Tests set
   `TROPHY_DECODER=cuda` for this reason; keep that.
+* `test_pipeline` and `test_seam` take the first encoder that works, so by hand give them
+  `encoder=software` too, as `ctest` does.
 * Never upload to the real hosts in tests. `TROPHY_UPLOAD_URL` points elsewhere.
 
 ## Style
@@ -158,6 +160,10 @@ it would tear apart are between `clang-format off` and `on`.
   game 6 to 10% of its frames (RTX 3060 Laptop at its power limit), whatever the preset,
   AQ, picture size or frame rate, and even without encoding. So cheaper encoder settings
   gain nothing there; a way to NVENC without CUDA might.
+* The setting `nvidia` says how NVENC gets its pictures. `d3d11` starts no CUDA (FFmpeg only
+  loads its library), but never ran on a real NVIDIA card yet. `packaging/windows/build.sh
+  --nvidia-test` makes the version that takes turns (`trial.h`): one way for each start of the
+  recorder, as CUDA might leave something behind in a program that has used it.
 * With several GPUs take the graphics card, not the processor's (`gpu.c`).
 * The GUI does not link FFmpeg or PipeWire. Sharing is a separate program.
 * No signals that must be blocked, such as with `signalfd`: PipeWire and NVIDIA start

@@ -19,6 +19,10 @@ void cb_capture_reload_pools(cb_capture *c);
  * cannot be found out stays empty. Games are looked up in the pool. */
 void cb_capture_focus(cb_capture *c, const cb_config *cfg, const cb_pool *games, cb_focus *f);
 
+/* How many pictures the screen has shown so far, by what other programs drew, and how often
+ * it can a second. False if that is not known. Only on Windows. */
+bool cb_capture_shown(cb_capture *c, int64_t *pictures, int *hz);
+
 /* Applications that currently play audio, and the track each would go to
  * (-1: none). id is what to put in a pool. */
 int cb_capture_list_apps(const cb_config *cfg,

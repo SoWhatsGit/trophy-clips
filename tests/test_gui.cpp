@@ -395,6 +395,22 @@ private slots:
         QCOMPARE(c.seconds, 90); // the rest is left alone
     }
 
+    void report()
+    {
+        QCOMPARE(withoutNames("saved C:\\Users\\Jo Doe\\Videos\\a.mp4 and c:/users/jo doe/x, Jo Doe; Major", "C:/Users/Jo Doe", "Jo Doe"),
+                 QString("saved ~\\Videos\\a.mp4 and ~/x, (name); Major"));
+        QDir().mkpath(QFileInfo(recorderLogPath()).path());
+        QFile f(recorderLogPath());
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(("the screen is on Some GPU\r\nerror: no space in " + QDir::homePath() + "/Videos\r\n").toUtf8());
+        f.close();
+        QString r = problemReport();
+        QVERIFY(r.startsWith("Trophy "));
+        QVERIFY(r.contains("Some GPU\nerror: no space in ~/Videos"));
+        QVERIFY(!r.contains(QDir::homePath()) && !r.contains("dir ="));
+        QFile::remove(recorderLogPath());
+    }
+
     void windowWithoutRecorder()
     {
         Window w;

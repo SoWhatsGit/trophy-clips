@@ -33,6 +33,7 @@ struct cb_win_video
     cb_thread thread;
     HANDLE started, timer;
     atomic_bool stop;
+    atomic_llong shown; /* pictures on the screen, also those not taken; -1: not known */
     bool ok;
     char err[256];
     AVFrame *frame;
@@ -43,6 +44,7 @@ struct cb_win_video
     IDXGIOutputDuplication *dup;
     cb_picture *picture; /* NULL until the first one has come */
     DXGI_MODE_ROTATION rotation;
+    bool told;         /* which GPU */
     float white, peak; /* of a screen in HDR, in cd/m2; 0: not in HDR */
     uint8_t *shape;
     UINT shape_size;
@@ -176,6 +178,22 @@ static bool dup_open_hdr(cb_win_video *v, IDXGIOutput1 *output)
     return v->dup != NULL;
 }
 
+/* For the log, once. */
+static void tell_gpu(cb_win_video *v, IDXGIAdapter1 *a)
+{
+    DXGI_ADAPTER_DESC1 d;
+    LARGE_INTEGER n;
+    char name[256];
+    if (v->told || FAILED(IDXGIAdapter1_GetDesc1(a, &d)) ||
+        !WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, name, sizeof name, NULL, NULL))
+        return;
+    if (FAILED(IDXGIAdapter1_CheckInterfaceSupport(a, &IID_IDXGIDevice, &n)))
+        n.QuadPart = 0;
+    LOGI("the screen is on %s, driver %d.%d.%d.%d", name, HIWORD(n.HighPart), LOWORD(n.HighPart),
+         HIWORD(n.LowPart), LOWORD(n.LowPart));
+    v->told = true;
+}
+
 static HRESULT dup_open(cb_win_video *v)
 {
     IDXGIAdapter1 *adapter = NULL;
@@ -192,6 +210,7 @@ static HRESULT dup_open(cb_win_video *v)
         DXGI_OUTDUPL_DESC d;
         IDXGIOutputDuplication_GetDesc(v->dup, &d);
         v->rotation = d.Rotation;
+        tell_gpu(v, adapter);
     }
     RELEASE(output);
     RELEASE(adapter);
@@ -279,6 +298,7 @@ static HRESULT dup_next(cb_win_video *v)
         return r;
     int64_t now = cb_now_ns(), ts = now;
     bool drawn = info.LastPresentTime.QuadPart != 0;
+    v->shown += info.AccumulatedFrames;
     update_cursor(v, &info);
     if (drawn || !v->picture)
         r = keep_picture(v, res);
@@ -387,7 +407,10 @@ static void *video_thread(void *arg)
     if (!v->ok)
         snprintf(v->err, sizeof v->err, "cannot capture the screen (error 0x%08lx)", r);
     else if (gdi)
+    {
         LOGW("fast screen capture is not available here (error 0x%08lx); using a slow way", r);
+        v->shown = -1;
+    }
     bool ok = v->ok;
     SetEvent(v->started); /* from here on, err belongs to the other thread */
 
@@ -420,6 +443,14 @@ static void *video_thread(void *arg)
     dup_close(v);
     gdi_close(v);
     return NULL;
+}
+
+bool cb_win_video_shown(cb_win_video *v, int64_t *pictures, int *hz)
+{
+    DEVMODEW m = { .dmSize = sizeof m };
+    *pictures = v->shown;
+    *hz = EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &m) ? (int)m.dmDisplayFrequency : 0;
+    return *pictures >= 0;
 }
 
 cb_win_video *cb_win_video_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t errn)

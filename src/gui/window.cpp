@@ -5,12 +5,14 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLocale>
@@ -223,6 +225,7 @@ Window::Window()
     if (!shareProgram().isEmpty())
         menu->addAction(tr("Trim and share…"), this, &Window::openShare);
     menu->addAction(tr("Settings…"), this, &Window::openSettings);
+    menu->addAction(tr("Copy report"), this, &Window::copyReport);
     menu->addAction(tr("Quit"), this, &Window::quit);
     m_tray.setContextMenu(menu);
     connect(&m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r)
@@ -536,6 +539,14 @@ void Window::openShare()
     if (!QProcess::startDetached(shareProgram(), QFileInfo::exists(m_clip) ? QStringList(m_clip)
                                                                            : QStringList()))
         say(tr("Cannot start %1.").arg(shareProgram()));
+}
+
+void Window::copyReport()
+{
+    QGuiApplication::clipboard()->setText(problemReport());
+    reveal();
+    say(tr("The report is copied. Paste it into a chat with whoever helps you. It has your settings, "
+           "your graphics card and what Trophy did lately, such as which clips it saved, but not your name."));
 }
 
 void Window::reveal()

@@ -10,6 +10,7 @@
 typedef struct cb_win_video cb_win_video;
 cb_win_video *cb_win_video_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t errn);
 void cb_win_video_stop(cb_win_video **v);
+bool cb_win_video_shown(cb_win_video *v, int64_t *pictures, int *hz); /* see cb_capture_shown */
 
 /* --- audio.c --- */
 typedef struct cb_win_audio cb_win_audio;

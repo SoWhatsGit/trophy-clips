@@ -243,6 +243,12 @@ int main(int argc, char **argv)
     cb_recorder *r = cb_recorder_new(&c);
     feed(r, stall);
     cb_sleep_ms(300);
+    int damaged = cb_recorder_check(r);
+    if (damaged)
+    {
+        fprintf(stderr, "what was recorded cannot be decoded (%d)\n", damaged);
+        return 1;
+    }
     int pct, id = cb_recorder_save(r, &(cb_save_opts){ 0 }, path, sizeof path);
     cb_save_state state = CB_SAVE_FAILED;
     while (id > 0 && (state = cb_recorder_save_state(r, id, &pct, path, sizeof path),
