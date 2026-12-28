@@ -43,7 +43,7 @@ static void check(int w, int h, bool noise)
     glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgb);
     int stride = cb_nv12_stride(w), bad = cb_nv12_resize(&n, w, h) ? 1 : 0;
-    cb_nv12_draw(&n, tex);
+    cb_nv12_draw(&n, tex, 0);
     glReadPixels(0, 0, stride / 4, cb_nv12_rows(h), GL_RGBA, GL_UNSIGNED_BYTE, out);
     bad += glGetError() != GL_NO_ERROR;
 
@@ -79,6 +79,78 @@ static void check(int w, int h, bool noise)
     free(out);
 }
 
+/* ---- HDR ---- */
+
+static double pq(double nits)
+{
+    double y = pow(nits / 10000, .1593017578125);
+    return pow((.8359375 + 18.8515625 * y) / (1 + 18.6875 * y), 78.84375);
+}
+
+/* What a desktop in HDR makes of a normal colour (0 to 1 each) at the given brightness of
+ * white, shown on a screen that reaches `peak`, and what the clip has: Y, U and V */
+static void through_hdr(const double *rgb, double white, double peak, double *yuv)
+{
+    static const double to2020[3][3] = { { .627404, .329283, .043313 }, { .069097, .919540, .011362 }, { .016391, .088013, .895595 } };
+    double l[3], v[3];
+    for (int i = 0; i < 3; i++)
+        l[i] = pow(rgb[i], 2.2) * white;
+    for (int i = 0; i < 3; i++)
+        v[i] = pq(to2020[i][0] * l[0] + to2020[i][1] * l[1] + to2020[i][2] * l[2]);
+    uint32_t px = (uint32_t)lround(v[0] * 1023) | (uint32_t)lround(v[1] * 1023) << 10 | (uint32_t)lround(v[2] * 1023) << 20 | 3u << 30;
+    uint32_t in[64];
+    uint8_t out[8 * 12];
+    for (int i = 0; i < 64; i++)
+        in[i] = px;
+    GLuint tex;
+    cb_nv12 n = { 0 };
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGB10_A2, 8, 8);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 8, 8, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, in);
+    if (cb_nv12_resize(&n, 8, 8))
+        failed++;
+    cb_nv12_draw(&n, tex, (float)peak);
+    glReadPixels(0, 0, 2, 12, GL_RGBA, GL_UNSIGNED_BYTE, out);
+    yuv[0] = out[27];
+    yuv[1] = out[8 * 9 + 2];
+    yuv[2] = out[8 * 9 + 3];
+    glDeleteTextures(1, &tex);
+}
+
+static void check_hdr(void)
+{
+    static const double colours[][3] = { { 0, 0, 0 }, { .2, .2, .2 }, { .5, .5, .5 }, { .85, .85, .85 }, { .8, .1, .1 }, { .1, .7, .2 }, { .2, .3, .8 }, { .8, .6, .4 } };
+    double got[3], worst = 0;
+    for (size_t i = 0; i < sizeof colours / sizeof *colours; i++)
+    {
+        const double *c = colours[i];
+        through_hdr(c, CB_HDR_WHITE, 1000, got);
+        worst = fmax(worst, fabs(got[0] - (16 + 219 * luma(c))));
+        worst = fmax(worst, fabs(got[1] - (128 + 224 * (c[2] - luma(c)) / 1.8556)));
+        worst = fmax(worst, fabs(got[2] - (128 + 224 * (c[0] - luma(c)) / 1.5748)));
+    }
+    printf("HDR, normal colours: off by at most %.2f of 255%s\n", worst, worst > 2 ? "  FAILED" : "");
+    failed += worst > 2;
+
+    /* brighter stays brighter up to the screen's best, which is white, and white has room above */
+    static const double nits[] = { 100, 150, 203, 300, 450, 700, 1000 }, grey[3] = { 1, 1, 1 };
+    double last = 0;
+    printf("HDR, brightness:");
+    for (int i = 0; i < 7; i++)
+    {
+        through_hdr(grey, nits[i], 1000, got);
+        printf(" %.0f cd/m2 -> %.0f", nits[i], got[0]);
+        bool bad = got[0] <= last || fabs(got[1] - 128) > 1 || fabs(got[2] - 128) > 1 ||
+                   (nits[i] == 203 && (got[0] < 215 || got[0] > 230)) || (nits[i] == 1000 && got[0] < 234);
+        failed += bad;
+        last = got[0];
+        if (bad)
+            printf("  FAILED");
+    }
+    puts("");
+}
+
 int main(void)
 {
     static const EGLint attribs[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE };
@@ -97,6 +169,7 @@ int main(void)
     check(1366, 768, true);
     check(101, 57, true);
     check(3, 3, true);
+    check_hdr();
     eglTerminate(d);
     return failed != 0;
 }

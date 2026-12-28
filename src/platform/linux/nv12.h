@@ -9,17 +9,22 @@
 
 typedef struct
 {
-    GLuint prog, target, fbo;
-    GLint u_size;
+    GLuint prog, hdr_prog, target, fbo;
+    GLint u_size, u_hdr_size, u_peak;
     int w, h;
 } cb_nv12;
 
 GLuint cb_gl_program(const char *vertex, const char *fragment); /* 0 if it does not compile */
 
 int cb_nv12_resize(cb_nv12 *n, int w, int h);
-/* From an RGB texture, whose first row is the picture's top. Afterwards the result is
+/* From an RGB texture, whose first row is the picture's top. peak: 0, or for a screen in
+ * HDR (PQ, BT.2020) the brightest it gets, in cd/m2. Such a picture is brought down to
+ * normal colours: up to most of white it stays as it was, and what is brighter shares
+ * the rest. Clips in HDR look washed out in most players and editors. Afterwards the result is
  * bound for reading: glReadPixels(0, 0, cb_nv12_stride() / 4, cb_nv12_rows(), GL_RGBA, ...) */
-void cb_nv12_draw(cb_nv12 *n, GLuint rgb);
+void cb_nv12_draw(cb_nv12 *n, GLuint rgb, float peak);
+
+#define CB_HDR_WHITE 203.0 /* cd/m2 of normal white on a screen in HDR, by BT.2408 */
 
 static inline int cb_nv12_stride(int w)
 {

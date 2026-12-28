@@ -12,6 +12,11 @@ saved in a row must fit together. Decide open questions by that.
 * C17 for the core and the CLI; C++ only for Qt (Widgets) and where an API needs it.
 * No overlays: never draw anything on the screen being recorded.
 * Whole desktop, primary monitor, its own resolution. Never scale.
+* A screen in HDR is brought down to normal colours (`nv12.c`): HDR clips look washed out
+  in chats, browsers and most editors.
+* Recording must cost close to nothing, on old and slow machines too; quality and small
+  files are paid for when saving. Measure changes to it with a moving picture: a still
+  desktop hides most of the cost.
 * Track 1 is the mix, because players only play the first track. Then game, mic,
   and what the user adds.
 * The app is "Trophy"; programs, package and folders are `trophy-clips`

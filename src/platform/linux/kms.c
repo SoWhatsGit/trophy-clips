@@ -23,6 +23,8 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <xf86drm.h>
+#include <xf86drmMode.h>
 #include <xcb/randr.h>
 #include <xcb/xcb.h>
 
@@ -51,6 +53,10 @@ struct cb_kms
     GLuint prog, tex, target, fbo, pbo[SLOTS];
     GLint u_pos, u_src;
     cb_nv12 nv12;
+    int screen; /* the card the monitor is on, to ask about HDR; -1: unknown */
+    uint32_t connector;
+    float peak; /* of a screen in HDR, in cd/m2; 0: not in HDR */
+    int64_t peak_due;
     int64_t ts[SLOTS]; /* 0: empty */
     int slot, w, h;
     AVFrame *frame;
@@ -185,6 +191,82 @@ static const char fragment[] =
     "out vec4 color;\n"
     "void main() { color = texture(tex, uv); }\n";
 
+/* ---- HDR ---- */
+
+/* Everybody may read this, so the helper needs not know. */
+static bool connector_prop(int fd, uint32_t connector, const char *name, uint64_t *v)
+{
+    bool found = false;
+    drmModeObjectProperties *o = drmModeObjectGetProperties(fd, connector, DRM_MODE_OBJECT_CONNECTOR);
+    for (uint32_t i = 0; o && i < o->count_props && !found; i++)
+    {
+        drmModePropertyRes *p = drmModeGetProperty(fd, o->props[i]);
+        if (p && !strcmp(p->name, name))
+        {
+            *v = o->prop_values[i];
+            found = true;
+        }
+        drmModeFreeProperty(p);
+    }
+    drmModeFreeObjectProperties(o);
+    return found;
+}
+
+static void find_screen(cb_kms *k)
+{
+    for (int c = 0; c < 8 && k->screen < 0; c++)
+    {
+        char path[32], name[32];
+        snprintf(path, sizeof path, "/dev/dri/card%d", c);
+        int fd = open(path, O_RDWR | O_CLOEXEC);
+        if (fd < 0)
+            continue;
+        drmModeRes *res = drmModeGetResources(fd);
+        for (int i = 0; res && i < res->count_connectors && k->screen < 0; i++)
+        {
+            uint64_t crtc = 0;
+            drmModeConnector *n = drmModeGetConnectorCurrent(fd, res->connectors[i]);
+            if (!n)
+                continue;
+            const char *type = drmModeGetConnectorTypeName(n->connector_type);
+            snprintf(name, sizeof name, "%s-%u", type ? type : "Unknown", n->connector_type_id);
+            drmModeFreeConnector(n);
+            if (!strcmp(name, k->re.monitor) &&
+                connector_prop(fd, res->connectors[i], "CRTC_ID", &crtc) && crtc)
+            {
+                k->screen = fd;
+                k->connector = res->connectors[i];
+            }
+        }
+        drmModeFreeResources(res);
+        if (k->screen < 0)
+            close(fd);
+    }
+}
+
+/* HDR can be switched at any time. */
+static void look_for_hdr(cb_kms *k, int64_t now)
+{
+    if (now < k->peak_due)
+        return;
+    k->peak_due = now + CB_NS;
+    uint64_t id = 0;
+    float peak = 0;
+    if (k->screen < 0 || !connector_prop(k->screen, k->connector, "HDR_OUTPUT_METADATA", &id))
+        return;
+    drmModePropertyBlobRes *b = id ? drmModeGetPropertyBlob(k->screen, (uint32_t)id) : NULL;
+    if (b && b->length >= sizeof(struct hdr_output_metadata))
+    {
+        const struct hdr_metadata_infoframe *m = &((const struct hdr_output_metadata *)b->data)->hdmi_metadata_type1;
+        if (m->eotf == 2) /* PQ */
+            peak = m->max_display_mastering_luminance ? m->max_display_mastering_luminance : 1000;
+    }
+    drmModeFreePropertyBlob(b);
+    if ((peak > 0) != (k->peak > 0))
+        LOGI(peak > 0 ? "the screen is in HDR (up to %.0f cd/m2); clips get normal colours" : "the screen has left HDR", peak);
+    k->peak = peak;
+}
+
 static int gpu_open(cb_kms *k)
 {
     static const EGLint attribs[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE };
@@ -228,6 +310,8 @@ static void gpu_close(cb_kms *k)
         gbm_device_destroy(k->gbm);
     if (k->card >= 0)
         close(k->card);
+    if (k->screen >= 0)
+        close(k->screen);
 }
 
 static int resize(cb_kms *k, int w, int h)
@@ -236,7 +320,7 @@ static int resize(cb_kms *k, int w, int h)
         glDeleteTextures(1, &k->target);
     glGenTextures(1, &k->target);
     glBindTexture(GL_TEXTURE_2D, k->target);
-    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGB10_A2, w, h);
     glBindFramebuffer(GL_FRAMEBUFFER, k->fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, k->target, 0);
     for (int i = 0; i < SLOTS; i++)
@@ -376,7 +460,7 @@ static int take_picture(cb_kms *k, int64_t ts)
             glDisable(GL_BLEND);
         drawn += !draw(k, &re->layers[i]);
     }
-    cb_nv12_draw(&k->nv12, k->target);
+    cb_nv12_draw(&k->nv12, k->target, k->peak);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, k->pbo[k->slot]);
     glReadPixels(0, 0, cb_nv12_stride(k->w) / 4, cb_nv12_rows(k->h), GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
@@ -422,6 +506,7 @@ static void *kms_thread(void *arg)
             due = cb_now_ns() + 100 * 1000000LL;
             continue;
         }
+        look_for_hdr(k, now);
         bad = take_picture(k, now) ? bad + 1 : 0;
         drop_fds(k);
         if (bad == 3 * k->cfg->fps)
@@ -441,7 +526,7 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
         return NULL;
     k->cfg = cfg;
     k->rec = rec;
-    k->sock = k->card = -1;
+    k->sock = k->card = k->screen = -1;
     int r = start_helper(k);
     if (r < 0)
     {
@@ -487,6 +572,7 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
             works = false;
     }
     drop_fds(k);
+    find_screen(k);
     eglMakeCurrent(k->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     if (!works)
     {

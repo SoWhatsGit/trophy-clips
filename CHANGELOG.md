@@ -6,6 +6,11 @@ major.minor.patch; the ones here are tags in the repository and
 
 ## Unreleased
 
+### Added
+
+* Screens in HDR, on Linux: clips get the normal colours that players and editors expect,
+  and bright highlights keep their detail.
+
 ### Changed
 
 * Recording takes less of the processor on Linux when Trophy reads the screen from the
