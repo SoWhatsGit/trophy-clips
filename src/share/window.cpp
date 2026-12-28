@@ -259,7 +259,7 @@ ShareWindow::ShareWindow()
             m_line->setPart(m_line->start(), m_player->position());
     });
     m_line->setToolTip(tr("Drag the ends to trim, or press I and O at the right moments. "
-                          "Space plays, the arrow keys go picture by picture."));
+                          "Space plays, the arrow keys go frame by frame."));
     // The keys above are for the clip, so buttons do not take the keyboard.
     for (QPushButton *b : { m_play, m_other, m_save, m_share, m_stop, m_copy, m_copyPlain })
         b->setFocusPolicy(Qt::NoFocus);

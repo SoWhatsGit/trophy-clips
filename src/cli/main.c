@@ -44,13 +44,13 @@ static const char usage[] =
     "                            gets the best bitrate that fits, whatever --bitrate says\n"
     "  --codec auto|h264|hevc|av1  video codec in memory (auto)\n"
     "  --encoder NAME            auto, nvenc, vaapi, software or an FFmpeg name (auto)\n"
-    "  --nvidia cuda|d3d11|try   Windows, with an NVIDIA card: how it gets the pictures. The\n"
+    "  --nvidia cuda|d3d11|try   Windows, with an NVIDIA card: how it gets the frames. The\n"
     "                            second is new and may cost games less. The third\n"
     "                            takes turns and measures games (cuda)\n"
     "  --fps N                   frame rate (60)\n"
     "  --bitrate KBPS            video bitrate in memory (40000)\n"
     "  --light 0|1               without a GPU that can record: take a third less of the\n"
-    "                            processor, for a picture a little less sharp (0).\n"
+    "                            processor, for an image a little less sharp (0).\n"
     "                            With --fps 30 it is about a third of the work\n"
     "  --keyint SECONDS          keyframe interval (2)\n"
     "  --cursor 0|1              record the mouse cursor (1)\n"
@@ -366,7 +366,7 @@ static void trial_step(trial *t)
     {
         t->begun = now;
         if (t->fresh && !s.d3d11)
-            cb_trial_broken(t->path, "NVENC does not take the pictures");
+            cb_trial_broken(t->path, "NVENC does not take the frames");
     }
     if (s.d3d11 && t->checked != 2)
     {

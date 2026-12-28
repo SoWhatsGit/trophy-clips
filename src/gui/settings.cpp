@@ -501,7 +501,7 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     m_light->setObjectName("light");
     m_light->setChecked(m_cfg.light);
     m_light->setToolTip(tr("No graphics card here can record, so the processor does. This takes less "
-                           "of it, for a picture that is a little less sharp, and records 30 pictures "
+                           "of it, for an image that is a little less sharp, and records 30 frames "
                            "a second, which you can change."));
     connect(m_light, &QCheckBox::toggled, this, [this, before = m_cfg.fps](bool on)
     {
@@ -517,14 +517,17 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     m_codec->setToolTip(tr("Some video editors cannot open AV1, Premiere Pro among them. H.264 opens "
                            "everywhere, but its files are larger."));
     m_quality = choice("quality", { { tr("High"), "high" }, { tr("Medium"), "balanced" }, { tr("Low"), "small" } }, m_cfg.save_quality);
-    m_quality->setToolTip(tr("How good a clip may look. It gets less if it would not fit the size limit."));
+    m_quality->setToolTip(tr("How good a clip may look, and how long saving it may take: about 5 times as "
+                             "long as the clip, 3 times, or as long as the clip itself. A slow "
+                             "computer may need more.\n"
+                             "It looks less good if it would not fit the size limit."));
     m_limit = number("limit", 0, 100000, 25, m_cfg.save_mb, tr(" MB"));
     m_limit->setSpecialValueText(tr("No limit"));
     m_memory = number("memory", 0, 1 << 17, 256, m_cfg.max_mb, tr(" MB"));
     m_memory->setSpecialValueText(tr("Automatic"));
     m_memory->setToolTip(tr("How much the recording may take in memory while it waits to be saved. "
                             "This does not change the size of the files: with more, \"Efficient\" "
-                            "clips are made from a better picture.\n"
+                            "clips are made from a better recording.\n"
                             "While a clip is being saved, it needs up to twice as much."));
     auto *plenty = new QLabel;
     plenty->setObjectName("plenty");

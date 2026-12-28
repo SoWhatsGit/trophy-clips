@@ -19,7 +19,7 @@ int main(int argc, char **argv)
     cb_ring *ring = cb_ring_new(3600 * 1000000LL, (size_t)8 << 30);
     cb_snapshot s = { 0 };
     char err[256] = "cannot read it";
-    cb_log_level = CB_WARN;
+    cb_log_level = getenv("VERBOSE") ? CB_DEBUG : CB_WARN;
     av_log_set_level(AV_LOG_ERROR);
     int r = avformat_open_input(&in, argv[1], NULL, NULL);
     if (r >= 0)

@@ -8,17 +8,25 @@ major.minor.patch; the ones here are tags in the repository and
 
 ### Changed
 
-* A clip that fills 80% of the size limit is done. Before, Trophy went on trying to get to 90%,
-  which could take many more minutes and was hardly seen.
+* Saving takes much less time where the size limit matters: Trophy looks at a few short pieces of
+  the clip first, instead of trying again and again with all of it. And a clip that fills 80%
+  of the limit is done; more is hardly seen.
+* Saving has a time limit: about 5 times the length of the clip with High, 3 times with Medium, and
+  the clip's own length with Low. If it would take longer, Trophy compresses in a faster way, which
+  looks a little less good. Slow computers may still need more.
 * The settings have one choice for how clips look: High, Medium or Low. "Effort" and "Passes"
   are gone from there. If you changed them, that stays, and `save_effort`
   and `save_passes` still work in the settings file.
 
 ### Fixed
 
-* Saving long clips as AV1 took far too much memory, more with every picture: over 30 GB for
-  two minutes at 1440p and 120 pictures a second. The same happened while recording where
+* Saving long clips as AV1 took far too much memory, more with every frame: over 30 GB for
+  two minutes at 1440p and 120 frames a second. The same happened while recording where
   only the processor's AV1 encoder is available.
+* On processors with 3D V-Cache on Linux, saving a clip could slow down games: it ran on the same
+  half of the processor. It now takes the other, whichever way that is set.
+* Clips of Quake Champions and other games that put their version in the window's title are
+  named without it.
 * While Trophy tries again to meet the size limit, the try before no longer takes memory.
 
 ## 0.1.3 (2026-12-28)

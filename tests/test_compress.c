@@ -82,7 +82,7 @@ int main(void)
 {
     cb_config c;
     char err[256] = "";
-    cb_log_level = CB_INFO;
+    cb_log_level = CB_DEBUG;
     av_log_set_level(AV_LOG_ERROR);
     cb_config_defaults(&c);
     c.fps = FPS;
@@ -150,6 +150,28 @@ int main(void)
             n += seen[i];
         printf("with a hole: %d pictures, %d of %d places filled\n", s.n, n, FPS * SECONDS);
         CHECK(s.n == FPS * SECONDS && n == s.n);
+        if (st.enc != cb_venc_ctx(v))
+            avcodec_free_context((AVCodecContext **)&st.enc);
+        cb_snapshot_free(&s);
+        cb_venc_free(&v);
+    }
+
+    /* Longer ones are sampled first, so the first try should do, or nearly. */
+    {
+        cb_venc *v = NULL;
+        cb_snapshot s = { 0 };
+        cb_config l = c;
+        l.seconds = 45;
+        CHECK(record(&l, 0, &v, &s) >= 0);
+        cb_mux_stream st = { cb_venc_ctx(v), "video" };
+        const int64_t limit = cb_snapshot_size(&s) / 8;
+        cb_compress_opts o = { "h264", "high", "fast", 0, limit };
+        int64_t t = cb_now_ns();
+        CHECK(cb_compress(&s, &st, 1, &o, NULL, err, sizeof err) >= 0);
+        printf("sampled: %lld of %lld bytes in %.1f s\n", (long long)cb_snapshot_size(&s), (long long)limit,
+               (double)(cb_now_ns() - t) / 1e9);
+        CHECK(cb_snapshot_size(&s) <= limit && cb_snapshot_size(&s) > limit / 2);
+        CHECK(s.n == FPS * l.seconds);
         if (st.enc != cb_venc_ctx(v))
             avcodec_free_context((AVCodecContext **)&st.enc);
         cb_snapshot_free(&s);
