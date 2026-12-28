@@ -6,14 +6,8 @@
 #include <QNetworkReply>
 #include <QUrl>
 
-// catbox.moe/tools.php, catbox.moe/faq.php and litterbox.catbox.moe/tools.php
-static const Host catbox = { "Catbox", 0, "https://catbox.moe/user/api.php",
-                             { { "reqtype", "fileupload" } }, 199000000 };
-static const Host litterbox = { "Litterbox", 3,
-                                "https://litterbox.catbox.moe/resources/internals/api.php",
-                                { { "reqtype", "fileupload" }, { "time", "72h" } }, 990000000 };
-
-const Host &hostFor(qint64 bytes) { return bytes <= catbox.maxBytes ? catbox : litterbox; }
+// catbox.moe/tools.php and catbox.moe/faq.php
+static const char kUrl[] = "https://catbox.moe/user/api.php";
 
 QString discordLink(const QString &link, int width, int height)
 {
@@ -23,18 +17,14 @@ QString discordLink(const QString &link, int width, int height)
     return s;
 }
 
-qint64 largestUpload() { return litterbox.maxBytes; }
-
-qint64 uploadLimit(qint64 clipBytes, double seconds, int width, int height, double fps)
+bool suffers(qint64 partBytes, double seconds, int width, int height, double fps)
 {
-    // About 11 Mb/s for 1440p at 60 fps: more than two minutes of that fit.
-    double decent = width * double(height) * fps * .05 / 8 * seconds;
-    // From up to one and a half times that, the difference hardly shows.
-    return clipBytes <= 310000000 || decent <= catbox.maxBytes ? catbox.maxBytes
-                                                               : litterbox.maxBytes;
+    // About 5.5 Mb/s for 1440p at 60 fps, or five minutes of that.
+    double least = width * double(height) * fps * .025 / 8 * seconds;
+    return partBytes > kLargestUpload && least > kLargestUpload;
 }
 
-void Upload::start(const Host &host, const QString &path)
+void Upload::start(const QString &path)
 {
     cancel();
     auto *file = new QFile(path);
@@ -44,12 +34,10 @@ void Upload::start(const Host &host, const QString &path)
         return;
     }
     auto *form = new QHttpMultiPart(QHttpMultiPart::FormDataType);
-    for (const auto &f : host.fields) {
-        QHttpPart p;
-        p.setRawHeader("Content-Disposition", "form-data; name=\"" + f.first + '"');
-        p.setBody(f.second);
-        form->append(p);
-    }
+    QHttpPart type;
+    type.setRawHeader("Content-Disposition", "form-data; name=\"reqtype\"");
+    type.setBody("fileupload");
+    form->append(type);
     QHttpPart p;
     // Not the real name, which says when it was recorded.
     p.setRawHeader("Content-Disposition",
@@ -60,10 +48,9 @@ void Upload::start(const Host &host, const QString &path)
     form->append(p);
 
     QByteArray test = qgetenv("TROPHY_UPLOAD_URL");
-    QNetworkRequest r(QUrl(test.isEmpty() ? QString::fromLatin1(host.url) : QString::fromUtf8(test)));
+    QNetworkRequest r(QUrl(test.isEmpty() ? QString::fromLatin1(kUrl) : QString::fromUtf8(test)));
     r.setHeader(QNetworkRequest::UserAgentHeader, "trophy-clips/" TROPHY_VERSION);
     r.setTransferTimeout(300000); // without any progress; some take long to store a large file
-    m_host = &host;
     m_reply = m_net.post(r, form);
     form->setParent(m_reply);
     connect(m_reply, &QNetworkReply::uploadProgress, this, [this](qint64 sent, qint64 total) {
@@ -111,18 +98,13 @@ void Upload::finish()
     QByteArray body = r->read(1 << 16);
     int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (r->error() != QNetworkReply::NoError) {
-        // It turns away programs it does not know, whatever they send.
-        if (m_host == &litterbox && code == 403)
-            emit failed(tr("Litterbox does not take uploads from Trophy at the moment. A shorter "
-                           "part goes to Catbox instead."));
-        else
-            emit failed(code ? tr("%1 refused the clip (error %2).").arg(m_host->name).arg(code)
-                         : tr("Cannot reach %1: %2").arg(m_host->name, r->errorString()));
+        emit failed(code ? tr("Catbox refused the clip (error %1).").arg(code)
+                         : tr("Cannot reach Catbox: %1").arg(r->errorString()));
         return;
     }
     QUrl link(QString::fromUtf8(body).trimmed(), QUrl::StrictMode);
     if (!link.isValid() || link.scheme() != "https" || link.host().isEmpty()) {
-        emit failed(tr("%1 did not return a link.").arg(m_host->name));
+        emit failed(tr("Catbox did not return a link."));
         return;
     }
     emit done(link.toString(QUrl::FullyEncoded));

@@ -85,6 +85,7 @@ private:
     std::atomic<bool> m_cancel{false};
     Copies m_copies;
     QString m_file;
+    qint64 m_bytes = 0; // its size
     QString m_print;    // the clip's fingerprint
     History m_history;
     Shared m_now;       // what is being shared; the controls may change meanwhile

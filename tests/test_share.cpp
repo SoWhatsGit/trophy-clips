@@ -412,29 +412,11 @@ private slots:
         QCOMPARE(discordLink(plain, 2560, 1440), "https://x266.mov/e/" + plain);
         QCOMPARE(discordLink(plain, 3440, 1440), "https://x266.mov/e/" + plain + "?w=3440&h=1440");
 
-        // too large for Catbox
-        QCOMPARE(hostFor(199000000).name, "Catbox");
-        QCOMPARE(hostFor(199000001).name, "Litterbox");
-        QVERIFY(largestUpload() > 900000000);
-        // but a copy is made to fit into Catbox if the clip does, or looks good there
-        QCOMPARE(hostFor(uploadLimit(150000000, 600, 2560, 1440, 60)).name, "Catbox");
-        QCOMPARE(hostFor(uploadLimit(300000000, 1800, 2560, 1440, 60)).name, "Catbox");
-        QCOMPARE(hostFor(uploadLimit(500000000, 90, 2560, 1440, 60)).name, "Catbox");
-        QCOMPARE(hostFor(uploadLimit(500000000, 600, 2560, 1440, 60)).name, "Litterbox");
-        {
-            Upload up;
-            QString got;
-            connect(&up, &Upload::done, this, [&](const QString &l) { got = l; });
-            server.say("200 OK", "https://litter.catbox.moe/abc.mp4\n");
-            up.start(hostFor(300000000), f.fileName());
-            QTRY_COMPARE(got, "https://litter.catbox.moe/abc.mp4");
-            QVERIFY(server.got.contains("72h") && server.got.contains("name=\"fileToUpload\""));
-            QString why;
-            connect(&up, &Upload::failed, this, [&](const QString &w) { why = w; });
-            server.say("403 Forbidden", "<html>");
-            up.start(hostFor(300000000), f.fileName());
-            QTRY_VERIFY(why.contains("does not take uploads from Trophy"));
-        }
+        // made to fit into Catbox; says so if that would show, and only then
+        QVERIFY(!suffers(150000000, 900, 2560, 1440, 60)); // is that small already
+        QVERIFY(!suffers(500000000, 120, 2560, 1440, 60));
+        QVERIFY(suffers(500000000, 600, 2560, 1440, 60));
+        QVERIFY(!w.findChild<QLabel *>("times")->text().contains("shorter"));
 
         // the first part again: same link, without another upload
         auto *button = w.findChild<QPushButton *>("share");

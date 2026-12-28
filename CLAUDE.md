@@ -26,9 +26,9 @@ saved in a row must fit together. Decide open questions by that.
 * Clips saved in a row have no seam: saving makes the encoder start afresh with the
   next frame (`cut` in `recorder.c`), and sound is cut to the sample (`mux.c`). If
   that fails they must overlap: lost footage between two clips is the worst case.
-* Sharing: Catbox up to 200 MB, Litterbox above, no account, no choice of host.
-  Copies are made to fit into Catbox if the clip has up to 300 MB or it looks good
-  anyway (`uploadLimit`). The real file name is never sent. Copies stay in
+* Sharing: only Catbox, no account. Every copy is made to fit its 200 MB
+  (`kLargestUpload`), and the window says when that would show (`suffers`).
+  The real file name is never sent. Copies stay in
   `/tmp/trophy-clips-UID` (or `%TEMP%\trophy-clips`) until the last of Trophy's
   windows and the tray icon are gone (`copies.h`); the trim and its link are
   remembered.
@@ -75,8 +75,8 @@ People may be using the computer meanwhile:
 
 ## Easy to get wrong
 
-* Litterbox answers 403 to programs it does not know, by their User-Agent, even an
-  honest one (December 2026). Do not pretend to be another program.
+* Catbox's sister Litterbox takes 1 GB, but answers 403 to programs it does not know,
+  by their User-Agent (December 2026). Do not pretend to be another program.
 * Windows threads do not inherit priorities: `cb_background_workers` around whatever
   starts threads for saving. x265 takes every core unless told otherwise.
 * Low priority does not protect a game from the encoder; sharing its cache costs the

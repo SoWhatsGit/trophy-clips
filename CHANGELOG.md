@@ -4,6 +4,16 @@ What changed for people who use Trophy, newest first. Versions are numbered
 major.minor.patch; the ones here are tags in the repository and
 [releases](https://github.com/SoWhatsGit/trophy-clips/releases).
 
+## Unreleased
+
+### Changed
+
+* Links are always from Catbox, and copies of any length are compressed to fit its
+  200 MB. Litterbox, which long ones went to, does not take uploads from Trophy. The
+  window says so when a part is too long to look good.
+* Windows: the licences of FFmpeg, Qt and the other parts that come with Trophy are in
+  the folder `licenses`, with where to get their source code.
+
 ## 0.1.1 (2026-12-28)
 
 ### Added

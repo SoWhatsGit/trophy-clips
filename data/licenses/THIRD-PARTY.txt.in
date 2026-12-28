@@ -1,0 +1,30 @@
+Trophy for Windows comes with parts made by others. Each is under its own licence,
+and you may replace any of these DLLs with a version of your own.
+
+FFmpeg @FFMPEG_VERSION@, with x264, x265, SVT-AV1 and other libraries
+  avcodec, avfilter, avformat, avutil, swresample, swscale
+  GNU General Public License, version 3: FFmpeg.txt
+  Source code: https://github.com/FFmpeg/FFmpeg, at the commit after the "g" in the
+  version above. How it was built, and where the libraries in it come from:
+  https://github.com/BtbN/FFmpeg-Builds
+
+Qt @Qt6_VERSION@
+  Qt6Core, Qt6Gui, Qt6Widgets, Qt6Network, Qt6Multimedia, and the DLLs in the folders
+  multimedia, platforms, styles and tls
+  Copyright (C) The Qt Company Ltd. and other contributors
+  GNU Lesser General Public License, version 3: LGPL-3.0.txt, which builds on the
+  GNU General Public License: ..\LICENSE.txt
+  Source code, unchanged:
+  https://download.qt.io/archive/qt/@Qt6_VERSION_MAJOR@.@Qt6_VERSION_MINOR@/@Qt6_VERSION@/submodules/
+  Qt contains smaller parts by others: https://doc.qt.io/qt-6/licenses-used-in-qt.html
+
+libc++ and libunwind, from the LLVM project
+  Apache License 2.0 with LLVM Exceptions: LLVM.txt
+  Source code: https://github.com/llvm/llvm-project
+
+winpthreads, from the mingw-w64 project
+  MIT and BSD licences: winpthreads.txt
+  Source code: https://www.mingw-w64.org
+
+Trophy itself is under the GNU General Public License, version 3 or later:
+..\LICENSE.txt. Source code: https://github.com/SoWhatsGit/trophy-clips

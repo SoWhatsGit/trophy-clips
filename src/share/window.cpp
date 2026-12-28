@@ -101,8 +101,8 @@ ShareWindow::ShareWindow()
     m_share = new QPushButton(tr("Get a link"));
     m_share->setObjectName("share");
     m_share->setDefault(true);
-    m_share->setToolTip(tr("Uploads this part to catbox.moe, or litterbox.catbox.moe if it does "
-                           "not fit into 200 MB. Anyone who has the link can watch it.\n"
+    m_share->setToolTip(tr("Uploads this part to catbox.moe, compressed to fit into 200 MB if "
+                           "need be. Anyone who has the link can watch it.\n"
                            "The link is made for Discord and goes through x266.mov, which keeps the "
                            "IP addresses of those who open it for 30 days."));
     m_save = new QPushButton(tr("Save a copy…"));
@@ -265,6 +265,7 @@ bool ShareWindow::open(const QString &path)
     }
     m_player = std::move(p);
     m_file = path;
+    m_bytes = QFileInfo(path).size();
     m_print = History::fingerprint(path);
     m_history.load();
     say(QString());
@@ -373,8 +374,15 @@ unsigned ShareWindow::tracks() const
 
 void ShareWindow::updateTimes()
 {
-    m_times->setText(tr("%1 to %2 (%3 seconds)").arg(clock(m_line->start()), clock(m_line->end()))
-                         .arg(m_line->end() - m_line->start(), 0, 'f', 1));
+    double seconds = m_line->end() - m_line->start();
+    QString text = tr("%1 to %2 (%3 seconds)").arg(clock(m_line->start()), clock(m_line->end()))
+                       .arg(seconds, 0, 'f', 1);
+    if (m_player) {
+        const cb_clip_info &i = m_player->info();
+        if (i.seconds > 0 && suffers(qint64(m_bytes * seconds / i.seconds), seconds, i.width, i.height, i.fps))
+            text += tr(". Too long to look good as a link; try a shorter part.");
+    }
+    m_times->setText(text);
     updateButton();
 }
 
@@ -542,10 +550,7 @@ void ShareWindow::upload()
         send(old);
         return;
     }
-    const cb_clip_info &i = m_player->info();
-    cut(m_now, m_copies.draft(m_now.key()),
-        uploadLimit(QFileInfo(m_file).size(), (m_now.end - m_now.start) / 1000., i.width, i.height,
-                    i.fps));
+    cut(m_now, m_copies.draft(m_now.key()), kLargestUpload);
 }
 
 void ShareWindow::saveAs()
@@ -572,12 +577,11 @@ void ShareWindow::send(const QString &file)
         return;
     }
     say(QString());
-    const Host &host = hostFor(QFileInfo(file).size());
-    setBusy(true, tr("Uploading to %1,").arg(host.name));
-    m_now.host = host.name;
+    setBusy(true, tr("Uploading to Catbox,"));
+    m_now.host = "Catbox";
     m_now.sent = QDateTime::currentSecsSinceEpoch();
-    m_now.expires = host.days ? m_now.sent + host.days * 86400LL : 0;
-    m_upload.start(host, file);
+    m_now.expires = 0;
+    m_upload.start(file);
 }
 
 void ShareWindow::closeEvent(QCloseEvent *e)

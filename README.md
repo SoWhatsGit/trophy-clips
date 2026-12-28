@@ -3,13 +3,22 @@
 Keeps the last moments of your screen in memory and writes a clip when you ask.
 Nothing touches the disk until then, and nothing is ever drawn on the screen.
 
-**Status:** early. What has and has not been tried:
+**Status:** early, but in use. What has been tried so far:
 
-* Linux works with an NVIDIA GPU (PipeWire, any desktop with a ScreenCast portal).
-* AMD and Intel GPUs: decoding clips, and "Instant" saving as AV1, are untested.
-* Windows (10 version 2004 or later) has only run under Wine, which has neither
-  Desktop Duplication nor sound capture of single applications.
-* Uploading has only been tested against a stand-in for the real services.
+| | NVIDIA | AMD | Intel |
+|---|---|---|---|
+| **Linux** (PipeWire) | works | untested | untested |
+| **Windows** (10 version 2004 or later) | untested | works | untested |
+
+Without a GPU that can encode, the processor does it. Reports about the untested ones
+are welcome.
+
+## Get it
+
+* **Windows:** download the installer, `trophy-clips-setup-VERSION.exe`, from the
+  [releases](https://github.com/SoWhatsGit/trophy-clips/releases). It is not signed, so
+  Windows may warn about it: choose "More info", then "Run anyway".
+* **Arch Linux:** see below.
 
 ## Build
 
@@ -118,14 +127,13 @@ browsers and chats; the original stays as it is. Copies made for a link are dele
 when Trophy quits.
 
 Links come from [Catbox](https://catbox.moe/faq.php), which takes up to 200 MB
-and keeps a file until nobody has opened it for two years. Copies of clips up to
-300 MB are compressed to fit, and so are larger ones where that still looks good.
-The rest goes to [Litterbox](https://litterbox.catbox.moe/faq.php) for 3 days, up to
-1 GB, but at the moment that turns Trophy away. Neither needs an account, so anyone with the
+and keeps a file until nobody has opened it for two years. Copies are compressed to
+fit; the window tells you if a part is too long to look good like that, which begins
+at about five minutes of 1440p at 60 fps. It needs no account, so anyone with the
 link can watch, and you cannot take an upload back yourself. Nothing is sent
 before you press "Get a link".
 
-Discord stopped playing plain links to these hosts, so the link you get goes
+Discord stopped playing plain links to Catbox, so the link you get goes
 through [x266.mov](https://x266.mov/discord-embed), a page that tells Discord where
 the video is. The preview is black until you press play. That site is not ours: it
 [keeps](https://x266.mov/privacy) the links and the IP addresses of those who open
@@ -133,7 +141,7 @@ them for 30 days, and if it closes, posted links stop working. Anywhere but in
 Discord use "Copy plain link", which opens the video itself.
 
 Trophy remembers what you shared, not the copy itself: the part, its tracks, the
-link and when it expires. Share the same part again and you get the same link
+and the link. Share the same part again and you get the same link
 while it works, or a new upload when it does not. Opening the clip brings back
 its last trim. The list is `~/.local/state/trophy-clips/shared.json`.
 
@@ -198,3 +206,6 @@ Copyright (C) 2026 SoWhatsGit
 Trophy is free software: you can redistribute it and/or modify it under the
 terms of the GNU General Public License, version 3 or, at your option, any later
 version. It comes without any warranty. See [LICENSE](LICENSE).
+
+The Windows version comes with FFmpeg, Qt and the LLVM runtime, which have licences
+of their own: see the folder `licenses` in it, or [data/licenses](data/licenses).
