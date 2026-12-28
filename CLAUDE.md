@@ -87,6 +87,10 @@ People may be using the computer meanwhile:
   which graphics API they use: anti-cheat software takes it badly.
 * To test `focus.c`, run `kwin_wayland --virtual --xwayland` in a sandbox with its own
   D-Bus without services to start, or the desktop's portals crash in there.
+* The installer (`packaging/windows`) never ends Trophy by force: `trophy-clips-gui
+  --quit` asks it to, and a clip being written is finished first. Wine is always
+  administrator, so what happens without those rights shows only on Windows.
+  For a release, raise the version in `CMakeLists.txt`; the installer takes it.
 * D-Bus tokens allow no hyphens: `trophy`, not `trophy-clips`.
 * A new config key goes into `config.c` (set, write, defaults), the CLI's help
   and option list, and `test_core.c`. The GUI shows only what people choose.

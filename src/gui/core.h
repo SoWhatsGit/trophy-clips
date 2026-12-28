@@ -27,6 +27,7 @@ QString recorderLogPath();
 QString recorderProgram();
 QString shareProgram(); // empty: not installed
 QString revealPath(); // when this file appears, the window shows itself
+QString quitPath();   // and with this one it stops recording and quits
 // Starting with the session, already recording, with only the tray icon.
 bool startsAtLogin();
 bool setStartsAtLogin(bool on);

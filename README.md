@@ -45,11 +45,15 @@ one; `monitor = DP-1` picks another.
 Built on Linux with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw);
 `data/windows-toolchain.cmake` says what it expects where.
 
-    cmake -B build-win --toolchain data/windows-toolchain.cmake
-    cmake --build build-win -j
-    cmake --install build-win --prefix trophy-clips-windows --strip
+    packaging/windows/build.sh
 
-The resulting folder has everything it needs and runs from anywhere.
+makes, in `build-win`, a zip of a folder that has everything it needs and runs from
+anywhere, and the installer, `trophy-clips-setup-VERSION.exe`. That needs
+[NSIS](https://nsis.sourceforge.io): `makensis`, or its zip version in `.win/nsis`,
+which runs in Wine.
+
+The installer is for one user or for everyone. A newer one closes Trophy, replaces
+the old version and leaves settings and clips alone; `/S` does so without questions.
 
 ## Use
 

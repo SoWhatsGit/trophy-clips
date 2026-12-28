@@ -22,6 +22,20 @@ int main(int argc, char **argv)
     QDir().mkpath(dir);
     QLockFile lock(dir + "/gui.lock");
     lock.setStaleLockTime(0);
+    if (app.arguments().contains("--quit")) { // for the installer
+        char reply[64];
+        if (!lock.tryLock(100)) {
+            QFile f(quitPath());
+            if (!f.open(QIODevice::WriteOnly))
+                return 1;
+            f.close();
+            if (!lock.tryLock(15000))
+                return 1;
+        }
+        QFile::remove(quitPath());
+        cb_ipc_request("stop", reply, sizeof reply); // without a window
+        return 0;
+    }
     if (!lock.tryLock(100) && lock.error() == QLockFile::LockFailedError) {
         QFile f(revealPath()); // the one that is open shows itself
         if (!f.open(QIODevice::WriteOnly))
@@ -29,6 +43,7 @@ int main(int argc, char **argv)
         return 0;
     }
     QFile::remove(revealPath());
+    QFile::remove(quitPath());
     Copies copies; // keeps them until Trophy quits
     Window w;
     if (app.arguments().contains("--background"))

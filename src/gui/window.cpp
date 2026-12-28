@@ -39,6 +39,7 @@ QString recorderLogPath()
 }
 
 QString revealPath() { return QFileInfo(recorderLogPath()).path() + "/show-window"; }
+QString quitPath() { return QFileInfo(recorderLogPath()).path() + "/quit"; }
 
 static QString program(const QString &name)
 {
@@ -179,6 +180,11 @@ Window::Window()
     connect(&m_poll, &QTimer::timeout, this, [this] { // somebody started us again
         if (QFile::remove(revealPath()))
             reveal();
+        if (QFile::remove(quitPath())) { // --quit has asked already
+            char reply[64];
+            cb_ipc_request("stop", reply, sizeof reply);
+            QCoreApplication::quit();
+        }
     });
     connect(this, &Window::requestSave, m_link, &Link::save);
     connect(this, &Window::requestStop, m_link, &Link::stop);
