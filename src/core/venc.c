@@ -343,12 +343,20 @@ cb_venc *cb_venc_open(const cb_config *cfg, int w, int h)
                     return v;
         }
     }
-    for (int software = 0; software < 2; software++) /* any GPU first */
-        for (int i = 0; i < N_CAND; i++)
-            if (wanted(cfg, &candidates[i]) &&
-                software == (strcmp(candidates[i].family, "software") == 0) &&
-                open_candidate(v, cfg, &candidates[i], w, h) >= 0)
-                return v;
+    cb_config last = *cfg;
+    for (int again = 0; again < 2; again++)
+    {
+        for (int software = 0; software < 2; software++) /* any GPU first */
+            for (int i = 0; i < N_CAND; i++)
+                if (wanted(&last, &candidates[i]) &&
+                    software == (strcmp(candidates[i].family, "software") == 0) &&
+                    open_candidate(v, cfg, &candidates[i], w, h) >= 0)
+                    return v;
+        /* Fedora comes with nothing but AV1, for AMD GPUs and for the processor. */
+        if (strcmp(cfg->codec, "auto"))
+            break;
+        strcpy(last.codec, "av1");
+    }
     LOGE("no working encoder for codec=%s encoder=%s at %dx%d; see `trophy-clips encoders`",
          cfg->codec, cfg->encoder, w, h);
     cb_venc_free(&v);

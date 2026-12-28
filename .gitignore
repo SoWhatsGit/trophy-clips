@@ -2,6 +2,7 @@
 *.part
 /.win/
 /trophy-clips-windows/
+/packages/
 /packaging/arch/*
 !/packaging/arch/PKGBUILD
 !/packaging/arch/trophy-clips.install

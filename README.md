@@ -18,7 +18,16 @@ are welcome.
 * **Windows:** download the installer, `trophy-clips-setup-VERSION.exe`, from the
   [releases](https://github.com/SoWhatsGit/trophy-clips/releases). It is not signed, so
   Windows may warn about it: choose "More info", then "Run anyway".
-* **Arch Linux:** see below.
+* **Debian, Ubuntu, Fedora:** download the `.deb` or `.rpm` made for your release from
+  the same place, then
+
+      sudo apt install ./trophy-clips_*.deb
+      sudo dnf install ./trophy-clips-*.rpm
+
+  Fedora leaves H.264 and H.265 out of its FFmpeg, so clips become AV1 there. For
+  H.265, install the full `ffmpeg` from [RPM Fusion](https://rpmfusion.org).
+
+* **Arch Linux and others:** see [Build](#build).
 
 ## Build
 
@@ -35,6 +44,14 @@ and its Multimedia module for the sharing window.
 
 This builds the last commit, installs it and gives the helper described below
 its permission, also after updates.
+
+### Debian, Ubuntu and Fedora
+
+    packaging/linux/build.sh OUT
+
+makes a `.deb` or `.rpm` for the distribution it runs in and puts it into the folder
+`OUT`. It installs what building needs, so run it as root in a fresh container. Every
+release of a distribution needs a package of its own, because their FFmpegs differ.
 
 ### Reading the screen on Linux
 
@@ -120,9 +137,9 @@ by its sound, and goes by its program's name.
 
 ### Trimming and sharing
 
-`trophy-clips-share clip.mp4`, or "Trim and share" in the window, plays a clip,
-cuts a part out of it, mixes the tracks you tick, and either saves the copy or
-uploads it and puts the link on your clipboard. Copies are H.264, which plays in
+`trophy-clips-share clip.mp4`, or "Trim and share" in the window or the application
+menu, plays a clip, cuts a part out of it, mixes the tracks you tick, and either saves
+the copy or uploads it and puts the link on your clipboard. Copies are H.264, which plays in
 browsers and chats; the original stays as it is. Copies made for a link are deleted
 when Trophy quits.
 

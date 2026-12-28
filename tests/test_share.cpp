@@ -168,6 +168,8 @@ private slots:
             qputenv(name, m_dir.filePath("temp").toUtf8());
         if (QStandardPaths::findExecutable("ffmpeg").isEmpty())
             QSKIP("needs the ffmpeg program to make a clip");
+        if (!avcodec_find_encoder_by_name("libx264"))
+            QSKIP("needs an FFmpeg with libx264 to make a clip");
         m_clip = m_dir.filePath("clip ü.mp4");
         QStringList a = { "-f", "lavfi", "-i",
                           "color=black:s=320x180:r=30:d=3,format=yuv420p,geq=lum=20+N*2:cb=128:cr=128" };
@@ -265,6 +267,8 @@ private slots:
         int failed = cb_clip_export(&c, err, sizeof err);
         if (failed && encoder == "h264_nvenc")
             QSKIP("no NVIDIA encoder here");
+        if (failed && encoder == "libopenh264")
+            QSKIP("only Fedora's stand-in for it");
         QVERIFY2(!failed, err);
 
         cb_clip *k = cb_clip_open(to, err, sizeof err);

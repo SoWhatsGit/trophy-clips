@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    setcap cap_sys_admin+ep /usr/lib/trophy-clips/trophy-clips-kms ||
+        echo 'trophy-clips: could not set the permission; it will ask the desktop for the screen instead'
+fi

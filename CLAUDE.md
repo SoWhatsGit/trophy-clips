@@ -112,6 +112,15 @@ it would tear apart are between `clang-format off` and `on`.
 * A new config key goes into `config.c` (set, write, defaults), the CLI's help
   and option list, and `test_core.c`. The GUI shows only what people choose.
 
+## Packages
+
+* `.deb` and `.rpm` are built inside the distribution they are for, each release of it on
+  its own: `packaging/linux/build.sh` in a container. FFmpeg's libraries differ.
+* The code has to build with FFmpeg 7.1 and Qt 6.8, which Debian 13 has.
+* Any encoder may be missing. Fedora has no x264 or x265, nor H.264 and H.265 in its AMD
+  drivers. `cb_venc_open`, `choose` in `compress.c` and the list in `clip.c` go on with
+  another.
+
 ## Releases
 
 * What users notice goes into `CHANGELOG.md` with the commit that does it, under

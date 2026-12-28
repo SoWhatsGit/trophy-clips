@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
-project(trophy-clips VERSION 0.1.1 LANGUAGES C)
+project(trophy-clips VERSION 0.1.2 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -196,4 +196,9 @@ if(TARGET clipgui)
   target_link_libraries(test_gui PRIVATE clipgui Qt6::Test)
   add_test(NAME gui COMMAND test_gui)
   set_tests_properties(gui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# .deb and .rpm: see packaging/linux/build.sh
+if(TROPHY_PACKAGE)
+  include(packaging/linux/package.cmake)
 endif()
