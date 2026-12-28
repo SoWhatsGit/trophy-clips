@@ -12,32 +12,32 @@ saved in a row must fit together. Decide open questions by that.
 Start with this when a conversation begins there, and take out what is done. Encoding
 with VAAPI is fine on that machine, unlike on the laptop.
 
-1. Numbers from before the picture stays on the graphics card (step 4), with a demanding game running. Trophy must not be running,
-   and `setcap` is needed after every build (the user has to type the password):
-
-       git pull
-       cmake -B build-rel -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build-rel -j8
-       sudo setcap cap_sys_admin+ep build-rel/trophy-clips-kms
-       TROPHY_KMS_HELPER=$PWD/build-rel/trophy-clips-kms tests/stress.sh 30
-
-   Counter-Strike 2 at 1440p60 on a 240 Hz screen, 28 December 2026: deathmatch 9% of one
-   core, menu 7%, no picture lost, the encoder 29 to 33% busy. Still to do: the table of
-   "Efficient" clips (`tests/stress.sh ~/Videos/trophy-stress/dm3/recording.mp4`). Older
-   numbers are void: they skipped most pictures.
+1. Numbers from before the picture stays on the graphics card (step 4), 28 December 2026, with
+   Counter-Strike 2 at 1440p60 on a 240 Hz screen: deathmatch 9% of one core, menu 7%, no picture
+   lost, the encoder 29 to 33% busy. Older ones are void: they skipped most pictures.
+   "Efficient" clips of 31 s of that deathmatch, 700 MB in memory (VMAF, worst 1%): high 79 MB
+   (97.3, 92.7), balanced 44 MB (94.0, 87.7), small 21 MB (86.4, 76.5); high within 66 MB: 95.9,
+   within 33 MB: 91.5. How long they took is void: packages were built meanwhile.
+   To measure again (`tests/stress.sh 30`), Trophy must not be running, and `setcap` is needed
+   after every build (the user has to type the password). Still to do: a normal clip of the
+   user's own, with white at 235 while KDE's brightness is at 50%.
 
 2. Look at what never ran on real hardware: NV12 into VAAPI (`venc.c`), the helper with its
    permission (it remembers monitors and planes), a real desktop's shared screen (`capture = portal`), and
    HDR if the monitor has it. Colours, no frozen or missing pictures.
-3. Release v0.1.3, with one more installer, `trophy-clips-setup-0.1.3-nvidia-test.exe`: in it
+3. v0.1.3 is out, with one more installer, `trophy-clips-setup-0.1.3-nvidia-test.exe`: in it
    Trophy hands its pictures to NVENC through Direct3D 11 every other time it starts, not
    CUDA (see "On a busy NVIDIA GPU" below), and measures games meanwhile. The people who get
    it are not technical and cannot be asked to test anything: they play, and once send what
-   "Copy report" gives. What the game itself uses does not matter: the picture is the
-   finished screen, from Desktop Duplication. The 6 to 10% were only measured on Linux.
+   "Copy report" gives. Wait for those. It never ran on an NVIDIA card before the release, nor
+   the new Windows code on a real screen. The 6 to 10% were only measured on Linux.
 4. If that goes well, it becomes the normal way, and that is v0.2.0. Also for v0.2.0: keep
    the picture on the graphics card all the way to the encoder, no copy to memory and back.
    Then the numbers again, also a game's average and worst 1% of frames with Trophy off and
    on.
+   And a sound when a clip is saved, another when that failed: in a game nobody sees the
+   window. Just play them: that the mix has them too is fine (decided), and no other track
+   does.
 
 ## Decided
 
