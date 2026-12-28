@@ -13,6 +13,7 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
@@ -21,6 +22,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QTime>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -52,13 +54,16 @@ static QString program(const QString &name)
 
 QString recorderProgram()
 {
+    if (qEnvironmentVariableIsSet("TROPHY_RECORDER"))
+        return qEnvironmentVariable("TROPHY_RECORDER");
     QString p = program("trophy-clips");
     return p.isEmpty() ? QStringLiteral("trophy-clips") : p;
 }
 
 QString shareProgram() { return program("trophy-clips-share"); }
 
-static QIcon dot(bool recording)
+// badge: something happened that the window tells more about.
+static QIcon dot(bool recording, bool badge)
 {
     QIcon icon;
     for (int size : { 16, 22, 32, 64, 128 }) {
@@ -69,6 +74,13 @@ static QIcon dot(bool recording)
         g.setPen(Qt::NoPen);
         g.setBrush(recording ? QColor(220, 50, 47) : QColor(140, 140, 140));
         g.drawEllipse(QRectF(size * .14, size * .14, size * .72, size * .72));
+        if (badge) {
+            g.setCompositionMode(QPainter::CompositionMode_Clear);
+            g.drawEllipse(QRectF(size * .48, size * .48, size * .52, size * .52));
+            g.setCompositionMode(QPainter::CompositionMode_SourceOver);
+            g.setBrush(QColor(255, 190, 40));
+            g.drawEllipse(QRectF(size * .54, size * .54, size * .42, size * .42));
+        }
         g.end();
         icon.addPixmap(p);
     }
@@ -209,6 +221,11 @@ Window::Window()
         m_progress->hide();
         say(why);
     });
+    m_retry.setSingleShot(true);
+    connect(&m_retry, &QTimer::timeout, this, [this] {
+        if (!m_status.running) // or somebody else has started it
+            launch();
+    });
     m_thread.start();
     m_poll.start(250);
 
@@ -264,9 +281,19 @@ void Window::onStatus(const Status &s)
     // Gone, although nobody asked for it; or it never came up.
     if (m_started && !s.running && (was || m_since.elapsed() > 3000)) {
         m_started = false;
-        QString why = lastError();
-        say(why.isEmpty() ? tr("The recorder stopped unexpectedly.") : why);
+        recorderGone();
     }
+    if (m_started && s.recording && !m_seen) {
+        m_seen = true;
+        if (!m_gone.isEmpty()) {
+            QString text = tr("%1 It was started again; what was in memory is gone.").arg(m_gone);
+            m_gone.clear();
+            say(text);
+            notify(text);
+        }
+    }
+    if (s.recording && m_since.isValid() && m_since.elapsed() > 60000)
+        m_tries = 0;
     if (s.recording && s.seconds != m_seconds->maximum()) {
         bool all = m_seconds->value() == m_seconds->maximum();
         m_seconds->setMaximum(s.seconds);
@@ -292,6 +319,7 @@ void Window::onStatus(const Status &s)
 #ifndef Q_OS_WIN // which does not ask
                   : s.running   ? tr("Waiting for you to choose a screen")
 #endif
+                  : m_retry.isActive() ? tr("Starting again")
                   : m_started || s.running ? tr("Starting")
                                 : tr("Not recording");
     m_state->setText(state);
@@ -307,30 +335,86 @@ void Window::onStatus(const Status &s)
     m_amount->setText(amount);
     m_save->setEnabled(s.recording);
     m_traySave->setEnabled(s.recording);
-    QString toggle = s.running || m_started ? tr("Stop recording") : tr("Start recording");
+    QString toggle = s.running || m_started || m_retry.isActive() ? tr("Stop recording") : tr("Start recording");
     m_toggle->setText(toggle);
     m_trayToggle->setText(toggle);
     m_toggle->setEnabled(s.running || !m_started);
     m_trayToggle->setEnabled(m_toggle->isEnabled());
     if (!same) {
-        QIcon icon = dot(s.recording);
+        QIcon icon = dot(s.recording, !m_notice.isEmpty() || !s.trouble.isEmpty());
         m_tray.setIcon(icon);
         setWindowIcon(icon);
-        m_tray.setToolTip("Trophy: " + (s.trouble.isEmpty() ? state : tr("a clip cannot be written")));
+        m_tray.setToolTip("Trophy: " + (!s.trouble.isEmpty() ? tr("a clip cannot be written")
+                                        : !m_notice.isEmpty() ? m_notice : state));
     }
+}
+
+// The recorder ended and we did not ask it to.
+void Window::recorderGone()
+{
+    static const int delays[] = { 1, 2, 5, 10, 20, 30, 60, 60, 60, 60 }; // in seconds
+    QString why = lastError();
+    QFile log(recorderLogPath());
+    if (log.open(QIODevice::ReadOnly) && log.readAll().trimmed().split('\n').last() == "stopped") {
+        say(tr("Recording was stopped.")); // from a terminal, or while logging out
+        return;
+    }
+    if (m_seen) { // the first time, not when starting it again did not help
+        QString time = QLocale().toString(QTime::currentTime(), QLocale::ShortFormat);
+        m_gone = why.isEmpty() ? tr("The recorder stopped unexpectedly at %1.").arg(time)
+                               : tr("The recorder stopped at %1: %2.").arg(time, why);
+    }
+    // What never worked will not work now, and nobody wants to be asked for a screen
+    // again after closing that question.
+    bool again = !m_gone.isEmpty() && !why.contains("was cancelled");
+    if (again && m_tries < int(std::size(delays))) {
+        say(tr("%1 Starting it again…").arg(m_gone));
+        m_retry.start(delays[m_tries++] * 1000);
+        m_known = false;
+        return;
+    }
+    if (m_gone.isEmpty()) {
+        say(why.isEmpty() ? tr("The recorder stopped unexpectedly.") : why);
+        return;
+    }
+    QString text = tr("%1 It could not be started again%2.").arg(m_gone, why.isEmpty() ? QString() : ": " + why);
+    m_gone.clear();
+    m_tries = 0;
+    say(text);
+    notify(text);
+}
+
+// Shown by the tray icon alone, as nothing may cover the screen.
+void Window::notify(const QString &text)
+{
+    m_notice = isActiveWindow() ? QString() : text;
+    m_known = false;
 }
 
 void Window::startOrStop()
 {
-    if (m_status.running) {
+    m_tries = 0;
+    m_gone.clear();
+    if (m_retry.isActive()) {
+        m_retry.stop();
+        say(QString());
+        onStatus(m_status);
+    } else if (m_status.running) {
         m_started = false;
         emit requestStop();
-        return;
+    } else if (!m_started && launch()) {
+        say(QString());
     }
-    if (m_started)
-        return;
+}
+
+bool Window::launch()
+{
     QString log = recorderLogPath();
     QDir().mkpath(QFileInfo(log).path());
+    // The one before, in case it says why that ended
+    QString before = QFileInfo(log).path() + "/recorder-before.log";
+    QFile::remove(before);
+    QFile::rename(log, before);
     QProcess p;
     p.setProgram(recorderProgram());
     p.setArguments({ "run" });
@@ -339,12 +423,13 @@ void Window::startOrStop()
     // Detached, because the recorder outlives this program.
     if (!p.startDetached()) {
         say(tr("Cannot start %1: %2").arg(recorderProgram(), p.errorString()));
-        return;
+        return false;
     }
-    say(QString());
     m_started = true;
+    m_seen = false;
     m_since.start();
     onStatus(m_status);
+    return true;
 }
 
 void Window::save()
@@ -414,6 +499,16 @@ void Window::closeEvent(QCloseEvent *e)
         hide();
     else
         quit();
+}
+
+// Somebody looks at the window, which says it all.
+void Window::changeEvent(QEvent *e)
+{
+    if (e->type() == QEvent::ActivationChange && isActiveWindow() && !m_notice.isEmpty()) {
+        m_notice.clear();
+        m_known = false;
+    }
+    QMainWindow::changeEvent(e);
 }
 
 void Window::showEvent(QShowEvent *e)

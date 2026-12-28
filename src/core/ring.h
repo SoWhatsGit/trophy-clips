@@ -42,6 +42,8 @@ int cb_ring_snapshot(cb_ring *r, int64_t dur_us, int64_t end_us, cb_snapshot *ou
  * If it had no end, clips overlap instead: the next one starts with the last
  * keyframe that every stream had got to, so that nothing is lost. */
 void cb_ring_discard(cb_ring *r, const cb_snapshot *s);
+/* Whether pictures are missing, where the recorder could not keep up. */
+bool cb_snapshot_has_holes(const cb_snapshot *s);
 void cb_snapshot_free(cb_snapshot *s);
 void cb_ring_get_stats(cb_ring *r, cb_ring_stats *s);
 

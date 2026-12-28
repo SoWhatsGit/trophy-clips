@@ -24,6 +24,7 @@ public:
     void openSettings();
     void openShare();
     void startOrStop();
+    QString notice() const { return m_notice; }
 signals:
     void requestSave(int seconds, int maxMb);
     void requestStop();
@@ -33,9 +34,13 @@ protected:
     void closeEvent(QCloseEvent *e) override;
     void showEvent(QShowEvent *e) override;
     void hideEvent(QHideEvent *e) override;
+    void changeEvent(QEvent *e) override;
 
 private:
     void onStatus(const Status &s);
+    bool launch();
+    void recorderGone();
+    void notify(const QString &text);
     void save();
     void quit();
     void reveal();
@@ -50,6 +55,11 @@ private:
     bool m_known = false;    // the first status has arrived
     bool m_started = false;  // we started the recorder that should be running
     QElapsedTimer m_since;   // when
+    bool m_seen = false;     // and it did record
+    QTimer m_retry;          // runs until it is started again
+    int m_tries = 0;         // how often that was tried in a row
+    QString m_gone;          // what happened, until it records again
+    QString m_notice;        // the same for the tray, until somebody looks at the window
     QString m_clip;          // last one saved
     int m_asked = 0;         // its size limit, in MB
 

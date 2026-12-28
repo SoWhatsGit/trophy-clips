@@ -200,6 +200,26 @@ static void test_pool(void)
     remove("test_pools.tmp");
 }
 
+static void test_holes(void)
+{
+    AVPacket *p[3];
+    for (int i = 0; i < 3; i++) {
+        p[i] = av_packet_alloc();
+        p[i]->pts = i;
+        p[i]->duration = 1;
+    }
+    cb_snapshot s = { .pkts = p, .n = 3 };
+    CHECK(!cb_snapshot_has_holes(&s));
+    p[2]->pts = 3;
+    CHECK(cb_snapshot_has_holes(&s));
+    p[2]->stream_index = 1; /* sound does not count */
+    CHECK(!cb_snapshot_has_holes(&s));
+    s.n = 0;
+    CHECK(!cb_snapshot_has_holes(&s));
+    for (int i = 0; i < 3; i++)
+        av_packet_free(&p[i]);
+}
+
 static void test_config(void)
 {
     static const cb_pool pools[CB_MAX_TRACKS];
@@ -468,6 +488,7 @@ int main(void)
     test_hotkey();
     test_name();
     test_ring();
+    test_holes();
     test_config();
     test_pool();
     if (!failures)

@@ -273,6 +273,8 @@ static int cmd_run(int argc, char **argv)
         LOGI("finishing the clip that is being saved");
     cb_recorder_free(&a.rec);
     cb_ipc_close(lfd);
+    if (!failed)
+        LOGI("stopped"); /* as wanted: the window looks for this, or starts us again */
     return failed;
 }
 

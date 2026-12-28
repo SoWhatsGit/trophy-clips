@@ -1,0 +1,65 @@
+# Changelog
+
+What changed for people who use Trophy, newest first. Versions are numbered
+major.minor.patch; the ones here are tags in the repository and
+[releases](https://github.com/SoWhatsGit/trophy-clips/releases).
+
+## Unreleased
+
+### Added
+
+* A recorder that fails is started again by itself, a few times if need be. The tray
+  icon gets a yellow dot until you look at the window, which says what happened. The
+  log of the recorder that failed is kept as `recorder-before.log`.
+
+### Changed
+
+* "Instant" clips have a constant frame rate, too: one during which the computer could
+  not keep up is compressed to fill the gaps. All others are saved as before.
+
+### Fixed
+
+* Linux: the shortcut for saving a clip could end the recorder without a word, and
+  what was in memory was lost.
+* Linux: logging out could end the recorder in the middle of writing a clip. It now
+  finishes the clip first, if the desktop gives it the time.
+* Arch package: a busy computer could make the build fail, because of tests that run
+  in real time.
+
+## 0.1.0 (2026-12-27)
+
+The first release.
+
+### Recording
+
+* The whole primary monitor, at its own resolution and a constant frame rate, kept in
+  memory until you save a clip. Nothing is drawn on the screen.
+* On Linux straight from the graphics driver, or through the desktop's portal. On
+  Windows with Desktop Duplication.
+* Encoding on NVIDIA, AMD and Intel GPUs, or on the processor. With several GPUs the
+  graphics card is used.
+* A track with everything, so that any player plays all of it, and separate tracks for
+  the game, the microphone and applications of your choice.
+
+### Saving
+
+* Alt+F10, or a shortcut of your choice; a button, the tray icon, or
+  `trophy-clips save`.
+* "Efficient" compresses with the processor, with few threads and on the part of it
+  that games do not use; "Instant" keeps what the GPU recorded. Both respect a size
+  limit.
+* H.265 by default, or AV1 or H.264.
+* Clips saved in a row fit together without a seam.
+* Files are named after the game, with a folder for each.
+* A clip that cannot be written, on a full disk for instance, stays in memory until
+  it can.
+
+### Sharing
+
+* A window to trim a clip, choose its tracks and their volume, and get a link that
+  plays in Discord. No account needed.
+* Links are remembered, and used again while they work.
+
+### Packages
+
+* An installer for Windows, and a PKGBUILD for Arch Linux.

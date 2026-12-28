@@ -5,6 +5,7 @@
 #include "gui/settings.h"
 #include "gui/window.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -52,6 +53,46 @@ static void click(QWidget *w) { QTest::mouseClick(w, Qt::LeftButton); }
 
 #include <atomic>
 #include <thread>
+
+static QString runsPath() { return QFileInfo(recorderLogPath()).path() + "/runs"; }
+static int runs() { return int(QFileInfo(runsPath()).size()); }
+
+// This program again, in place of the recorder. The first run dies without a word,
+// the second cannot start, the third works, and the fourth is ended by somebody else.
+static int fakeRecorder()
+{
+    QFile f(runsPath());
+    if (!f.open(QIODevice::Append) || f.write("x") != 1)
+        return 1;
+    f.close();
+    int run = runs();
+    char err[256];
+    if (run == 2) {
+        fputs("error: no such luck\n", stderr);
+        return 1;
+    }
+    intptr_t fd = cb_ipc_listen(err, sizeof err);
+    if (fd < 0) {
+        fprintf(stderr, "error: %s\n", err);
+        return 1;
+    }
+    cb_events_init();
+    bool stop = false;
+    QElapsedTimer t;
+    t.start();
+    while (!stop && t.elapsed() < (run == 3 ? 30000 : 1500))
+        if (cb_events_wait(fd, 50) & CB_EV_CLIENT)
+            cb_ipc_serve(fd, [](void *ud, const char *request, char *reply, size_t n) {
+                *static_cast<bool *>(ud) = !strcmp(request, "stop");
+                snprintf(reply, n, "ok\nbuffered_seconds=3.0\nbuffer_seconds=60\nbuffer_mb=9\n"
+                                   "encoder=x\nsize=640x360\ntrouble=\nshortcut=\n");
+            }, &stop);
+    if (run == 1)
+        std::_Exit(1);
+    cb_ipc_close(fd);
+    fputs("stopped\n", stderr);
+    return 0;
+}
 
 class TestGui : public QObject {
     Q_OBJECT
@@ -346,7 +387,52 @@ private slots:
         server.join();
         cb_ipc_close(fd);
     }
+
+    void startsAgain()
+    {
+        qputenv("TROPHY_RECORDER", QCoreApplication::applicationFilePath().toUtf8());
+        QFile::remove(runsPath());
+        Window w; // only the tray icon, as after logging in
+        auto *message = w.findChild<QLabel *>("message"), *state = w.findChild<QLabel *>("state");
+        auto *toggle = w.findChild<QPushButton *>("toggle");
+        auto badge = [&w] { return w.windowIcon().pixmap(64).toImage().pixelColor(48, 48); };
+        w.startOrStop();
+        QTRY_COMPARE_WITH_TIMEOUT(state->text(), "Recording 640×360 (x)", 8000);
+        QVERIFY(badge().red() < 230 && w.notice().isEmpty());
+
+        QTRY_COMPARE_WITH_TIMEOUT(state->text(), "Starting again", 8000);
+        QVERIFY(message->text().contains("stopped unexpectedly at"));
+        QCOMPARE(toggle->text(), "Stop recording");
+        QTRY_VERIFY_WITH_TIMEOUT(message->text().contains("was started again"), 15000);
+        QCOMPARE(runs(), 3);
+        QCOMPARE(w.notice(), message->text());
+        QTRY_COMPARE(badge(), QColor(255, 190, 40));
+        w.show();
+        w.activateWindow();
+        shot(&w, "again");
+        QTRY_VERIFY(w.notice().isEmpty());
+        QTRY_VERIFY(badge() != QColor(255, 190, 40));
+
+        // Not when it is meant to end, by us or by somebody else.
+        click(toggle);
+        QTRY_COMPARE_WITH_TIMEOUT(state->text(), "Not recording", 8000);
+        QTest::qWait(1500);
+        QCOMPARE(runs(), 3);
+        click(toggle);
+        QTRY_COMPARE_WITH_TIMEOUT(message->text(), "Recording was stopped.", 8000);
+        QTest::qWait(1500);
+        QCOMPARE(runs(), 4);
+        QCOMPARE(toggle->text(), "Start recording");
+        qunsetenv("TROPHY_RECORDER");
+    }
 };
 
-QTEST_MAIN(TestGui)
+int main(int argc, char **argv)
+{
+    if (argc > 1 && !strcmp(argv[1], "run"))
+        return fakeRecorder();
+    QApplication app(argc, argv);
+    TestGui t;
+    return QTest::qExec(&t, argc, argv);
+}
 #include "test_gui.moc"

@@ -3,7 +3,11 @@
  * decodes the saved clip and checks that they still coincide. Halfway through,
  * the picture changes size and the audio source drops out for 300 ms.
  *
- *   test_pipeline DIR [key=value ...]     settings as in the config file */
+ *   test_pipeline DIR [key=value ...]     settings as in the config file
+ *
+ * With stall=1 the whole process stands still for a while instead, so that the
+ * recorder falls behind, and the clip must have a picture for every moment
+ * nevertheless. */
 #include "core/atrack.h"
 #include "core/os.h"
 #include "core/recorder.h"
@@ -14,6 +18,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <signal.h>
+#include <unistd.h>
+#endif
 
 #define SECONDS 6
 #define FPS 60
@@ -28,7 +36,20 @@ static void sleep_until(int64_t ns)
 /* The first 100 ms of every second */
 static bool on(double t) { return fmod(t + 1e-6, 1.0) < 0.1; }
 
-static void feed(cb_recorder *r)
+static void stand_still(int ms)
+{
+#ifndef _WIN32
+    pid_t us = getpid();
+    if (!fork()) {
+        kill(us, SIGSTOP);
+        cb_sleep_ms(ms);
+        kill(us, SIGCONT);
+        _exit(0);
+    }
+#endif
+}
+
+static void feed(cb_recorder *r, bool stall)
 {
     AVFrame *f = av_frame_alloc();
     float pcm[2 * CB_RATE / FPS];
@@ -38,6 +59,8 @@ static void feed(cb_recorder *r)
         double t = (double)i / FPS;
         int64_t ts = t0 + av_rescale(i, CB_NS, FPS);
         sleep_until(ts);
+        if (stall && i == 2 * FPS)
+            stand_still(1700);
         int w = i < SECONDS * FPS / 2 ? 1280 : 1000, h = i < SECONDS * FPS / 2 ? 720 : 600;
         if (f->width != w) {
             av_frame_unref(f);
@@ -138,8 +161,29 @@ static int analyse(const char *path, onsets *v, onsets *a)
     return 0;
 }
 
+/* How many pictures a clip has, and how many moments without one; or -1. */
+static int count(const char *path, int *missing)
+{
+    AVFormatContext *in = NULL;
+    AVPacket *p = av_packet_alloc();
+    int n = 0;
+    int64_t last = 0;
+    if (avformat_open_input(&in, path, NULL, NULL) < 0)
+        return -1;
+    for (; av_read_frame(in, p) >= 0; av_packet_unref(p))
+        if (!p->stream_index) {
+            last = FFMAX(last, llrint(p->pts * av_q2d(in->streams[0]->time_base) * FPS));
+            n++;
+        }
+    *missing = (int)last + 1 - n;
+    avformat_close_input(&in);
+    av_packet_free(&p);
+    return n;
+}
+
 int main(int argc, char **argv)
 {
+    bool stall = false;
     cb_config c;
     char err[256] = "", path[1024];
     if (argc < 2)
@@ -156,13 +200,17 @@ int main(int argc, char **argv)
         char *eq = strchr(argv[i], '=');
         if (eq)
             *eq = 0;
+        if (!strcmp(argv[i], "stall")) {
+            stall = true;
+            continue;
+        }
         if (!eq || cb_config_set(&c, argv[i], eq + 1, err, sizeof err)) {
             fprintf(stderr, "%s: %s\n", argv[i], err);
             return 2;
         }
     }
     cb_recorder *r = cb_recorder_new(&c);
-    feed(r);
+    feed(r, stall);
     cb_sleep_ms(300);
     int pct, id = cb_recorder_save(r, &(cb_save_opts){ 0 }, path, sizeof path);
     cb_save_state state = CB_SAVE_FAILED;
@@ -176,6 +224,16 @@ int main(int argc, char **argv)
     if (bad) {
         fprintf(stderr, "save failed: %s\n", path);
         return 1;
+    }
+
+    if (stall) {
+        int missing = 0, n = count(path, &missing);
+        printf("dropped %lld while recording; the clip has %d pictures and lacks %d\n",
+               (long long)st.dropped, n, missing);
+        bad = !st.dropped || n < 2 * FPS || missing;
+        if (bad)
+            printf("FAILED\n");
+        return bad;
     }
 
     onsets v = { 0 }, a = { 0 };

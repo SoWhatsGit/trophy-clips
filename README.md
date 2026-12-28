@@ -68,7 +68,10 @@ the keys, and changes them in its own shortcut settings from then on. Where a
 desktop cannot give programs shortcuts, bind a key to `trophy-clips save --no-wait`.
 
 `trophy-clips-gui` is a window and tray icon for the same things. The recorder is a
-separate program and keeps going without it.
+separate program and keeps going without it. Should the recorder fail, it is started
+again, and the tray icon gets a yellow dot until you look at the window. Why it
+failed may be in `recorder-before.log`, in `~/.local/state/trophy-clips` or
+`%LOCALAPPDATA%\trophy-clips`.
 
 "Start recording when I log in", in its settings, works on Windows and on desktops
 such as KDE, GNOME and Xfce. Window managers mostly ignore `~/.config/autostart`, so
@@ -172,7 +175,8 @@ one click in the GUI. That also works while recording:
 * "Instant" saving (`save_codec = copy`) skips all this: the recording is the
   clip. It then uses H.265 if your GPU has it, at a bitrate that keeps
   a full clip under `save_mb`. Files are larger or look less good than the
-  processor's.
+  processor's. Only a clip during which the computer could not keep up is
+  compressed again, to give it a constant frame rate.
 * Clips are decoded on the GPU where that works, for saving and for trimming.
 * The screen comes from the graphics driver (KMS) on Linux, or from the desktop's
   ScreenCast portal, and from Desktop Duplication on Windows.
@@ -184,6 +188,8 @@ one click in the GUI. That also works while recording:
     src/core        portable: config, ring, encoders, compressor, muxer, IPC
     src/platform    what a platform implements, and linux/ and windows/
     src/cli, src/gui, src/share
+
+What changed from version to version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

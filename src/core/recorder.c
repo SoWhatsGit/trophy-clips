@@ -374,7 +374,11 @@ static int run_job(cb_recorder *r, save_job *j)
 
     bool copy = !strcmp(c->save_codec, "copy");
     int64_t before = cb_snapshot_size(&j->snap);
-    if (!copy || (j->max_bytes && before > j->max_bytes)) {
+    /* Video editors want a constant frame rate, which compressing sees to. */
+    bool holes = copy && cb_snapshot_has_holes(&j->snap);
+    if (holes)
+        LOGI("the computer could not keep up while recording this clip; compressing it to fill the gaps");
+    if (!copy || holes || (j->max_bytes && before > j->max_bytes)) {
         const char *codec = !copy ? c->save_codec
                           : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_AV1 ? "av1"
                           : cb_venc_ctx(r->venc)->codec_id == AV_CODEC_ID_HEVC ? "hevc" : "h264";

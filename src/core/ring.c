@@ -249,6 +249,20 @@ void cb_ring_discard(cb_ring *r, const cb_snapshot *s)
     cb_unlock(&r->lock);
 }
 
+bool cb_snapshot_has_holes(const cb_snapshot *s)
+{
+    int64_t first = INT64_MAX, end = INT64_MIN, filled = 0;
+    for (int i = 0; i < s->n; i++) {
+        const AVPacket *p = s->pkts[i];
+        if (p->stream_index)
+            continue;
+        first = FFMIN(first, p->pts);
+        end = FFMAX(end, p->pts + p->duration);
+        filled += p->duration;
+    }
+    return filled && filled < end - first;
+}
+
 void cb_snapshot_free(cb_snapshot *s)
 {
     for (int i = 0; i < s->n; i++)

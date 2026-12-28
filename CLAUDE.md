@@ -36,14 +36,21 @@ saved in a row must fit together. Decide open questions by that.
   that page shows no video, so the plain link has its own button. Remember and
   check only the plain one.
 
+* Clips have a constant frame rate, for video editors; no option for a variable one.
+  What the recorder had to skip is filled when compressing, so "Instant" clips with
+  holes are compressed too.
+* The window starts a recorder that died again (`recorderGone`), and tells by a dot on
+  the tray icon, never a pop-up. The recorder's last line is "stopped" if it was meant
+  to end.
+
 ## Build and test
 
     cmake -B build-rel -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build-rel -j2
     ctest --test-dir build-rel
     cmake -B build -DTROPHY_SANITIZE=ON     # the same tests, memory-checked
 
-* `core`, `compress`, `pipeline`, `seam`, `share` and `gui`; about a minute in all.
-  `pipeline` and `seam` run in real time: a busy machine makes them fail.
+* `core`, `compress`, `pipeline`, `stall`, `seam`, `share` and `gui`; about two minutes
+  in all. `pipeline`, `stall` and `seam` run in real time: a busy machine makes them fail.
 * `test_seam DIR key=value ...` puts two clips end to end and checks every frame and
   the sound. Try other codecs and containers with it after changing how clips are cut
   or written.
@@ -98,6 +105,14 @@ People may be using the computer meanwhile:
 * D-Bus tokens allow no hyphens: `trophy`, not `trophy-clips`.
 * A new config key goes into `config.c` (set, write, defaults), the CLI's help
   and option list, and `test_core.c`. The GUI shows only what people choose.
+
+## Releases
+
+* What users notice goes into `CHANGELOG.md` with the commit that does it, under
+  "Unreleased", in words for them. Not refactoring or tests.
+* For a release: give that section the version and date, raise the version in
+  `CMakeLists.txt`, which the packages take it from, commit, tag `vX.Y.Z`, and use the
+  section as the release's text.
 
 ## Git
 

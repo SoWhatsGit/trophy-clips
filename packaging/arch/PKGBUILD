@@ -20,7 +20,8 @@ sha256sums=('SKIP')
 
 pkgver() {
   cd trophy-clips
-  printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  printf '%s.r%s.g%s' "$(sed -n 's/^project(.* VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)" \
+    "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 build() {
@@ -29,8 +30,8 @@ build() {
 }
 
 check() {
-  # Not pipeline and seam: they run in real time, so a busy machine can fail them.
-  ctest --test-dir build --output-on-failure -E 'pipeline|seam'
+  # Not pipeline, seam and stall: they run in real time, so a busy machine can fail them.
+  ctest --test-dir build --output-on-failure -E 'pipeline|seam|stall'
 }
 
 package() {

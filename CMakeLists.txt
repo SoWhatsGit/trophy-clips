@@ -164,6 +164,12 @@ add_test(NAME pipeline COMMAND test_pipeline ${CMAKE_CURRENT_BINARY_DIR}/clips e
 # hangs takes the desktop with it.
 set_tests_properties(pipeline PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
 
+# "Instant" saving of a clip with a hole in it
+if(NOT WIN32)
+  add_test(NAME stall COMMAND test_pipeline ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software codec=h264
+           save_codec=copy stall=1)
+  set_tests_properties(stall PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
+endif()
 # Two clips in a row, put end to end.
 add_executable(test_seam tests/test_seam.c ${MANIFEST})
 target_link_libraries(test_seam PRIVATE clipcore)
