@@ -6,6 +6,7 @@
 #include <libavfilter/avfilter.h>
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
+#include <libavutil/cpu.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/log.h>
@@ -38,7 +39,7 @@ static const candidate candidates[] = {
     { "h264", "vaapi", "h264_vaapi", IN_VAAPI, "rc_mode=VBR" },
     /* Otherwise it holds back frames, up to a second of them where there are many
      * threads, and a clip would lack its last moments. */
-    { "h264", "software", "libx264", IN_YUV420P, "preset=veryfast:tune=zerolatency:forced-idr=1" },
+    { "h264", "software", "libx264", IN_YUV420P, "preset=superfast:tune=zerolatency:forced-idr=1" },
     { "hevc", "nvenc", "hevc_nvenc", IN_BGR0, "preset=p4:tune=hq:rc=vbr:spatial-aq=1:delay=0:forced-idr=1" },
     { "hevc", "amf", "hevc_amf", IN_NV12, "usage=lowlatency_high_quality:rc=vbr_peak:quality=balanced:forced_idr=1" },
     { "hevc", "qsv", "hevc_qsv", IN_NV12, "preset=medium:async_depth=4:forced_idr=1" },
@@ -57,6 +58,7 @@ static const candidate candidates[] = {
 struct cb_venc
 {
     const candidate *cand;
+    enum AVPixelFormat fed; /* what the first captured frame was */
     AVCodecContext *ctx;
     AVBufferRef *hw_dev;
     AVBufferPool *pool;
@@ -66,6 +68,13 @@ struct cb_venc
     AVFilterContext *src, *sink;
     int in_w, in_h, in_fmt;
 };
+
+/* NVENC takes NV12 just as well, and would turn RGB into YUV on the part of the GPU
+ * that games need. */
+static input_kind input(const cb_venc *v, const candidate *c)
+{
+    return c->input == IN_BGR0 && v->fed == AV_PIX_FMT_NV12 ? IN_NV12 : c->input;
+}
 
 static void graph_free(cb_venc *v)
 {
@@ -86,7 +95,7 @@ static int graph_open(cb_venc *v, const AVFrame *in, int out_w, int out_h)
              "colorspace=%d:range=%d",
              in->width, in->height, in->format,
              in->colorspace, in->color_range);
-    switch (v->cand->input)
+    switch (input(v, v->cand))
     {
     case IN_BGR0:
         snprintf(desc, sizeof desc, "scale=%d:%d:flags=bilinear,format=bgr0", out_w, out_h);
@@ -101,7 +110,7 @@ static int graph_open(cb_venc *v, const AVFrame *in, int out_w, int out_h)
         snprintf(desc, sizeof desc, "scale=%d:%d:flags=bilinear:out_color_matrix=bt709:"
                                     "out_range=tv,format=%s",
                  out_w, out_h,
-                 v->cand->input == IN_NV12 ? "nv12" : "yuv420p");
+                 input(v, v->cand) == IN_NV12 ? "nv12" : "yuv420p");
         break;
     }
 
@@ -150,18 +159,17 @@ static void no_free(void *opaque, uint8_t *data)
 /* The encoder takes this layout as is: only copy it out of capture memory. */
 static int copy_frame(cb_venc *v, const AVFrame *in, AVFrame *out)
 {
-    int stride = FFALIGN(in->width * 4, 64);
-    if (!v->pool && !(v->pool = av_buffer_pool_init((size_t)stride * in->height, NULL)))
+    int size = av_image_get_buffer_size(in->format, in->width, in->height, 64);
+    if (!v->pool && !(v->pool = av_buffer_pool_init((size_t)size, NULL)))
         return AVERROR(ENOMEM);
     if (!(out->buf[0] = av_buffer_pool_get(v->pool)))
         return AVERROR(ENOMEM);
     out->width = in->width;
     out->height = in->height;
     out->format = in->format;
-    out->data[0] = out->buf[0]->data;
-    out->linesize[0] = stride;
-    av_image_copy_plane(out->data[0], stride, in->data[0], in->linesize[0],
-                        in->width * 4, in->height);
+    av_image_fill_arrays(out->data, out->linesize, out->buf[0]->data, in->format, in->width,
+                         in->height, 64);
+    av_image_copy2(out->data, out->linesize, in->data, in->linesize, in->format, in->width, in->height);
     return av_frame_copy_props(out, in);
 }
 
@@ -169,7 +177,7 @@ int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out)
 {
     int r;
     bool resized = in->width != v->ctx->width || in->height != v->ctx->height;
-    if (v->cand->input == IN_BGR0 && !resized && in->format == AV_PIX_FMT_BGR0)
+    if (!resized && in->format == v->ctx->pix_fmt)
         return copy_frame(v, in, out);
 
     if (!v->graph || in->width != v->in_w || in->height != v->in_h || in->format != v->in_fmt)
@@ -191,8 +199,11 @@ int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out)
     tmp->colorspace = in->colorspace;
     tmp->color_range = in->color_range;
     tmp->sample_aspect_ratio = (AVRational){ 1, 1 };
-    tmp->data[0] = in->data[0];
-    tmp->linesize[0] = in->linesize[0];
+    for (int i = 0; i < 2; i++) /* NV12 has two parts */
+    {
+        tmp->data[i] = in->data[i];
+        tmp->linesize[i] = in->linesize[i];
+    }
     tmp->buf[0] = av_buffer_create(in->data[0], (size_t)in->linesize[0] * in->height,
                                    no_free, NULL, AV_BUFFER_FLAG_READONLY);
     r = tmp->buf[0] ? av_buffersrc_add_frame(v->src, tmp) : AVERROR(ENOMEM);
@@ -236,23 +247,33 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
         x->rc_max_rate = x->bit_rate * 3 / 2;
         x->rc_buffer_size = (int)FFMIN(x->bit_rate * 2, INT32_MAX);
     }
+    /* Left alone it cuts each picture into as many slices as there are processors, and
+     * most of that is overhead: 4 threads for 1080p at 60 fps do with half the work. */
+    if (!strcmp(c->name, "libx264"))
+        x->thread_count = FFMIN(av_cpu_count(), av_clip((int)(w * (double)h * cfg->fps / 31e6), 2, 16));
     x->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     /* NVENC turns RGB into YUV itself, always with the BT.601 matrix. Say so,
      * or players show shifted colours. */
-    x->colorspace = c->input == IN_BGR0 ? AVCOL_SPC_SMPTE170M : AVCOL_SPC_BT709;
+    x->colorspace = input(v, c) == IN_BGR0 ? AVCOL_SPC_SMPTE170M : AVCOL_SPC_BT709;
     x->color_primaries = AVCOL_PRI_BT709;
     x->color_trc = AVCOL_TRC_BT709;
     x->color_range = AVCOL_RANGE_MPEG;
-    x->pix_fmt = c->input == IN_BGR0  ? AV_PIX_FMT_BGR0
-               : c->input == IN_VAAPI ? AV_PIX_FMT_VAAPI
-               : c->input == IN_NV12  ? AV_PIX_FMT_NV12
-                                      : AV_PIX_FMT_YUV420P;
+    x->pix_fmt = input(v, c) == IN_BGR0  ? AV_PIX_FMT_BGR0
+               : input(v, c) == IN_VAAPI ? AV_PIX_FMT_VAAPI
+               : input(v, c) == IN_NV12  ? AV_PIX_FMT_NV12
+                                         : AV_PIX_FMT_YUV420P;
 
     if (c->input == IN_VAAPI)
     {
         /* The encoder needs the pool its frames will come from, so set up the
          * converter first. */
         AVFrame probe = { .width = w, .height = h, .format = AV_PIX_FMT_BGR0, .colorspace = AVCOL_SPC_RGB, .color_range = AVCOL_RANGE_JPEG };
+        if (v->fed == AV_PIX_FMT_NV12)
+        {
+            probe.format = AV_PIX_FMT_NV12;
+            probe.colorspace = AVCOL_SPC_BT709;
+            probe.color_range = AVCOL_RANGE_MPEG;
+        }
         if ((r = graph_open(v, &probe, x->width, x->height)) < 0)
             return r;
         x->hw_frames_ctx = av_buffer_ref(av_buffersink_get_hw_frames_ctx(v->sink));
@@ -320,7 +341,7 @@ static bool wanted(const cb_config *cfg, const candidate *c)
            (!strcmp(cfg->encoder, "auto") || !strcmp(cfg->encoder, c->family));
 }
 
-cb_venc *cb_venc_open(const cb_config *cfg, int w, int h)
+cb_venc *cb_venc_open(const cb_config *cfg, int w, int h, enum AVPixelFormat format)
 {
     cb_venc *v = calloc(1, sizeof *v);
     if (!v || !(v->pkt = av_packet_alloc()))
@@ -328,6 +349,7 @@ cb_venc *cb_venc_open(const cb_config *cfg, int w, int h)
         free(v);
         return NULL;
     }
+    v->fed = format;
     /* If the recording is the clip, the format that looks best at its size, but
      * AV1 last: not every video editor opens it. */
     if (!strcmp(cfg->save_codec, "copy") && !strcmp(cfg->codec, "auto"))

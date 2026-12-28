@@ -4,6 +4,16 @@ What changed for people who use Trophy, newest first. Versions are numbered
 major.minor.patch; the ones here are tags in the repository and
 [releases](https://github.com/SoWhatsGit/trophy-clips/releases).
 
+## Unreleased
+
+### Changed
+
+* Recording takes less of the processor on Linux when Trophy reads the screen from the
+  graphics driver: pictures are prepared on the GPU. With an NVIDIA card, encoding a
+  moving picture takes less than half as much.
+* Without a GPU that can encode, recording takes about half as much of the processor as
+  before and looks the same.
+
 ## 0.1.2 (2026-12-28)
 
 ### Added

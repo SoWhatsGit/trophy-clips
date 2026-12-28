@@ -243,7 +243,7 @@ static void *encode_thread(void *arg)
 
 static int begin(cb_recorder *r, const AVFrame *f)
 {
-    r->venc = cb_venc_open(r->cfg, f->width, f->height);
+    r->venc = cb_venc_open(r->cfg, f->width, f->height, f->format);
     if (!r->venc)
         return cb_recorder_fail(r, "could not start video encoding"), -1;
     r->t0 = cb_now_ns(); /* opening a GPU encoder can take a while */

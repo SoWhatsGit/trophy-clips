@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Records what the graphics driver is showing, without asking the desktop.
  * trophy-clips-kms gets us the buffers; the GPU puts them together (the mouse cursor
- * and video are often separate layers) and converts them to plain pixels. */
+ * and video are often separate layers) and converts them to what encoders take. */
 #include "core/os.h"
 #include "platform/linux/internal.h"
 #include "platform/linux/kms_proto.h"
+#include "platform/linux/nv12.h"
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -49,6 +50,7 @@ struct cb_kms
     EGLContext ctx;
     GLuint prog, tex, target, fbo, pbo[SLOTS];
     GLint u_pos, u_src;
+    cb_nv12 nv12;
     int64_t ts[SLOTS]; /* 0: empty */
     int slot, w, h;
     AVFrame *frame;
@@ -174,7 +176,6 @@ static const char vertex[] =
     "  uv = (src * vec3(c, 1.0)).xy;\n"
     "  gl_Position = vec4(mix(pos.xy, pos.zw, c), 0.0, 1.0);\n"
     "}\n";
-/* Red and blue swap places: the encoders want BGR. */
 static const char fragment[] =
     "#version 300 es\n"
     "#extension GL_OES_EGL_image_external_essl3 : require\n"
@@ -182,28 +183,11 @@ static const char fragment[] =
     "uniform samplerExternalOES tex;\n"
     "in vec2 uv;\n"
     "out vec4 color;\n"
-    "void main() { color = texture(tex, uv).bgra; }\n";
-
-static GLuint compile(GLenum type, const char *src)
-{
-    GLint ok;
-    char log[300] = "";
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, NULL);
-    glCompileShader(s);
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok)
-    {
-        glGetShaderInfoLog(s, sizeof log, NULL, log);
-        LOGW("shader: %s", log);
-    }
-    return s;
-}
+    "void main() { color = texture(tex, uv); }\n";
 
 static int gpu_open(cb_kms *k)
 {
     static const EGLint attribs[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE };
-    GLint ok;
     k->card = open(k->re.render_node, O_RDWR | O_CLOEXEC);
     if (k->card < 0 || !(k->gbm = gbm_create_device(k->card)))
         return -1;
@@ -219,15 +203,7 @@ static int gpu_open(cb_kms *k)
     if (!k->create_image || !k->destroy_image || !k->image_to_texture)
         return -1;
 
-    GLuint v = compile(GL_VERTEX_SHADER, vertex), f = compile(GL_FRAGMENT_SHADER, fragment);
-    k->prog = glCreateProgram();
-    glAttachShader(k->prog, v);
-    glAttachShader(k->prog, f);
-    glLinkProgram(k->prog);
-    glDeleteShader(v);
-    glDeleteShader(f);
-    glGetProgramiv(k->prog, GL_LINK_STATUS, &ok);
-    if (!ok)
+    if (!(k->prog = cb_gl_program(vertex, fragment)))
         return -1;
     k->u_pos = glGetUniformLocation(k->prog, "pos");
     k->u_src = glGetUniformLocation(k->prog, "src");
@@ -267,12 +243,14 @@ static int resize(cb_kms *k, int w, int h)
     {
         k->ts[i] = 0;
         glBindBuffer(GL_PIXEL_PACK_BUFFER, k->pbo[i]);
-        glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)w * h * 4, NULL, GL_STREAM_READ);
+        glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)cb_nv12_size(w, h), NULL, GL_STREAM_READ);
     }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     k->w = w;
     k->h = h;
-    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE ? 0 : -1;
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        return -1;
+    return cb_nv12_resize(&k->nv12, w, h);
 }
 
 static EGLImageKHR import(cb_kms *k, const cb_kms_layer *l)
@@ -350,23 +328,24 @@ static int by_order(const void *a, const void *b)
 /* Hands on the oldest picture; by now the GPU has finished it. */
 static void deliver(cb_kms *k, int slot)
 {
-    size_t size = (size_t)k->w * k->h * 4;
+    size_t size = cb_nv12_size(k->w, k->h);
     if (!k->ts[slot])
         return;
     glBindBuffer(GL_PIXEL_PACK_BUFFER, k->pbo[slot]);
-    void *px = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)size, GL_MAP_READ_BIT);
+    uint8_t *px = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)size, GL_MAP_READ_BIT);
     if (px)
     {
         AVFrame *f = k->frame;
         f->width = k->w;
         f->height = k->h;
-        f->format = AV_PIX_FMT_BGR0;
-        f->colorspace = AVCOL_SPC_RGB;
-        f->color_range = AVCOL_RANGE_JPEG;
+        f->format = AV_PIX_FMT_NV12;
+        f->colorspace = AVCOL_SPC_BT709;
+        f->color_range = AVCOL_RANGE_MPEG;
         f->data[0] = px;
-        f->linesize[0] = k->w * 4;
+        f->linesize[0] = f->linesize[1] = cb_nv12_stride(k->w);
+        f->data[1] = px + (size_t)f->linesize[0] * k->h;
         cb_recorder_video(k->rec, f, k->ts[slot]);
-        f->data[0] = NULL;
+        f->data[0] = f->data[1] = NULL;
         glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
     }
     k->ts[slot] = 0;
@@ -397,8 +376,9 @@ static int take_picture(cb_kms *k, int64_t ts)
             glDisable(GL_BLEND);
         drawn += !draw(k, &re->layers[i]);
     }
+    cb_nv12_draw(&k->nv12, k->target);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, k->pbo[k->slot]);
-    glReadPixels(0, 0, k->w, k->h, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glReadPixels(0, 0, cb_nv12_stride(k->w) / 4, cb_nv12_rows(k->h), GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     glFlush();
     k->ts[k->slot] = ts;

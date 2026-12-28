@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Turns a picture into what video encoders take, NV12 in BT.709, on the GPU. That
+ * spares the processor the work, and leaves 1.5 bytes a pixel to fetch, not 4. */
+#ifndef CB_NV12_H
+#define CB_NV12_H
+
+#include <GLES3/gl3.h>
+#include <stddef.h>
+
+typedef struct
+{
+    GLuint prog, target, fbo;
+    GLint u_size;
+    int w, h;
+} cb_nv12;
+
+GLuint cb_gl_program(const char *vertex, const char *fragment); /* 0 if it does not compile */
+
+int cb_nv12_resize(cb_nv12 *n, int w, int h);
+/* From an RGB texture, whose first row is the picture's top. Afterwards the result is
+ * bound for reading: glReadPixels(0, 0, cb_nv12_stride() / 4, cb_nv12_rows(), GL_RGBA, ...) */
+void cb_nv12_draw(cb_nv12 *n, GLuint rgb);
+
+static inline int cb_nv12_stride(int w)
+{
+    return (w + 3) / 4 * 4;
+}
+static inline int cb_nv12_rows(int h)
+{
+    return h + (h + 1) / 2;
+}
+static inline size_t cb_nv12_size(int w, int h)
+{
+    return (size_t)cb_nv12_stride(w) * cb_nv12_rows(h);
+}
+
+#endif

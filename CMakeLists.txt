@@ -34,7 +34,7 @@ else()
   set(OS_DEFS _GNU_SOURCE)
   set(PLATFORM_SOURCES src/platform/linux/capture.c src/platform/linux/pw_audio.c
     src/platform/linux/pw_video.c src/platform/linux/portal.c src/platform/linux/shortcut.c
-    src/platform/linux/kms.c src/platform/linux/focus.c)
+    src/platform/linux/kms.c src/platform/linux/nv12.c src/platform/linux/focus.c)
   pkg_check_modules(PW REQUIRED IMPORTED_TARGET libpipewire-0.3)
   pkg_search_module(SDBUS REQUIRED IMPORTED_TARGET libsystemd libelogind basu)
   pkg_check_modules(GPU REQUIRED IMPORTED_TARGET libdrm gbm egl glesv2 xcb xcb-randr)
@@ -162,6 +162,13 @@ add_executable(test_compress tests/test_compress.c ${MANIFEST})
 target_link_libraries(test_compress PRIVATE clipcore)
 add_test(NAME compress COMMAND test_compress)
 set_tests_properties(compress PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
+
+if(NOT WIN32)
+  add_executable(test_nv12 tests/test_nv12.c)
+  target_link_libraries(test_nv12 PRIVATE clipcore)
+  add_test(NAME nv12 COMMAND test_nv12)
+  set_tests_properties(nv12 PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json" SKIP_RETURN_CODE 77)
+endif()
 
 # Drives the recorder with synthetic media and writes a clip to inspect.
 add_executable(test_pipeline tests/test_pipeline.c ${MANIFEST})

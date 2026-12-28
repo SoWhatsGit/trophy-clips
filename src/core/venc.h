@@ -11,8 +11,9 @@
 
 typedef struct cb_venc cb_venc;
 
-/* w and h are the size of the captured frames. NULL if nothing works. */
-cb_venc *cb_venc_open(const cb_config *cfg, int w, int h);
+/* w, h and format are those of the captured frames: BGR0, or NV12 in BT.709, which costs
+ * less. NULL if nothing works. */
+cb_venc *cb_venc_open(const cb_config *cfg, int w, int h, enum AVPixelFormat format);
 void cb_venc_free(cb_venc **v);
 const char *cb_venc_name(const cb_venc *v);
 const AVCodecContext *cb_venc_ctx(const cb_venc *v);
