@@ -19,7 +19,8 @@ Take out what is done.
    with 8 of them, and 4 GB of the system's memory in swap. The mouse felt off in Quake Champions with 7 or
    8 waiting, not with 2 or 3. Planned for v0.2.0: the recording of a waiting clip goes to a file on the
    drive, and is deleted when the clip is done or Trophy starts again. Not in `/tmp`, which is memory on many
-   Linux systems, but in the cache folder or next to the clips. Also: record no more than `cb_config_plenty_kbps`. The other possible cause is dealt with in 0.1.4 (`spare_part`), but not tried
+   Linux systems, but in the cache folder or next to the clips. Spare the SSD (the user's
+   wish): only clips that really wait, and only when memory gets short, as each may be some GB. Also: record no more than `cb_config_plenty_kbps`. The other possible cause is dealt with in 0.1.4 (`spare_part`), but not tried
    with a game: measure the worst 1% of a thread like a game's main one, as averages do not show it.
 3. The NVIDIA test version, `trophy-clips-setup-VERSION-nvidia-test.exe`: it hands frames to NVENC
    through Direct3D 11 every other time it starts, not CUDA (see "On a busy NVIDIA GPU" below), and
@@ -31,6 +32,8 @@ Take out what is done.
      the window. Just play them: that the mix has them too is fine (decided), and no other track does.
    * Frames stay on the graphics card all the way to the encoder, no copy to memory and back. Then
      measure again, also a game's average and worst 1% of frames with Trophy off and on.
+   * "Trim and share": a video dragged from the file manager onto the window opens, instead of having to
+     browse for it.
 5. While Trophy finishes clips after "stop", it answers nobody: `trophy-clips status` hangs and the window
    looks stuck, for minutes with several clips. It should go on answering, and the window say what it waits for.
 6. Later, wished for by the user:
