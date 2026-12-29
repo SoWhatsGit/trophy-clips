@@ -14,21 +14,27 @@ Take out what is done.
 1. Recording stalls. An evening on Windows (0.1.5, 28 December 2026, 7950X3D, RX 9070 XT, 1440p120, AMF) lost
    4394 frames in 2.5 hours, a third of them while no clip was being saved, and without a word in the diary: the encoder
    took 30 to 110 ms for a frame, a few times 770 to 930, and only 6 frames could wait for it. Since then half a
-   second can (`q_most` in `recorder.c`), and it is logged. See with the next diary whether that is enough. With frames in
-   the card's memory (VAAPI) it is still 6: try more there.
+   second can (`q_most` in `recorder.c`), and it is logged. See with the next diary whether that is enough. It is still 6
+   where VAAPI gets its frames through memory (`direct = 0`, or that did not work).
 2. The mouse felt off in Quake Champions with 7 or 8 clips waiting, not with 2 or 3. Clips that wait no longer fill
    the memory (`park.c`; it was 34 GB, and 21.5 on that evening), and `spare_part` came with 0.1.4. Not tried
    with a game yet: measure the worst 1% of a thread like a game's main one, as averages do not show it.
 3. The NVIDIA test version, `trophy-clips-setup-VERSION-nvidia-test.exe`: it hands frames to NVENC
    through Direct3D 11 every other time it starts, not CUDA (see "On a busy NVIDIA GPU" below), and
    measures games meanwhile. The people who get it are not technical and cannot be asked to test
-   anything: they play, and once send the file that "Save report" makes. Wait for those. If that goes well, it
-   becomes the normal way.
+   anything: they play, and once send the file that "Save report" makes. Wait for those. Decided: if nobody
+   complains, it is the normal way on Windows from 0.2.0 on, with CUDA to fall back on, even if games gain little. But
+   it falls back without telling anybody, so first see in a report or two (section "NVIDIA TEST") that it did run and
+   its video was sound. Keep that check of its own video. Linux stays with CUDA: Vulkan would be another encoder,
+   with a quality of its own, and was never tried.
 4. For v0.2.0:
-   * A sound when a clip is saved, another when that failed or was refused: in a game nobody sees
-     the window. Just play them: that the mix has them too is fine (decided), and no other track does.
-   * Frames stay on the graphics card all the way to the encoder, no copy to memory and back. Then
-     measure again, also a game's average and worst 1% of frames with Trophy off and on.
+   * Frames stay on the graphics card all the way to the encoder, no copy to memory and back (`direct`, a `card.c` for each
+     system). On Windows, for AMD, it has only run with a stand-in for AMD's library, never on a real card. On Linux
+     (VAAPI) it ran on the Radeon 610M in the 7950X3D with a made-up screen, H.264 and H.265: every frame right, and at
+     1440p60 1.3% of a core, not 4.1. Never on the RX 9070, on Intel, or with a real screen. See in the next diary:
+     "reads frames in the graphics card's memory", what the first frame was off by, and frames lost. Then measure
+     again, also a game's average and worst 1% of frames with Trophy off and on. NVIDIA (with the device that
+     captures, no upload) is left.
 5. Later, wished for by the user:
    * macOS, perhaps v0.3.0, rather sooner than later: ScreenCaptureKit for the screen and the sound of
      programs, VideoToolbox to encode. Building it needs a Mac or a cloud one.
@@ -61,6 +67,8 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
 * Recording must cost close to nothing, on old and slow machines too; quality and small
   files are paid for when saving. Measure changes to it with a moving picture: a still
   desktop hides most of the cost.
+* Two notes on a marimba (`data/sounds`) tell that a clip was taken, or was not: in a game nobody sees the window. At once,
+  not when it is compressed. That the mix has them too, at the start of the next clip, is fine; no other track does.
 * Track 1 is the mix, because players only play the first track. Then game, mic,
   and what the user adds.
 * The app is "Trophy"; programs, package and folders are `trophy-clips`
@@ -131,10 +139,11 @@ People may be using the computer meanwhile:
 
 * Run one job at a time, with low priority and a limit on CPU and memory.
   SVT-AV1 with `lp=6` needs many gigabytes.
-* Tests make no sound and do not record other programs. For audio work, start a
+* Tests make no sound (`sounds = 0` for a recorder started by hand, also in Wine) and do not record other programs. For audio work, start a
   separate PipeWire with its own `XDG_RUNTIME_DIR`, `XDG_STATE_HOME` and
   `XDG_CONFIG_HOME`: without the last two, WirePlumber saves the test's devices
-  as the user's defaults.
+  as the user's defaults. That PipeWire still finds the real sound card and plays to it, unless
+  WirePlumber's profile has `monitor.alsa = disabled` (and `v4l2`, `libcamera`, `bluez`).
 * No VAAPI encoding or decoding tests on a GPU that drives the screen: a small
   clip hung an AMD encoder and reset the desktop. Tests set
   `TROPHY_DECODER=cuda` for this reason; keep that.
@@ -186,6 +195,14 @@ it would tear apart are between `clang-format off` and `on`.
 * `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte.
 * "Failed setup for format d3d11: hwaccel initialisation returned error" comes once for each decoder on Windows and
   means nothing: decoding on the graphics card works after it.
+* With `direct` on Linux, OpenGL draws on VAAPI's own surfaces (`av_hwframe_map` to dmabufs). FFmpeg never gives those
+  back while the encoder lives: after it stood still, up to 128 MB stay taken.
+* With `direct` on Windows, encoder and capture share one Direct3D device and one pool of textures. FFmpeg ends the program (an assert) if
+  AMD's encoder gets a frame of another pool, hence `cb_venc_fits`, and `video.c` keeps the device when the screen is
+  lost for a moment, as a new encoder cuts a clip in two. It frees a frame only when its packet has come out, so drain
+  before closing (`reset` in `venc.c`), but not if the device is gone: that may never end.
+* Wine's own Direct3D cannot draw NV12 textures; `test_picture` needs DXVK's `d3d11.dll` and `dxgi.dll` next to it for that part.
+  Desktop Duplication does not work in Wine at all.
 * A GPU decoder may fail at any picture; every use must be able to go on with
   the processor without losing or repeating one (`src/core/decoder.h`).
 * On a busy NVIDIA GPU a program that uses CUDA, as NVENC does through FFmpeg, costs the

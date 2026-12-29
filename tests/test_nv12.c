@@ -48,6 +48,41 @@ static void check(int w, int h, bool noise)
     glReadPixels(0, 0, stride / 4, cb_nv12_rows(h), GL_RGBA, GL_UNSIGNED_BYTE, out);
     bad += glGetError() != GL_NO_ERROR;
 
+    /* what stays on the graphics card has to be the same */
+    if (!(w & 1 || h & 1))
+    {
+        GLuint t[2], fbo[2];
+        uint8_t *part = malloc((size_t)w * h * 4);
+        int most = 0;
+        glGenTextures(2, t);
+        glGenFramebuffers(2, fbo);
+        for (int i = 0; i < 2; i++)
+        {
+            glBindTexture(GL_TEXTURE_2D, t[i]);
+            glTexStorage2D(GL_TEXTURE_2D, 1, i ? GL_RG8 : GL_R8, w >> i, h >> i);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo[i]);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t[i], 0);
+        }
+        cb_nv12_draw_parts(&n, tex, 0, 0, fbo);
+        for (int i = 0; i < 2; i++)
+        {
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo[i]);
+            glReadPixels(0, 0, w >> i, h >> i, GL_RGBA, GL_UNSIGNED_BYTE, part);
+            for (int y = 0; y < h >> i; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int got = i ? part[(y * (w / 2) + x / 2) * 4 + x % 2] : part[(y * w + x) * 4];
+                    int off = abs(got - out[(size_t)(y + i * h) * stride + x]);
+                    most = off > most ? off : most;
+                }
+        }
+        if (most || glGetError() != GL_NO_ERROR)
+            printf("  in two parts: off by up to %d  FAILED\n", most), bad++;
+        glDeleteTextures(2, t);
+        glDeleteFramebuffers(2, fbo);
+        free(part);
+    }
+
     double worst = 0, colour = 0, c[3];
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++)

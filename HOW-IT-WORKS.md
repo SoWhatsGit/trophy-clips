@@ -80,7 +80,8 @@ of its own for encoding video.
   H.265 where the card has it, because then the recording is the clip.
 * **The mix** is track 1, since most players only play the first one. It is everything you hear
   and the microphone.
-* **When the graphics card is busy**, frames wait for the encoder: half a second of them, and at most 256 MB. Only
+* **When the graphics card is busy**, frames wait for the encoder: half a second of them, and at most 256 MB,
+  or 128 MB where they never leave the graphics card. Only
   what does not fit is left out. (With VAAPI, which AMD and Intel use on Linux, 6 frames.)
 * **Another resolution.** If a game changes the screen's, an encoder for the new size takes over.
   A clip from around then becomes two files, with nothing lost in between.
@@ -119,6 +120,8 @@ flowchart TD
   this clip, everything from it on to the next. Sound is cut at the same time, to the sample.
 * If the cut does not work out in time, the two clips overlap instead. Losing footage between them
   would be worse.
+* **A sound** tells that the clip has been taken, or that it was not. As the mix has everything you hear, it is at the
+  start of the next clip there, but on no other track.
 * **Closing Trophy** ends the recording at once. The program that recorded goes on with the clips, without a window, and
   ends when they are done. You can record again meanwhile: only one clip is compressed at a time, whoever saved it.
 * **The copy on the drive** is what was recorded, not compressed again. It is written 3 seconds after you save,

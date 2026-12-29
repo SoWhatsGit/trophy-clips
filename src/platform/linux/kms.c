@@ -368,7 +368,7 @@ cb_kms *cb_kms_start(const cb_config *cfg, cb_recorder *rec, char *err, size_t e
     if (k->re.monitors > 1 && !*k->want.monitor)
         LOGW("recording %s; set `monitor` to choose another", k->re.monitor);
     snprintf(k->want.monitor, sizeof k->want.monitor, "%s", k->re.monitor); /* stay with it */
-    if (!(k->reader = cb_reader_open(k->re.render_node, rec)) || cb_reader_begin(k->reader, k->re.w, k->re.h))
+    if (!(k->reader = cb_reader_open(k->re.render_node, rec, cfg->direct)) || cb_reader_begin(k->reader, k->re.w, k->re.h))
     {
         snprintf(err, errn, "cannot use the GPU %s", k->re.render_node);
         goto fail;

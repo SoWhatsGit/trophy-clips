@@ -18,6 +18,7 @@ typedef struct
     cb_ring_stats ring;
     const char *encoder; /* NULL until the first frame arrived */
     bool d3d11;          /* it is NVENC, without CUDA */
+    bool direct;         /* frames never leave the graphics card */
     int width, height;
     int64_t frames, repeated, dropped;
     int last_id;          /* of a save */
@@ -62,7 +63,7 @@ bool cb_recorder_leave(cb_recorder *r);
 
 typedef struct
 {
-    int left, done, failed; /* clips; the last two since cb_recorder_close */
+    int left, done, failed; /* clips; the last two since the start, or since cb_recorder_close */
     int percent;            /* of the one at work */
     char trouble[600];      /* as in cb_status */
 } cb_finishing;
@@ -87,7 +88,8 @@ int cb_recorder_check(cb_recorder *r);
 bool cb_recorder_failed(cb_recorder *r);
 
 /* For capture backends. Video calls must come from one thread. `frame` may
- * wrap memory that is only valid during the call. */
+ * wrap memory that is only valid during the call, unless it is a texture: those are kept, see card.h. */
+bool cb_recorder_direct(cb_recorder *r); /* the encoder reads textures; if not, better do not send any */
 void cb_recorder_video(cb_recorder *r, const AVFrame *frame, int64_t ts_ns);
 void cb_recorder_audio(cb_recorder *r, int track, const float *samples, int n, int64_t ts_ns);
 void cb_recorder_fail(cb_recorder *r, const char *why);

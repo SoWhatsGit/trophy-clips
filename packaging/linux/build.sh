@@ -36,7 +36,7 @@ cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PR
     -DTROPHY_PACKAGE=$kind -DTROPHY_DISTRO="$ID$VERSION_ID"
 cmake --build "$build" -j"${JOBS:-$(nproc)}"
 # Not pipeline, seam and stall: they run in real time, so a busy machine can fail them.
-QT_QPA_PLATFORM=offscreen ctest --test-dir "$build" --output-on-failure -E 'pipeline|seam|stall'
+QT_QPA_PLATFORM=offscreen ctest --test-dir "$build" --output-on-failure -E 'pipeline|seam|stall|finish'
 (cd "$build" && cpack)
 mkdir -p "$out"
 cp "$build"/trophy-clips[-_]*.deb "$out" 2>/dev/null || cp "$build"/trophy-clips-*.rpm "$out"

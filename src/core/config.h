@@ -40,6 +40,7 @@ typedef struct
     char codec[16];   /* auto | h264 | hevc | av1 */
     char encoder[32]; /* auto | nvenc | vaapi | software | FFmpeg encoder name */
     char nvidia[8];   /* Windows: cuda | d3d11 | try (see trial.h), how pictures get to NVENC */
+    int direct;       /* the encoder reads frames in the graphics card's memory, if it can: AMD, and Intel on Linux */
     int fps;
     int bitrate_kbps;
     int light;  /* spend less of the processor where it has to record, for a worse picture */
@@ -65,6 +66,7 @@ typedef struct
     char save_quality[12]; /* high | balanced | small */
     char save_effort[8];   /* fast | normal | slow: smaller for the same quality */
     int save_passes;       /* tries at meeting save_mb, more only if none fits; 0: automatic */
+    int sounds;            /* tell by a sound that a clip was saved, or was not */
     int save_mb;           /* upper limit on the file size; 0: none */
     int discard;           /* forget what was saved, so clips do not overlap */
 

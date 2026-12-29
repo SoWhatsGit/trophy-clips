@@ -318,6 +318,9 @@ static void on_global(void *ud, uint32_t id, uint32_t perm, const char *type, ui
         }
         if (!class || strcmp(class, "Stream/Output/Audio"))
             return;
+        const char *name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
+        if (name && !strcmp(name, CB_SOUND_NODE)) /* our own: only in the mix, and nobody's program */
+            return;
         app_node *n = calloc(1, sizeof *n);
         if (!n)
             return;

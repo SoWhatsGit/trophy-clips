@@ -16,12 +16,17 @@ major.minor.patch; the ones here are tags in the repository and
 * **Close Trophy whenever you like**: stopping the recording or quitting takes effect at once, and the clips you
   saved are finished in the background. The window shows how far they are, and you can start recording again
   meanwhile. Before, it did not answer until the last clip was done, which took minutes.
+* **A sound when a clip is saved**, two rising notes, and two falling ones if that did not work, so that you know
+  without leaving the game. The settings turn it off.
 * Drag a video from your files onto "Trim and share" to open it.
-* The README begins with an explanation for everybody: what Trophy does, why it takes memory, what to choose, and
-  every setting.
+* The README begins with an explanation for everybody: what Trophy does, why it takes memory, what to choose, whether
+  to save with "Instant" or "Efficient", and every setting.
 
 ### Changed
 
+* With an AMD graphics card, and on Linux an Intel one too, what is recorded stays on the card until it is encoded,
+  instead of going through the computer's memory and back. That should take a little less from your games, and lose fewer
+  frames when the card is busy. Trophy tries it out when recording starts, and goes the old way if it does not work.
 * A clip is named after the game also if you left it up to 30 seconds before saving.
 * The settings say how much memory Trophy will take, and warn if that is a lot for your computer. "Memory" is
   called "Recording memory" now.
@@ -31,7 +36,7 @@ major.minor.patch; the ones here are tags in the repository and
 ### Fixed
 
 * Frames were lost when the graphics card was busy for a moment, 50 ms at 120 fps. Now it may take up to half a
-  second at 1080p, and about 0.4 at 1440p. Not yet for recording with VAAPI, which AMD and Intel use on Linux.
+  second at 1080p, and about 0.4 at 1440p.
 * The diary says when frames are lost that way.
 
 ## 0.1.5 (2026-12-28)

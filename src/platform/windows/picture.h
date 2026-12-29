@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Turns what Desktop Duplication hands out into upright NV12 pictures with the mouse
- * cursor in them, on the GPU. That leaves 1.5 bytes a pixel to fetch instead of 4, and
- * the encoder nothing to convert. */
+ * cursor in them, on the GPU. They stay there if the encoder can read them there, see card.h.
+ * Else that leaves 1.5 bytes a pixel to fetch instead of 4, and the encoder nothing to convert. */
 #ifndef CB_WINDOWS_PICTURE_H
 #define CB_WINDOWS_PICTURE_H
 
@@ -25,5 +25,9 @@ HRESULT cb_picture_shape(cb_picture *p, const DXGI_OUTDUPL_POINTER_SHAPE_INFO *s
 HRESULT cb_picture_fetch(cb_picture *p, bool cursor, int x, int y, uint8_t **px, int *stride, int *w,
                          int *h);
 void cb_picture_done(cb_picture *p); /* with px */
+/* The same onto the two parts of an NV12 texture, without waiting until that has happened. */
+void cb_picture_draw(cb_picture *p, bool cursor, int x, int y, ID3D11RenderTargetView *luma,
+                     ID3D11RenderTargetView *chroma);
+void cb_picture_size(const cb_picture *p, int *w, int *h); /* upright */
 
 #endif

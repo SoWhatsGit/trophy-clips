@@ -10,7 +10,7 @@
 typedef struct
 {
     GLuint prog, hdr_prog, target, fbo;
-    GLint u_size, u_hdr_size, u_peak, u_white;
+    GLint u_size, u_hdr_size, u_part, u_hdr_part, u_peak, u_white;
     int w, h;
 } cb_nv12;
 
@@ -24,6 +24,8 @@ int cb_nv12_resize(cb_nv12 *n, int w, int h);
  * the rest. Clips in HDR look washed out in most players and editors. Afterwards the result is
  * bound for reading: glReadPixels(0, 0, cb_nv12_stride() / 4, cb_nv12_rows(), GL_RGBA, ...) */
 void cb_nv12_draw(cb_nv12 *n, GLuint rgb, float peak, float white);
+/* The same onto a surface that is NV12 itself: its brightness, and its colours at half the size. Even sizes only. */
+void cb_nv12_draw_parts(cb_nv12 *n, GLuint rgb, float peak, float white, const GLuint fbo[2]);
 
 #define CB_HDR_WHITE 203.0 /* cd/m2 of normal white on a screen in HDR, by BT.2408, if nobody says */
 

@@ -30,12 +30,14 @@ void cb_config_defaults(cb_config *c)
     c->bitrate_kbps = 40000;
     c->keyint = 2;
     c->cursor = 1;
+    c->direct = 1;
     strcpy(c->audio_codec, "aac");
     c->audio_kbps = 160;
     strcpy(c->save_codec, "hevc");
     strcpy(c->save_quality, "balanced");
     strcpy(c->save_effort, "normal");
     c->discard = 1;
+    c->sounds = 1;
     strcpy(c->container, "mp4");
     strcpy(c->shortcut, "Alt+F10"); /* as in ShadowPlay */
     cb_default_clip_dir(c->dir, sizeof c->dir);
@@ -105,6 +107,8 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
         return set_int(&c->light, key, v, 0, 1, err, errn);
     if (!strcmp(key, "keyint"))
         return set_int(&c->keyint, key, v, 1, 30, err, errn);
+    if (!strcmp(key, "direct"))
+        return set_int(&c->direct, key, v, 0, 1, err, errn);
     if (!strcmp(key, "cursor"))
         return set_int(&c->cursor, key, v, 0, 1, err, errn);
     if (!strcmp(key, "audio_bitrate"))
@@ -143,6 +147,8 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
         return set_int(&c->save_passes, key, v, 0, 9, err, errn);
     if (!strcmp(key, "save_mb"))
         return set_int(&c->save_mb, key, v, 0, 1 << 20, err, errn);
+    if (!strcmp(key, "sounds"))
+        return set_int(&c->sounds, key, v, 0, 1, err, errn);
     if (!strcmp(key, "discard"))
         return set_int(&c->discard, key, v, 0, 1, err, errn);
     if (!strcmp(key, "shortcut"))
@@ -330,12 +336,14 @@ size_t cb_config_text(const cb_config *c, char *out, size_t n)
         c->seconds, c->max_mb, c->queue_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->light, c->keyint,
         c->cursor, c->audio_codec, c->audio_kbps);
     ADD("save_codec = %s\nsave_quality = %s\nsave_effort = %s\nsave_passes = %d\n"
-        "save_mb = %d\ndiscard = %d\n"
+        "save_mb = %d\ndiscard = %d\nsounds = %d\n"
         "shortcut = %s\ndir = %s\ncontainer = %s\n",
         c->save_codec, c->save_quality,
-        c->save_effort, c->save_passes, c->save_mb, c->discard, *c->shortcut ? c->shortcut : "none", c->dir, c->container);
+        c->save_effort, c->save_passes, c->save_mb, c->discard, c->sounds, *c->shortcut ? c->shortcut : "none", c->dir, c->container);
     ADD("name = %s\ngame_folders = %s\n", c->name, c->game_folders);
     ADD("capture = %s\n", c->capture);
+    if (!c->direct) /* likewise */
+        ADD("direct = 0\n");
     if (strcmp(c->nvidia, usual_nvidia)) /* so that the next version decides */
         ADD("nvidia = %s\n", c->nvidia);
     if (*c->monitor)

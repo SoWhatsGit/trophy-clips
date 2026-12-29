@@ -18,6 +18,7 @@
 #define QUEUE 120
 #define QUEUE_LEAST 6
 #define QUEUE_BYTES (256 << 20)
+#define QUEUE_CARD_BYTES (128 << 20) /* games need the graphics card's memory */
 /* Screens are only captured when they change. If no frame shows up this long
  * after one was due, the previous one is encoded again. Being late is
  * harmless, as nobody watches live. */
@@ -78,7 +79,7 @@ struct cb_recorder
     int writing;           /* the id of the clip that is being written there */
     atomic_bool park_stop; /* it is done already */
     int64_t queue_bytes;
-    int done, failed_clips; /* since cb_recorder_close */
+    int done, failed_clips; /* since the start, or cb_recorder_close */
 
     /* Set up by the first video frame, then constant while `ready`. */
     atomic_bool ready;
@@ -355,7 +356,7 @@ static void *encode_thread(void *arg)
 
 static int begin(cb_recorder *r, const AVFrame *f)
 {
-    r->venc = cb_venc_open(r->cfg, f->width, f->height, f->format);
+    r->venc = cb_venc_open(r->cfg, f);
     if (!r->venc)
         return cb_recorder_fail(r, "could not start video encoding"), -1;
     r->t0 = cb_now_ns(); /* opening a GPU encoder can take a while */
@@ -369,9 +370,11 @@ static int begin(cb_recorder *r, const AVFrame *f)
         return cb_recorder_fail(r, "could not start a thread"), -1;
     const AVCodecContext *x = cb_venc_ctx(r->venc);
     r->q_most = QUEUE_LEAST;
-    if (!x->hw_frames_ctx)
-        r->q_most = av_clip(FFMIN(r->cfg->fps / 2, QUEUE_BYTES / (x->width * x->height * 3 / 2)), QUEUE_LEAST, QUEUE);
-    LOGN("up to %d frames may wait for the encoder", r->q_most);
+    const int most = cb_venc_direct(r->venc) ? QUEUE_CARD_BYTES : QUEUE_BYTES;
+    if (!x->hw_frames_ctx || cb_venc_direct(r->venc))
+        r->q_most = av_clip(FFMIN(r->cfg->fps / 2, most / (x->width * x->height * 3 / 2)), QUEUE_LEAST, QUEUE);
+    LOGN("up to %d frames may wait for the encoder%s", r->q_most,
+         cb_venc_direct(r->venc) ? "; they stay on the graphics card" : "");
     LOGI("recording %dx%d at %d fps with %s, keeping the last %d s in memory",
          x->width, x->height, r->cfg->fps, cb_venc_name(r->venc), r->cfg->seconds);
     r->ready = true;
@@ -381,13 +384,16 @@ static int begin(cb_recorder *r, const AVFrame *f)
 /* An encoder for another size, or NULL if it stays with the one there is. */
 static cb_venc *other_size(cb_recorder *r, const AVFrame *in)
 {
-    if (cb_venc_fits(r->venc, in->width, in->height) ||
+    if (cb_venc_fits(r->venc, in) ||
         (in->width == r->refused_w && in->height == r->refused_h))
         return NULL;
-    cb_venc *v = cb_venc_open(r->cfg, in->width, in->height, in->format);
+    cb_venc *v = cb_venc_open(r->cfg, in);
     if (v)
     {
-        LOGI("the screen has %dx%d now; recording that with %s", in->width, in->height, cb_venc_name(v));
+        if (in->width == cb_venc_ctx(r->venc)->width && in->height == cb_venc_ctx(r->venc)->height)
+            LOGN("frames come in another way now; going on with a new %s", cb_venc_name(v));
+        else
+            LOGI("the screen has %dx%d now; recording that with %s", in->width, in->height, cb_venc_name(v));
         r->refused_w = r->refused_h = 0;
         return v;
     }
@@ -395,6 +401,16 @@ static cb_venc *other_size(cb_recorder *r, const AVFrame *in)
     r->refused_w = in->width;
     r->refused_h = in->height;
     return NULL;
+}
+
+bool cb_recorder_direct(cb_recorder *r)
+{
+    if (!r->ready)
+        return false;
+    cb_lock(&r->lock);
+    bool direct = cb_venc_direct(r->venc);
+    cb_unlock(&r->lock);
+    return direct;
 }
 
 void cb_recorder_video(cb_recorder *r, const AVFrame *in, int64_t ts)
@@ -1114,6 +1130,7 @@ void cb_recorder_status(cb_recorder *r, cb_status *s)
         cb_lock(&r->lock);
         s->encoder = cb_venc_name(r->venc);
         s->d3d11 = cb_venc_d3d11(r->venc);
+        s->direct = cb_venc_direct(r->venc);
         s->width = cb_venc_ctx(r->venc)->width;
         s->height = cb_venc_ctx(r->venc)->height;
         cb_unlock(&r->lock);

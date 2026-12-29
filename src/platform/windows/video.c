@@ -8,6 +8,7 @@
 #include <dxgi1_6.h>
 
 #include "core/os.h"
+#include "platform/windows/card.h"
 #include "platform/windows/internal.h"
 #include "platform/windows/picture.h"
 
@@ -43,6 +44,10 @@ struct cb_win_video
     ID3D11DeviceContext *ctx;
     IDXGIOutputDuplication *dup;
     cb_picture *picture; /* NULL until the first one has come */
+    cb_card *card;       /* where frames stay on the graphics card; NULL: they go through memory */
+    bool amd, no_card;   /* whose card it is; it was tried */
+    LUID gpu;
+    int refused; /* times in a row that the screen could not be had */
     DXGI_MODE_ROTATION rotation;
     bool told;         /* which GPU */
     float white, peak; /* of a screen in HDR, in cd/m2; 0: not in HDR */
@@ -94,12 +99,32 @@ static void deliver(cb_win_video *v, enum AVPixelFormat format, uint8_t *px, int
 
 /* ---- Desktop Duplication ---- */
 
-static void dup_close(cb_win_video *v)
+/* Worth waiting out: another mode is being set, the lock screen or a UAC
+ * prompt is showing, or the graphics driver restarted. */
+static bool transient(HRESULT r)
+{
+    return r == DXGI_ERROR_ACCESS_LOST || r == E_ACCESSDENIED || r == DXGI_ERROR_SESSION_DISCONNECTED ||
+           r == DXGI_ERROR_MODE_CHANGE_IN_PROGRESS || r == DXGI_ERROR_DEVICE_REMOVED ||
+           r == DXGI_ERROR_DEVICE_RESET || r == DXGI_ERROR_NOT_FOUND || r == DXGI_ERROR_INVALID_CALL;
+}
+
+static void device_close(cb_win_video *v)
 {
     RELEASE(v->dup);
     cb_picture_free(&v->picture);
+    cb_card_close(&v->card);
     RELEASE(v->ctx);
     RELEASE(v->dev);
+}
+
+/* An encoder that reads frames on the card is tied to this device, and a new encoder means a clip in two parts. So
+ * it stays, if it still works, while the lock screen is up or a game changes to full screen. */
+static void dup_close(cb_win_video *v)
+{
+    if (!v->card || FAILED(ID3D11Device_GetDeviceRemovedReason(v->dev)))
+        device_close(v);
+    RELEASE(v->dup);
+    cb_picture_free(&v->picture);
 }
 
 /* The adapter and output showing the primary monitor, whose corner is 0, 0. */
@@ -199,10 +224,26 @@ static HRESULT dup_open(cb_win_video *v)
     IDXGIAdapter1 *adapter = NULL;
     IDXGIOutput1 *output = NULL;
     HRESULT r = find_primary(&adapter, &output);
-    /* It must be the GPU that drives the monitor, not merely the fastest. */
+    const bool found = SUCCEEDED(r);
+    DXGI_ADAPTER_DESC1 a = { 0 };
     if (SUCCEEDED(r))
-        r = D3D11CreateDevice((IDXGIAdapter *)adapter, D3D_DRIVER_TYPE_UNKNOWN, NULL, 0, NULL, 0,
-                              D3D11_SDK_VERSION, &v->dev, NULL, &v->ctx);
+        r = IDXGIAdapter1_GetDesc1(adapter, &a);
+    if (SUCCEEDED(r))
+    {
+        if (v->dev && memcmp(&a.AdapterLuid, &v->gpu, sizeof v->gpu))
+            device_close(v);
+        v->gpu = a.AdapterLuid;
+        v->amd = a.VendorId == 0x1002;
+    }
+    /* It must be the GPU that drives the monitor, not merely the fastest. If the encoder is to use the device too, it
+     * has to be one for video, which not every driver has. */
+    for (int video = v->amd && v->cfg->direct; SUCCEEDED(r) && !v->dev && video >= 0; video--)
+    {
+        r = D3D11CreateDevice((IDXGIAdapter *)adapter, D3D_DRIVER_TYPE_UNKNOWN, NULL,
+                              video ? D3D11_CREATE_DEVICE_VIDEO_SUPPORT : 0, NULL, 0, D3D11_SDK_VERSION, &v->dev, NULL, &v->ctx);
+        if (FAILED(r) && video)
+            r = S_OK;
+    }
     if (SUCCEEDED(r) && !dup_open_hdr(v, output))
         r = IDXGIOutput1_DuplicateOutput(output, (IUnknown *)v->dev, &v->dup);
     if (SUCCEEDED(r))
@@ -214,7 +255,11 @@ static HRESULT dup_open(cb_win_video *v)
     }
     RELEASE(output);
     RELEASE(adapter);
-    if (FAILED(r))
+    /* If it is not only that nobody may see the screen now, a fresh device may help. */
+    v->refused = FAILED(r) && r != E_ACCESSDENIED && found ? v->refused + 1 : 0;
+    if (FAILED(r) && (!transient(r) || v->refused % 25 == 24))
+        device_close(v);
+    else if (FAILED(r))
         dup_close(v);
     return r;
 }
@@ -243,7 +288,13 @@ static HRESULT keep_picture(cb_win_video *v, IDXGIResource *res)
         }
     }
     if (SUCCEEDED(r))
+    {
+        if (v->card)
+            cb_card_lock(v->card);
         r = cb_picture_take(v->picture, tex);
+        if (v->card)
+            cb_card_unlock(v->card);
+    }
     RELEASE(tex);
     return r;
 }
@@ -271,6 +322,53 @@ static void update_cursor(cb_win_video *v, const DXGI_OUTDUPL_FRAME_INFO *info)
                                                                          &got, &v->shape_info));
 }
 
+/* AMD's encoder reads textures of this device. Others would need something else each. */
+static void card_open(cb_win_video *v)
+{
+    char err[200];
+    int w, h;
+    cb_picture_size(v->picture, &w, &h);
+    if (v->card && cb_card_fits(v->card, w, h))
+        return;
+    cb_card_close(&v->card);
+    if (v->no_card || !v->cfg->direct || !v->amd)
+        return;
+    if (!(v->card = cb_card_open(v->dev, w, h, err, sizeof err)))
+    {
+        LOGN("frames go through memory: %s", err);
+        v->no_card = true;
+    }
+}
+
+/* False if it has to go through memory. */
+static bool send_from_card(cb_win_video *v, int64_t ts)
+{
+    AVFrame *f;
+    ID3D11RenderTargetView *luma, *chroma;
+    card_open(v);
+    if (!v->card)
+        return false;
+    if (cb_card_frame(v->card, &f, &luma, &chroma) < 0)
+    {
+        LOGW("the graphics card has no room for more frames; they go through memory from now on");
+        cb_card_close(&v->card);
+        v->no_card = true;
+        return false; /* which takes another encoder: see cb_venc_fits */
+    }
+    cb_card_lock(v->card);
+    cb_picture_draw(v->picture, v->cfg->cursor && v->cursor_on, v->cx, v->cy, luma, chroma);
+    cb_card_unlock(v->card);
+    cb_recorder_video(v->rec, f, ts);
+    av_frame_free(&f);
+    if (!cb_recorder_direct(v->rec))
+    {
+        LOGN("frames go through memory: the encoder does not read them on the card");
+        cb_card_close(&v->card);
+        v->no_card = true;
+    }
+    return true;
+}
+
 static HRESULT send_picture(cb_win_video *v, int64_t ts)
 {
     uint8_t *px;
@@ -278,6 +376,8 @@ static HRESULT send_picture(cb_win_video *v, int64_t ts)
     if (v->shape_new)
         cb_picture_shape(v->picture, &v->shape_info, v->shape);
     v->shape_new = false;
+    if (send_from_card(v, ts))
+        return S_OK;
     HRESULT r = cb_picture_fetch(v->picture, v->cfg->cursor && v->cursor_on, v->cx, v->cy, &px, &stride,
                                  &w, &h);
     if (FAILED(r))
@@ -388,15 +488,6 @@ static bool gdi_next(cb_win_video *v)
 
 /* ---- */
 
-/* Worth waiting out: another mode is being set, the lock screen or a UAC
- * prompt is showing, or the graphics driver restarted. */
-static bool transient(HRESULT r)
-{
-    return r == DXGI_ERROR_ACCESS_LOST || r == E_ACCESSDENIED || r == DXGI_ERROR_SESSION_DISCONNECTED ||
-           r == DXGI_ERROR_MODE_CHANGE_IN_PROGRESS || r == DXGI_ERROR_DEVICE_REMOVED ||
-           r == DXGI_ERROR_DEVICE_RESET || r == DXGI_ERROR_NOT_FOUND || r == DXGI_ERROR_INVALID_CALL;
-}
-
 static void *video_thread(void *arg)
 {
     cb_win_video *v = arg;
@@ -440,7 +531,7 @@ static void *video_thread(void *arg)
             ok = false;
         }
     }
-    dup_close(v);
+    device_close(v);
     gdi_close(v);
     return NULL;
 }

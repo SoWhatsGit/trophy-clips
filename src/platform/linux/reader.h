@@ -30,8 +30,9 @@ typedef struct
 typedef struct cb_reader cb_reader;
 
 /* node: such as /dev/dri/renderD128. All of these need cb_reader_use first, which gives
- * the GPU to the calling thread until it is called again with false. */
-cb_reader *cb_reader_open(const char *node, cb_recorder *rec);
+ * the GPU to the calling thread until it is called again with false. direct: if the encoder can read them there, frames
+ * stay in that GPU's memory. */
+cb_reader *cb_reader_open(const char *node, cb_recorder *rec, bool direct);
 void cb_reader_free(cb_reader **r);
 bool cb_reader_use(cb_reader *r, bool on);
 /* The modifiers it takes for a format; how many. */

@@ -1,72 +1,68 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Drafts of Trophy's sounds: soft wooden notes, like a small marimba.
+"""Trophy's sounds: two notes on a marimba, up when a clip is saved, down when that failed.
 
-    python3 data/sounds/make.py
+    python3 data/sounds/make.py [FluidR3_GM.sf2]
 
-Also writes the notes as .mid files, to try them with real instruments:
-
-    fluidsynth -ni -F saved.wav FONT.sf2 saved.mid
+Needs fluidsynth and the soundfont Fluid R3, whose licence is in data/licenses/FluidR3.txt. Take no
+other without looking at its licence: gm.dls, for one, is Roland's.
 """
-import math
 import os
 import struct
+import subprocess
+import sys
+import tempfile
 import wave
 
-RATE = 48000
+FONT = sys.argv[1] if len(sys.argv) > 1 else "/usr/share/soundfonts/FluidR3_GM.sf2"
+RATE, SECONDS, FADE, PEAK_DB = 48000, 0.65, 0.2, -12
+MARIMBA = 12  # counted from 0
+SOUNDS = {  # for each note its start in ms, key and velocity
+    "saved": [(0, 72, 95), (95, 79, 100)],  # C5, G5
+    "failed": [(0, 67, 95), (130, 63, 95)],  # G4, E flat 4
+}
 
 
-def note(out, at, hz, level, length):
-    """One bar struck with a soft mallet. Its overtones die away much sooner."""
-    first = int(at * RATE)
-    for i in range(int(length * RATE)):
-        t = i / RATE
-        attack = 0.5 - 0.5 * math.cos(math.pi * min(t / 0.004, 1))
-        body = math.sin(2 * math.pi * hz * t) * math.exp(-t / (length * 0.2))
-        wood = 0.16 * math.sin(2 * math.pi * hz * 3.93 * t) * math.exp(-t / 0.022)
-        click = 0.05 * math.sin(2 * math.pi * hz * 9.2 * t) * math.exp(-t / 0.006)
-        end = min((length - t) / 0.03, 1)
-        if first + i < len(out):
-            out[first + i] += level * attack * end * (body + wood + click)
+def number(n):
+    out = [n & 127]
+    while n := n >> 7:
+        out.append(n & 127 | 128)
+    return bytes(reversed(out))
 
 
-def write(name, seconds, notes, peak_db):
-    out = [0.0] * int(seconds * RATE)
-    for n in notes:
-        note(out, *n)
-    gain = 10 ** (peak_db / 20) / max(abs(x) for x in out)
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
-    with wave.open(path, "wb") as f:
+def midi(notes):
+    """One tick is a millisecond."""
+    end = round(SECONDS * 1000)
+    events = [(0, bytes([0xB0, 91, 0])), (0, bytes([0xB0, 93, 0])), (0, bytes([0xC0, MARIMBA]))]
+    for at, key, velocity in notes:
+        events += [(at + 20, bytes([0x90, key, velocity])), (end - 60, bytes([0x80, key, 0]))]
+    events.sort(key=lambda e: e[0])
+    track, now = b"\0\xff\x51\x03" + (1000000).to_bytes(3, "big"), 0
+    for at, message in events:
+        track += number(at - now) + message
+        now = at
+    track += number(400) + b"\xff\x2f\0"
+    return b"MThd" + struct.pack(">IHHH", 6, 0, 1, 1000) + b"MTrk" + struct.pack(">I", len(track)) + track
+
+
+here = os.path.dirname(os.path.abspath(__file__))
+for name, notes in SOUNDS.items():
+    with tempfile.TemporaryDirectory() as tmp:
+        song, raw = os.path.join(tmp, "song.mid"), os.path.join(tmp, "raw.wav")
+        with open(song, "wb") as f:
+            f.write(midi(notes))
+        subprocess.run(["fluidsynth", "-niq", "-R", "0", "-C", "0", "-r", str(RATE), "-g", "0.8", "-F", raw, FONT, song],
+                       check=True, stdout=subprocess.DEVNULL)
+        with wave.open(raw) as f:
+            pcm = list(struct.unpack("<%dh" % (f.getnframes() * 2), f.readframes(f.getnframes())))
+    first = next(i for i in range(0, len(pcm), 2) if abs(pcm[i]) + abs(pcm[i + 1]) > 60)
+    pcm = pcm[first:first + 2 * round(RATE * SECONDS)]
+    fade = 2 * round(RATE * FADE)
+    for i in range(fade):
+        pcm[len(pcm) - fade + i] *= (1 - i / fade) ** 2
+    gain = 10 ** (PEAK_DB / 20) * 32767 / max(map(abs, pcm))
+    with wave.open(os.path.join(here, name + ".wav"), "wb") as f:
         f.setnchannels(2)
         f.setsampwidth(2)
         f.setframerate(RATE)
-        f.writeframes(b"".join(struct.pack("<hh", *[round(x * gain * 32767)] * 2) for x in out))
-
-
-def write_midi(name, notes, program=12):  # 12: marimba, counted from 0
-    """One tick is a millisecond."""
-    events = [(0, bytes([0xC0, program]))]
-    for at, hz, level, length in notes:
-        key = round(69 + 12 * math.log2(hz / 440))
-        events.append((round(at * 1000), bytes([0x90, key, round(100 * level)])))
-        events.append((round((at + length) * 1000), bytes([0x80, key, 0])))
-    events.sort(key=lambda e: e[0])
-    track, now = b"\x00\xff\x51\x03" + (500000).to_bytes(3, "big"), 0
-    for at, message in events:
-        wait, now = at - now, at
-        track += (bytes([0x80 | wait >> 7]) if wait > 127 else b"") + bytes([wait & 127]) + message
-    track += b"\x00\xff\x2f\x00"
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
-    with open(path, "wb") as f:
-        f.write(b"MThd" + struct.pack(">IHHH", 6, 0, 1, 500))
-        f.write(b"MTrk" + struct.pack(">I", len(track)) + track)
-
-
-SOUNDS = {  # length and peak in dB; then for each note its start, pitch, level and length
-    "saved": (0.50, -15, [(0, 783.99, 0.75, 0.30), (0.085, 1174.66, 1, 0.41)]),  # G5, D6
-    "saved-minimal": (0.25, -17, [(0, 987.77, 1, 0.25)]),  # B5
-    "failed": (0.60, -14, [(0, 392.00, 1, 0.32), (0.13, 311.13, 1, 0.47)]),  # G4, E flat 4
-}
-for name, (seconds, peak, notes) in SOUNDS.items():
-    write(name + ".wav", seconds, notes, peak)
-    write_midi(name + ".mid", notes)
+        f.writeframes(struct.pack("<%dh" % len(pcm), *(int(x * gain) for x in pcm)))

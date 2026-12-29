@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "platform/linux/reader.h"
+#include "core/gpu.h"
 #include "core/os.h"
+#include "platform/linux/card.h"
 #include "platform/linux/nv12.h"
 
 #include <EGL/egl.h>
@@ -12,12 +14,13 @@
 #include <fcntl.h>
 #include <gbm.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 struct cb_reader
 {
     cb_recorder *rec;
-    int card;
+    int drm;
     struct gbm_device *gbm;
     EGLDisplay dpy;
     EGLContext ctx;
@@ -25,11 +28,15 @@ struct cb_reader
     GLint u_pos, u_src, u_gain;
     cb_nv12 nv12;
     int w, h, drawn;
+    char node[64];
+    cb_card *card; /* NULL: they go through memory */
+    bool direct;   /* this is worth trying, still */
     struct
     {
         GLuint pbo;
         GLsync done;
         int64_t ts;
+        AVFrame *f; /* that stays on the card; NULL: it is in pbo */
     } slot[CB_READER_SLOTS];
     int first, waiting;
     AVFrame *frame;
@@ -64,15 +71,24 @@ bool cb_reader_use(cb_reader *r, bool on)
     return eglMakeCurrent(r->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, on ? r->ctx : EGL_NO_CONTEXT);
 }
 
-cb_reader *cb_reader_open(const char *node, cb_recorder *rec)
+/* Whether it is the graphics card that would encode anyway, and not one built into the processor. */
+static bool best(const char *node)
+{
+    int gpu[CB_MAX_GPUS], n = 0;
+    return cb_gpu_order("/sys/class/drm", gpu) > 0 && sscanf(node, "/dev/dri/renderD%d", &n) == 1 && n == gpu[0];
+}
+
+cb_reader *cb_reader_open(const char *node, cb_recorder *rec, bool direct)
 {
     static const EGLint attribs[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE };
     cb_reader *r = calloc(1, sizeof *r);
     if (!r)
         return NULL;
     r->rec = rec;
-    r->card = open(node, O_RDWR | O_CLOEXEC);
-    if (r->card < 0 || !(r->frame = av_frame_alloc()) || !(r->gbm = gbm_create_device(r->card)))
+    r->direct = direct && best(node);
+    snprintf(r->node, sizeof r->node, "%s", node);
+    r->drm = open(node, O_RDWR | O_CLOEXEC);
+    if (r->drm < 0 || !(r->frame = av_frame_alloc()) || !(r->gbm = gbm_create_device(r->drm)))
         goto fail;
     r->dpy = eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, r->gbm, NULL);
     if (!r->dpy || !eglInitialize(r->dpy, NULL, NULL) || !eglBindAPI(EGL_OPENGL_ES_API))
@@ -94,6 +110,8 @@ cb_reader *cb_reader_open(const char *node, cb_recorder *rec)
     glGenFramebuffers(1, &r->fbo);
     for (int i = 0; i < CB_READER_SLOTS; i++)
         glGenBuffers(1, &r->slot[i].pbo);
+    /* NVENC is no part of this, and what NVIDIA has of VAAPI only decodes. */
+    r->direct = r->direct && !strstr((const char *)glGetString(GL_VENDOR), "NVIDIA");
     LOGN("reading frames from %s, %s", (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION));
     return r;
 fail:
@@ -106,8 +124,12 @@ void cb_reader_free(cb_reader **pr)
     cb_reader *r = *pr;
     if (!r)
         return;
+    for (int i = 0; i < CB_READER_SLOTS; i++)
+        av_frame_free(&r->slot[i].f);
     if (r->dpy)
     {
+        if (r->card && cb_reader_use(r, true))
+            cb_card_close(&r->card);
         cb_reader_use(r, false);
         if (r->ctx)
             eglDestroyContext(r->dpy, r->ctx); /* and everything in it */
@@ -116,8 +138,8 @@ void cb_reader_free(cb_reader **pr)
     }
     if (r->gbm)
         gbm_device_destroy(r->gbm);
-    if (r->card >= 0)
-        close(r->card);
+    if (r->drm >= 0)
+        close(r->drm);
     av_frame_free(&r->frame);
     free(r);
     *pr = NULL;
@@ -248,16 +270,48 @@ int cb_reader_add(cb_reader *r, const cb_dmabuf *b, const cb_place *l)
     return 0;
 }
 
+static void go_through_memory(cb_reader *r, const char *why)
+{
+    LOGN("frames go through memory: %s", why);
+    cb_card_close(&r->card);
+    r->direct = false;
+}
+
+/* Where to draw a frame that stays on the card, if it can. */
+static bool card_frame(cb_reader *r, AVFrame **f, GLuint fbo[2])
+{
+    char err[200];
+    if (r->card && !cb_card_fits(r->card, r->w, r->h))
+        cb_card_close(&r->card);
+    if (!r->direct)
+        return false;
+    if (!r->card && !(r->card = cb_card_open(r->node, r->w, r->h, err, sizeof err)))
+    {
+        go_through_memory(r, err);
+        return false;
+    }
+    if (cb_card_frame(r->card, f, fbo) >= 0)
+        return true;
+    go_through_memory(r, "the graphics card has no room for more of them");
+    return false;
+}
+
 int cb_reader_end(cb_reader *r, float peak, float white, int64_t ts)
 {
     if (r->waiting == CB_READER_SLOTS)
         cb_reader_hand_on(r, true);
     int i = (r->first + r->waiting) % CB_READER_SLOTS;
     glDisable(GL_BLEND);
-    cb_nv12_draw(&r->nv12, r->target, peak, white);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, r->slot[i].pbo);
-    glReadPixels(0, 0, cb_nv12_stride(r->w) / 4, cb_nv12_rows(r->h), GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    GLuint fbo[2];
+    if (card_frame(r, &r->slot[i].f, fbo))
+        cb_nv12_draw_parts(&r->nv12, r->target, peak, white, fbo);
+    else
+    {
+        cb_nv12_draw(&r->nv12, r->target, peak, white);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, r->slot[i].pbo);
+        glReadPixels(0, 0, cb_nv12_stride(r->w) / 4, cb_nv12_rows(r->h), GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    }
     r->slot[i].done = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     glFlush();
     r->slot[i].ts = ts;
@@ -276,7 +330,19 @@ bool cb_reader_hand_on(cb_reader *r, bool wait)
     size_t size = cb_nv12_size(r->w, r->h);
     if (!r->waiting || (!wait && glClientWaitSync(r->slot[i].done, 0, 0) == GL_TIMEOUT_EXPIRED))
         return false;
+    if (r->slot[i].f) /* else mapping it waits */
+        glClientWaitSync(r->slot[i].done, GL_SYNC_FLUSH_COMMANDS_BIT, CB_NS);
     glDeleteSync(r->slot[i].done);
+    r->first = (i + 1) % CB_READER_SLOTS;
+    r->waiting--;
+    if (r->slot[i].f)
+    {
+        cb_recorder_video(r->rec, r->slot[i].f, r->slot[i].ts);
+        av_frame_free(&r->slot[i].f);
+        if (r->direct && !cb_recorder_direct(r->rec))
+            go_through_memory(r, "the encoder does not read them on the card");
+        return true;
+    }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, r->slot[i].pbo);
     uint8_t *px = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)size, GL_MAP_READ_BIT);
     if (px)
@@ -295,7 +361,5 @@ bool cb_reader_hand_on(cb_reader *r, bool wait)
         glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
     }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    r->first = (i + 1) % CB_READER_SLOTS;
-    r->waiting--;
     return true;
 }

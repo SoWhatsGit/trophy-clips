@@ -15,6 +15,7 @@ static const char vertex[] =
              "precision highp int;\n" \
              "uniform highp sampler2D tex;\n" \
              "uniform ivec2 size;\n" \
+             "uniform int part;\n" /* 0: all of it in one, 1: brightness, 2: colours */ \
              "out vec4 color;\n"
 #define BODY "float luma(int x, int y) {\n" \
              "  vec3 c = shown(texelFetch(tex, ivec2(min(x, size.x - 1), y), 0).rgb);\n" \
@@ -29,6 +30,14 @@ static const char vertex[] =
              "}\n" \
              "void main() {\n" \
              "  ivec2 p = ivec2(gl_FragCoord.xy);\n" \
+             "  if (part == 1) {\n" \
+             "    color = vec4(luma(p.x, p.y));\n" \
+             "    return;\n" \
+             "  }\n" \
+             "  if (part == 2) {\n" \
+             "    color = vec4(chroma(p.x * 2, p.y * 2), 0.0, 1.0);\n" \
+             "    return;\n" \
+             "  }\n" \
              "  int x = p.x * 4, y = p.y;\n" \
              "  if (y < size.y)\n" \
              "    color = vec4(luma(x, y), luma(x + 1, y), luma(x + 2, y), luma(x + 3, y));\n" \
@@ -95,9 +104,11 @@ int cb_nv12_resize(cb_nv12 *n, int w, int h)
         if (!(n->prog = cb_gl_program(vertex, fragment)))
             return -1;
         n->u_size = glGetUniformLocation(n->prog, "size");
+        n->u_part = glGetUniformLocation(n->prog, "part");
         if (!(n->hdr_prog = cb_gl_program(vertex, hdr_fragment)))
             return -1;
         n->u_hdr_size = glGetUniformLocation(n->hdr_prog, "size");
+        n->u_hdr_part = glGetUniformLocation(n->hdr_prog, "part");
         n->u_peak = glGetUniformLocation(n->hdr_prog, "peak");
         n->u_white = glGetUniformLocation(n->hdr_prog, "white");
         glGenFramebuffers(1, &n->fbo);
@@ -114,13 +125,14 @@ int cb_nv12_resize(cb_nv12 *n, int w, int h)
     return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE ? 0 : -1;
 }
 
-void cb_nv12_draw(cb_nv12 *n, GLuint rgb, float peak, float white)
+static void draw(cb_nv12 *n, GLuint rgb, float peak, float white, int part, GLuint fbo, int w, int h)
 {
-    glBindFramebuffer(GL_FRAMEBUFFER, n->fbo);
-    glViewport(0, 0, cb_nv12_stride(n->w) / 4, cb_nv12_rows(n->h));
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glViewport(0, 0, w, h);
     glDisable(GL_BLEND);
     glUseProgram(peak > 0 ? n->hdr_prog : n->prog);
     glUniform2i(peak > 0 ? n->u_hdr_size : n->u_size, n->w, n->h);
+    glUniform1i(peak > 0 ? n->u_hdr_part : n->u_part, part);
     if (peak > 0)
     {
         white = white > 0 ? white : (float)CB_HDR_WHITE;
@@ -133,4 +145,15 @@ void cb_nv12_draw(cb_nv12 *n, GLuint rgb, float peak, float white)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+void cb_nv12_draw(cb_nv12 *n, GLuint rgb, float peak, float white)
+{
+    draw(n, rgb, peak, white, 0, n->fbo, cb_nv12_stride(n->w) / 4, cb_nv12_rows(n->h));
+}
+
+void cb_nv12_draw_parts(cb_nv12 *n, GLuint rgb, float peak, float white, const GLuint fbo[2])
+{
+    draw(n, rgb, peak, white, 1, fbo[0], n->w, n->h);
+    draw(n, rgb, peak, white, 2, fbo[1], n->w / 2, n->h / 2);
 }

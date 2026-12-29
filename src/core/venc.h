@@ -11,18 +11,19 @@
 
 typedef struct cb_venc cb_venc;
 
-/* w, h and format are those of the captured frames: BGR0, or NV12 in BT.709, which costs
- * less. NULL if nothing works. */
-cb_venc *cb_venc_open(const cb_config *cfg, int w, int h, enum AVPixelFormat format);
+/* like: a captured frame, for its size and format. BGR0; NV12 in BT.709, which costs less; or that in the graphics
+ * card's memory (D3D11, or VAAPI on Linux), which costs least, if the encoder can read it there. NULL if nothing works. */
+cb_venc *cb_venc_open(const cb_config *cfg, const AVFrame *like);
 void cb_venc_free(cb_venc **v);
 const char *cb_venc_name(const cb_venc *v);
 bool cb_venc_d3d11(const cb_venc *v); /* NVENC, without CUDA */
 const AVCodecContext *cb_venc_ctx(const cb_venc *v);
-/* Whether frames of this size are what it was opened for. */
-bool cb_venc_fits(const cb_venc *v, int w, int h);
+bool cb_venc_direct(const cb_venc *v); /* it reads frames in the graphics card's memory */
+/* Whether frames like this one are what it was opened for. */
+bool cb_venc_fits(const cb_venc *v, const AVFrame *in);
 
 /* Turns a captured frame into one the encoder takes. The result does not
- * refer to the input's memory. Frames of another size are scaled to the one
+ * refer to the input's memory, unless that is on the graphics card. Frames of another size are scaled to the one
  * the encoder was opened with. Call from one thread at a time. */
 int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out);
 /* Gives back memory of frames that are not in use; for the thread that converts. */

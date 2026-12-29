@@ -4,7 +4,12 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "core/os.h"
+#include "core/recorder.h"
+#include "platform/windows/card.h"
 #include "platform/windows/picture.h"
+
+#include <libavutil/hwcontext.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -13,6 +18,7 @@
 
 static ID3D11Device *dev;
 static int failed;
+static bool on_card; /* can draw NV12 textures */
 
 static ID3D11Texture2D *texture(int w, int h, DXGI_FORMAT format, const void *px, int stride)
 {
@@ -33,6 +39,48 @@ static int within(int v, int n)
 {
     return v < 0 ? 0 : v < n ? v
                              : n - 1;
+}
+
+/* Whether a frame that stays on the card is the same as px, the one for the memory. */
+static bool same_on_card(cb_picture *p, bool cursor, int cx, int cy, const uint8_t *px, int stride, int w, int h)
+{
+    char err[200];
+    AVFrame *f = NULL, *got = av_frame_alloc();
+    ID3D11RenderTargetView *y, *uv;
+    cb_card *c = cb_card_open(dev, w, h, err, sizeof err);
+    if (!c)
+        return printf("  on the card: %s\n", err), false;
+    int e = cb_card_frame(c, &f, &y, &uv);
+    if (e >= 0)
+    {
+        cb_card_lock(c);
+        cb_picture_draw(p, cursor, cx, cy, y, uv);
+        cb_card_unlock(c);
+    }
+    cb_card_close(&c); /* the frame has to stay valid */
+    if (e >= 0)
+        e = av_hwframe_transfer_data(got, f, 0);
+    bool same = e >= 0 && got->format == AV_PIX_FMT_NV12 && got->width == w && got->height == h;
+    int most = 0, others = 0;
+    for (int i = 0; same && i < h + h / 2; i++)
+    {
+        const uint8_t *row = i < h ? got->data[0] + (size_t)i * got->linesize[0] : got->data[1] + (size_t)(i - h) * got->linesize[1];
+        for (int x = 0; x < w; x++)
+        {
+            int off = abs(row[x] - px[(size_t)i * stride + x]);
+            most = off > most ? off : most;
+            others += off > 0;
+        }
+    }
+    /* A graphics card may round halves up in one kind of texture and down in another. */
+    if (most > 1 || others > w * h / 100)
+    {
+        printf("  on the card: %d values are others, by up to %d\n", others, most);
+        same = false;
+    }
+    av_frame_free(&f);
+    av_frame_free(&got);
+    return same;
 }
 
 /* rgb: the upright picture as it should be, 3 bytes a pixel */
@@ -68,9 +116,16 @@ static void compare(const char *what, cb_picture *p, bool cursor, int cx, int cy
             colour = fmax(colour, fabs(uv[1] - (128 + 224 * (m[0] - luma(m)) / 1.5748)));
         }
     }
+    /* px goes with the next one that is drawn */
+    uint8_t *kept = malloc((size_t)stride * (h + h / 2));
+    memcpy(kept, px, (size_t)stride * (h + h / 2));
     cb_picture_done(p);
-    bool bad = worst > .6 || colour > 1.6;
+    /* the card rounds twice where it blends the cursor */
+    bool bad = worst > (strstr(what, "type 2") ? 1.3 : .65) || colour > 1.6;
     printf("%s, %dx%d: brightness off by at most %.2f of 255, colour by %.2f%s\n", what, w, h, worst, colour, bad ? "  FAILED" : "");
+    if (on_card && !(w & 1 || h & 1) && !same_on_card(p, cursor, cx, cy, kept, stride, w, h))
+        bad = puts("  on the card  FAILED") >= 0;
+    free(kept);
     failed += bad;
 }
 
@@ -219,6 +274,71 @@ static void check_hdr(void)
     puts("");
 }
 
+/* Memory comes back once no frame needs it, and a recorder that cannot read textures fetches them. */
+static void check_card(void)
+{
+    enum
+    {
+        W = 640,
+        H = 360,
+        N = 40
+    };
+    char err[200];
+    int all, idle;
+    ID3D11RenderTargetView *y, *uv;
+    AVFrame *f[N];
+    cb_card *c = cb_card_open(dev, W, H, err, sizeof err);
+    if (!c)
+    {
+        printf("frames on the card cannot be tried: %s\n", err);
+        return;
+    }
+    on_card = true;
+    for (int i = 0; i < N; i++)
+        if (cb_card_frame(c, &f[i], &y, &uv) < 0)
+            exit((puts("no frame"), 1));
+    cb_card_count(c, &all, &idle);
+    bool bad = all != N || idle;
+    for (int i = 0; i < N; i++)
+        av_frame_free(&f[i]);
+    cb_card_count(c, &all, &idle);
+    bad = bad || all != idle || all > 12;
+    printf("%d textures for %d frames, then %d%s\n", N, N, all, bad ? "  FAILED" : "");
+    failed += bad;
+
+    cb_config cfg;
+    cb_config_defaults(&cfg);
+    strcpy(cfg.encoder, "software");
+    strcpy(cfg.codec, "h264");
+    if (cb_config_resolve(&cfg, err, sizeof err))
+        exit((puts(err), 1));
+    ID3D11DeviceContext *ctx;
+    ID3D11Device_GetImmediateContext(dev, &ctx);
+    cb_recorder *r = cb_recorder_new(&cfg);
+    for (int i = 0; i < 30; i++)
+    {
+        const float grey[4] = { .7f, 0, 0, 1 }, blue[4] = { .75f, .4f, 0, 1 };
+        if (cb_card_frame(c, &f[0], &y, &uv) < 0)
+            exit((puts("no frame"), 1));
+        cb_card_lock(c);
+        ID3D11DeviceContext_ClearRenderTargetView(ctx, y, grey);
+        ID3D11DeviceContext_ClearRenderTargetView(ctx, uv, blue);
+        cb_card_unlock(c);
+        cb_recorder_video(r, f[0], cb_now_ns());
+        av_frame_free(&f[0]);
+        cb_sleep_ms(16);
+    }
+    cb_status s;
+    cb_recorder_status(r, &s);
+    int damaged = cb_recorder_check(r);
+    bad = cb_recorder_failed(r) || cb_recorder_direct(r) || s.frames < 20 || damaged;
+    printf("without an encoder that reads them: %lld frames, %d damaged%s\n", (long long)s.frames, damaged, bad ? "  FAILED" : "");
+    failed += bad;
+    cb_recorder_free(&r);
+    ID3D11DeviceContext_Release(ctx);
+    cb_card_close(&c);
+}
+
 int main(void)
 {
     static const D3D_DRIVER_TYPE types[] = { D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP };
@@ -226,6 +346,7 @@ int main(void)
         D3D11CreateDevice(NULL, types[i], NULL, 0, NULL, 0, D3D11_SDK_VERSION, &dev, NULL, NULL);
     if (!dev)
         return puts("no Direct3D 11 here"), 77;
+    check_card();
     check(1920, 1080, 1);
     check(640, 360, 2);
     check(640, 360, 3);

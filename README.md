@@ -10,7 +10,8 @@ Nothing touches the disk until then, and nothing is ever drawn on the screen.
 </p>
 
 **New here?** [What it does](#in-plain-words) · [Why so much memory?](#why-is-it-using-so-much-memory) ·
-[What to choose](#just-tell-me-what-to-choose) · [Every setting](#every-setting-one-by-one) · [Get it](#get-it)
+[Instant or Efficient?](#instant-or-efficient)
+· [What to choose](#just-tell-me-what-to-choose) · [Every setting](#every-setting-one-by-one) · [Get it](#get-it)
 
 ## In plain words
 
@@ -51,6 +52,33 @@ Yes. Stop the recording, quit Trophy, start another recording: the clips you sav
 and the program that does it ends by itself after that. Only shutting down the computer or installing a new version
 interrupts it, and then it goes on the next time you open Trophy.
 
+### Instant or Efficient?
+
+This is the setting "Saving". **If you are not sure, leave it on Efficient.**
+
+Think of packing a suitcase. *Instant* throws everything in: done at once, but you need a big suitcase.
+*Efficient* folds every shirt: it takes a while, but the same things fit into a much smaller one.
+
+| | Instant | Efficient |
+|---|---|---|
+| What happens when you press the button | The recording goes into a file just as it is | The recording is compressed again, slowly and carefully |
+| Which part of the computer does the work | The graphics card, already while you play | The processor, after you press the button |
+| Your clip is ready | after about a second | after a few minutes. You can go on playing, or close Trophy |
+| One minute takes about | 300 MB | 150 MB with High, 85 MB with Medium, 40 MB with Low |
+| At the same file size it looks | worse | **better** |
+| Good for | a quick look, slow computers, lots of free space on the drive | sending to friends, keeping, editing |
+
+<sub>The sizes are from a fast shooter at 1440p and 60 fps, with everything else as it comes. Calm games take less with Efficient.</sub>
+
+**Why does the slow one look better?** The graphics card records while you play, so it has a few thousandths of a second for each frame
+and stores it in the first way that works. The processor gets to it later, without any hurry, and can look for the best way.
+
+**Does Efficient slow down my game?** It is made not to: it takes only a small part of the processor, and gives way to
+the game. If you do notice it on an older computer, take Instant.
+
+**One thing to avoid:** Instant together with a small "Keep files under", such as 10 MB. Instant cannot make
+a clip smaller afterwards, so everything has to be recorded in poor quality from the start. For small files, take Efficient.
+
 ### Just tell me what to choose
 
 | I want… | Set this |
@@ -73,13 +101,14 @@ interrupts it, and then it goes on the next time you open Trophy.
 | **Recording memory** | How much memory the last minute may take. More is a better recording, not a smaller file. | Automatic |
 | **Waiting clips** | How much memory clips may take that you saved and that are not done yet. The rest of them waits on your drive. Clips look the same either way. | Automatic: an eighth of your memory |
 | **Keep files under** | No clip gets larger than this. The longer the clip, the worse it looks at the same size. | No limit |
-| **Saving** | *Efficient*: takes a few minutes in the background, and gives small files that look good. *Instant*: done in a second, but the files are larger. | Efficient |
+| **Saving** | *Efficient*: takes a few minutes in the background, and gives small files that look good. *Instant*: done in a second, but the files are larger. [More about that](#instant-or-efficient) | Efficient |
 | **Codec** | The kind of video file. *H.265*: small, and opens in video editors. *AV1*: smallest, but some editors cannot open it. *H.264*: opens everywhere, but is the largest. | H.265 |
 | **Quality** | How good it looks, and how long you wait for it. For a clip of one minute: High up to about 5 minutes, Medium 3, Low 1. Slow computers may need longer. You can go on playing. | Medium |
 | **Folder** | Where your clips go. | `Videos/Clips` |
 | **File names** | What clips are called: the game, the date and the time. | game, date, time |
 | **Subfolders** | Puts the clips of each game in a folder of their own. | one per game |
 | **Save with** | The keys that save a clip. | Alt+F10 |
+| **Play a sound when a clip is saved** | Two rising notes: you have the clip. Two falling ones: that did not work, for example because the drive is full. So you know without leaving the game. | on |
 | **Start recording when I log in** | Trophy starts with your computer, so that you cannot forget it. | off |
 | **Audio tracks** | Keeps the game, your microphone and other programs apart, so that you can turn down a friend or a song later, in an editor. | mix, game, mic |
 
@@ -211,6 +240,9 @@ Stopping the recorder, or closing its terminal, ends the recording at once and g
 on without it, one at a time, and a new recording can start meanwhile; its clips come after them. `trophy-clips status` tells
 how far they are. Pressing Ctrl+C a second time leaves them for the next time, and so does ending the program with
 `kill`. `trophy-clips finish` goes on with them without recording.
+
+A short sound tells when a clip has been taken, and another one when that was refused or it cannot be written. It is at
+the start of the next clip as well, but only in the mix, track 1. `sounds = 0` turns both off.
 
 A clip that cannot be written, say because the disk is full, stays in memory and is
 tried again until it works. If you stop the recorder first, it goes to the default

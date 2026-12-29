@@ -28,7 +28,8 @@ typedef enum
     IN_VAAPI,
     IN_YUV420P,
     IN_NV12,
-    IN_D3D11
+    IN_D3D11, /* into which it is uploaded */
+    IN_DIRECT /* it came as something in the card's memory */
 } input_kind;
 
 typedef struct
@@ -77,12 +78,17 @@ struct cb_venc
     AVFilterContext *src, *sink;
     int in_w, in_h, in_fmt;
     bool d3d11; /* NVENC without CUDA */
+
+    const AVFrame *like; /* while opening */
+    bool direct;         /* the frames stay on the graphics card */
 };
 
 /* NVENC takes NV12 just as well, and would turn RGB into YUV on the part of the GPU
  * that games need. */
 static input_kind input(const cb_venc *v, const candidate *c)
 {
+    if (v->direct)
+        return IN_DIRECT;
     if (v->d3d11)
         return IN_D3D11;
     return c->input == IN_BGR0 && v->fed == AV_PIX_FMT_NV12 ? IN_NV12 : c->input;
@@ -125,6 +131,8 @@ static int graph_open(cb_venc *v, const AVFrame *in, int out_w, int out_h)
                  out_w, out_h,
                  input(v, v->cand) == IN_YUV420P ? "yuv420p" : "nv12");
         break;
+    case IN_DIRECT: /* nothing to convert */
+        return AVERROR(EINVAL);
     }
 
     int r = avfilter_graph_create_filter(&v->src, avfilter_get_by_name("buffer"), "in", args,
@@ -205,8 +213,32 @@ static int upload(cb_venc *v, const AVFrame *in, AVFrame *out)
 
 static int convert(cb_venc *v, const AVFrame *in, AVFrame *out);
 
+static int download(const AVFrame *in, AVFrame **out)
+{
+    if (!(*out = av_frame_alloc()))
+        return AVERROR(ENOMEM);
+    (*out)->format = AV_PIX_FMT_NV12;
+    int r = av_hwframe_transfer_data(*out, in, 0);
+    if (r >= 0)
+        r = av_frame_copy_props(*out, in);
+    if (r < 0)
+        av_frame_free(out);
+    return r;
+}
+
 int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out)
 {
+    if (v->direct) /* FFmpeg ends the program if it is a frame of another device */
+        return cb_venc_fits(v, in) ? av_frame_ref(out, in) : AVERROR(EINVAL);
+    if (in->hw_frames_ctx)
+    {
+        AVFrame *f;
+        int r = download(in, &f);
+        if (r >= 0)
+            r = cb_venc_convert(v, f, out);
+        av_frame_free(&f);
+        return r;
+    }
     if (!v->d3d11)
         return convert(v, in, out);
     if (in->format == AV_PIX_FMT_NV12 && in->width == v->ctx->width && in->height == v->ctx->height)
@@ -299,7 +331,7 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     v->cand = c;
     v->d3d11 = !strcmp(c->family, "nvenc") && !strcmp(cfg->nvidia, "d3d11");
     int r;
-    if (c->input == IN_VAAPI && (r = open_vaapi_device(v, dev)) < 0)
+    if (input(v, c) == IN_VAAPI && (r = open_vaapi_device(v, dev)) < 0)
         return r;
 
     AVCodecContext *x = v->ctx = avcodec_alloc_context3(codec);
@@ -332,13 +364,14 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     x->color_primaries = AVCOL_PRI_BT709;
     x->color_trc = AVCOL_TRC_BT709;
     x->color_range = AVCOL_RANGE_MPEG;
-    x->pix_fmt = input(v, c) == IN_BGR0  ? AV_PIX_FMT_BGR0
-               : input(v, c) == IN_VAAPI ? AV_PIX_FMT_VAAPI
-               : input(v, c) == IN_NV12  ? AV_PIX_FMT_NV12
-               : input(v, c) == IN_D3D11 ? AV_PIX_FMT_D3D11
-                                         : AV_PIX_FMT_YUV420P;
+    x->pix_fmt = input(v, c) == IN_BGR0   ? AV_PIX_FMT_BGR0
+               : input(v, c) == IN_VAAPI  ? AV_PIX_FMT_VAAPI
+               : input(v, c) == IN_NV12   ? AV_PIX_FMT_NV12
+               : input(v, c) == IN_DIRECT ? v->like->format
+               : input(v, c) == IN_D3D11  ? AV_PIX_FMT_D3D11
+                                          : AV_PIX_FMT_YUV420P;
 
-    if (c->input == IN_VAAPI)
+    if (input(v, c) == IN_VAAPI)
     {
         /* The encoder needs the pool its frames will come from, so set up the
          * converter first. */
@@ -358,6 +391,8 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
 
     if (v->d3d11 && (r = open_d3d11(v, x)) < 0)
         return r;
+    if (v->direct && !(x->hw_frames_ctx = av_buffer_ref(v->like->hw_frames_ctx)))
+        return AVERROR(ENOMEM);
 
     AVDictionary *opts = NULL;
     r = av_dict_parse_string(&opts, c->opts, "=", ":", 0);
@@ -369,12 +404,172 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     return r;
 }
 
+/* The graphics driver started afresh, or the card is gone. Asking its encoder for the rest may never end. */
+static bool lost(const cb_venc *v)
+{
+#ifdef _WIN32
+    if (v->direct && v->ctx && v->ctx->hw_frames_ctx)
+    {
+        const AVHWFramesContext *f = (const AVHWFramesContext *)v->ctx->hw_frames_ctx->data;
+        ID3D11Device *d = ((const AVD3D11VADeviceContext *)f->device_ctx->hwctx)->device;
+        return FAILED(d->lpVtbl->GetDeviceRemovedReason(d));
+    }
+#endif
+    return false;
+}
+
 static void reset(cb_venc *v)
 {
+    /* FFmpeg forgets the frames that AMD's encoder still holds: their textures would never be given back. */
+    if (v->direct && v->ctx && v->ctx->pix_fmt == AV_PIX_FMT_D3D11 && avcodec_is_open(v->ctx) && !lost(v) && avcodec_send_frame(v->ctx, NULL) >= 0)
+        while (avcodec_receive_packet(v->ctx, v->pkt) >= 0)
+            av_packet_unref(v->pkt);
     graph_free(v);
     avcodec_free_context(&v->ctx);
     av_buffer_unref(&v->hw_dev);
     av_buffer_pool_uninit(&v->pool);
+}
+
+/* Not every encoder takes a bitrate that only memory limits. */
+static int try_with_less(cb_venc *v, const cb_config *cfg, const candidate *c, int w, int h, int dev)
+{
+    int r = try_open(v, cfg, c, w, h, dev);
+    if (r >= 0)
+        return r;
+    LOGN("%s does not work here: %s", c->name, av_err2str(r));
+    reset(v);
+    cb_config less = *cfg;
+    less.max_mb = 0;
+    less.bitrate_kbps = 100000;
+    if (!cfg->max_mb || r == AVERROR_ENCODER_NOT_FOUND || cb_config_video_kbps(cfg) <= 100000)
+        return r;
+    if ((r = try_open(v, &less, c, w, h, dev)) < 0)
+        reset(v);
+    return r;
+}
+
+/* ---- frames that stay on the graphics card ---- */
+
+#define GRID 32          /* so many places to compare, across and down */
+#define TOLERANCE 8      /* of 255, on average */
+#define MOST_TO_START 32 /* frames an encoder may take before the first packet */
+
+/* Averages of 2x2 pixels; NV12, or with the colours in planes of their own. */
+static int sample(const AVFrame *f, int part, int x, int y)
+{
+    if (!part)
+        return (f->data[0][y * f->linesize[0] + x] + f->data[0][y * f->linesize[0] + x + 1] +
+                f->data[0][(y + 1) * f->linesize[0] + x] + f->data[0][(y + 1) * f->linesize[0] + x + 1] + 2) /
+               4;
+    x /= 2;
+    y /= 2;
+    return f->format == AV_PIX_FMT_NV12 ? f->data[1][y * f->linesize[1] + 2 * x + part - 1]
+                                        : f->data[part][y * f->linesize[part] + x];
+}
+
+static int compare(const AVFrame *want, const AVFrame *got)
+{
+    if ((got->format != AV_PIX_FMT_YUV420P && got->format != AV_PIX_FMT_YUVJ420P && got->format != AV_PIX_FMT_NV12) ||
+        got->width < want->width || got->height < want->height)
+    {
+        LOGN("it came back as %dx%d in %s", got->width, got->height, av_get_pix_fmt_name(got->format));
+        return AVERROR_INVALIDDATA;
+    }
+    int off[3] = { 0 }, least = 255, most = 0;
+    for (int i = 0; i < GRID * GRID; i++)
+    {
+        int x = (int)((i % GRID + .5) * want->width / GRID) & ~1, y = (int)((i / GRID + .5) * want->height / GRID) & ~1;
+        x = FFMIN(x, want->width - 2);
+        y = FFMIN(y, want->height - 2);
+        for (int part = 0; part < 3; part++)
+            off[part] += abs(sample(want, part, x, y) - sample(got, part, x, y));
+        least = FFMIN(least, sample(want, 0, x, y));
+        most = FFMAX(most, sample(want, 0, x, y));
+    }
+    LOGN("a frame encoded on the card and decoded again is off by %.1f, %.1f and %.1f of 255 (its brightness went from %d to %d)",
+         off[0] / (double)(GRID * GRID), off[1] / (double)(GRID * GRID), off[2] / (double)(GRID * GRID), least, most);
+    return FFMAX3(off[0], off[1], off[2]) > TOLERANCE * GRID * GRID ? AVERROR_INVALIDDATA : 0;
+}
+
+/* Encodes the first frame and looks at what came out. A driver may take a texture and record something else, and no
+ * error would tell. The encoder is used up after this. */
+static int prove(cb_venc *v)
+{
+    const AVCodec *codec = avcodec_find_decoder(v->ctx->codec_id);
+    AVCodecContext *d = codec ? avcodec_alloc_context3(codec) : NULL;
+    AVCodecParameters *par = avcodec_parameters_alloc();
+    AVFrame *want = NULL, *f = av_frame_clone(v->like), *got = av_frame_alloc();
+    int r = d && par && f && got ? download(v->like, &want) : AVERROR(ENOMEM);
+    if (r >= 0)
+        r = avcodec_parameters_from_context(par, v->ctx);
+    if (r >= 0)
+        r = avcodec_parameters_to_context(d, par);
+    if (r >= 0)
+    {
+        d->thread_count = 1; /* or it takes several to give one back */
+        r = avcodec_open2(d, codec, NULL);
+    }
+    bool have = false;
+    for (int i = 0; r >= 0 && !have && i <= MOST_TO_START; i++)
+    {
+        bool end = i == MOST_TO_START;
+        f->pts = i;
+        f->duration = 1;
+        f->pict_type = i ? AV_PICTURE_TYPE_NONE : AV_PICTURE_TYPE_I;
+        r = avcodec_send_frame(v->ctx, end ? NULL : f);
+        if (r < 0)
+            break;
+        r = avcodec_receive_packet(v->ctx, v->pkt);
+        have = r >= 0;
+        if (r == AVERROR(EAGAIN) && !end)
+            r = 0;
+    }
+    if (r >= 0)
+        r = avcodec_send_packet(d, v->pkt);
+    av_packet_unref(v->pkt);
+    if (r >= 0)
+        r = avcodec_send_packet(d, NULL);
+    if (r >= 0)
+        r = avcodec_receive_frame(d, got);
+    if (r >= 0)
+        r = compare(want, got);
+    av_frame_free(&want);
+    av_frame_free(&got);
+    av_frame_free(&f);
+    avcodec_parameters_free(&par);
+    avcodec_free_context(&d);
+    return r;
+}
+
+/* AMD's encoder on Windows reads textures, and VAAPI its own surfaces. If it does that well, once is enough to know in one run of the program. */
+static int open_direct(cb_venc *v, const cb_config *cfg, const candidate *c, int w, int h)
+{
+    static const candidate *good, *bad;
+    const enum AVPixelFormat takes = !strcmp(c->family, "amf") ? AV_PIX_FMT_D3D11 : c->input == IN_VAAPI ? AV_PIX_FMT_VAAPI
+                                                                                                         : AV_PIX_FMT_NONE;
+    if (!v->like || !v->like->hw_frames_ctx || v->like->format != takes || c == bad)
+        return AVERROR(ENOSYS);
+    int64_t t = cb_now_ns();
+    v->direct = true;
+    int r = try_with_less(v, cfg, c, w, h, 0);
+    if (r >= 0 && c != good)
+    {
+        r = prove(v);
+        reset(v);
+        if (r >= 0)
+            r = try_with_less(v, cfg, c, w, h, 0);
+    }
+    if (r >= 0)
+    {
+        good = c;
+        LOGN("%s reads frames in the graphics card's memory; that took %d ms to find out", c->name, (int)((cb_now_ns() - t) / 1000000));
+        return r;
+    }
+    LOGN("%s cannot use frames in the graphics card's memory: %s", c->name, av_err2str(r));
+    reset(v);
+    v->direct = false;
+    bad = c;
+    return r;
 }
 
 /* Tries one candidate, on every GPU if that makes sense. */
@@ -386,25 +581,18 @@ static int open_candidate(cb_venc *v, const cb_config *cfg, const candidate *c, 
     int level = av_log_get_level();
     if (cb_log_level < CB_DEBUG) /* failing is routine while looking around */
         av_log_set_level(AV_LOG_QUIET);
+    if (open_direct(v, cfg, c, w, h) >= 0)
+    {
+        av_log_set_level(level);
+        return 0;
+    }
     for (int d = 0; d < devs; d++)
     {
-        if ((r = try_open(v, cfg, c, w, h, gpu[d])) >= 0)
+        if ((r = try_with_less(v, cfg, c, w, h, gpu[d])) >= 0)
         {
             if (c->input == IN_VAAPI)
                 LOGI("using the GPU at /dev/dri/renderD%d", gpu[d]);
             break;
-        }
-        LOGN("%s does not work here: %s", c->name, av_err2str(r));
-        reset(v);
-        /* Not every encoder takes a bitrate that only memory limits. */
-        cb_config less = *cfg;
-        less.max_mb = 0;
-        less.bitrate_kbps = 100000;
-        if (cfg->max_mb && r != AVERROR_ENCODER_NOT_FOUND && cb_config_video_kbps(cfg) > 100000)
-        {
-            if ((r = try_open(v, &less, c, w, h, gpu[d])) >= 0)
-                break;
-            reset(v);
         }
     }
     av_log_set_level(level);
@@ -431,15 +619,17 @@ static bool wanted(const cb_config *cfg, const candidate *c)
            (!strcmp(cfg->encoder, "auto") || !strcmp(cfg->encoder, c->family));
 }
 
-cb_venc *cb_venc_open(const cb_config *cfg, int w, int h, enum AVPixelFormat format)
+static cb_venc *venc_open(const cb_config *cfg, const AVFrame *like)
 {
+    const int w = like->width, h = like->height;
     cb_venc *v = calloc(1, sizeof *v);
     if (!v || !(v->pkt = av_packet_alloc()))
     {
         free(v);
         return NULL;
     }
-    v->fed = format;
+    v->like = like;
+    v->fed = like->hw_frames_ctx ? AV_PIX_FMT_NV12 : like->format;
     v->opened_w = w;
     v->opened_h = h;
     /* If the recording is the clip, the format that looks best at its size, but
@@ -477,6 +667,14 @@ cb_venc *cb_venc_open(const cb_config *cfg, int w, int h, enum AVPixelFormat for
     return NULL;
 }
 
+cb_venc *cb_venc_open(const cb_config *cfg, const AVFrame *like)
+{
+    cb_venc *v = venc_open(cfg, like);
+    if (v)
+        v->like = NULL;
+    return v;
+}
+
 void cb_venc_free(cb_venc **pv)
 {
     cb_venc *v = *pv;
@@ -502,9 +700,16 @@ const AVCodecContext *cb_venc_ctx(const cb_venc *v)
     return v->ctx;
 }
 
-bool cb_venc_fits(const cb_venc *v, int w, int h)
+bool cb_venc_direct(const cb_venc *v)
 {
-    return w == v->opened_w && h == v->opened_h;
+    return v->direct;
+}
+
+bool cb_venc_fits(const cb_venc *v, const AVFrame *in)
+{
+    return in->width == v->opened_w && in->height == v->opened_h &&
+           (!v->direct || (in->hw_frames_ctx &&
+                           in->hw_frames_ctx->data == v->ctx->hw_frames_ctx->data));
 }
 
 static void free_about(void *opaque, uint8_t *data)
@@ -571,6 +776,8 @@ int cb_venc_encode(cb_venc *v, AVFrame *f, int64_t pts, bool key, cb_ring *ring)
         f->duration = 1;
         f->pict_type = key ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
     }
+    if (!f && lost(v))
+        return 0;
     int r = avcodec_send_frame(v->ctx, f);
     while (r >= 0)
     {

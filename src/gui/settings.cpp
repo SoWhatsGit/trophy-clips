@@ -668,6 +668,12 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     hint->setWordWrap(true);
     f->addRow(QString(), hint);
 #endif
+    m_sounds = new QCheckBox(tr("Play a sound when a clip is saved"));
+    m_sounds->setObjectName("sounds");
+    m_sounds->setChecked(m_cfg.sounds);
+    m_sounds->setToolTip(tr("Two rising notes: the clip is saved. Two falling ones: that did not work. "
+                            "You hear it at the start of the next clip too, but only on the first audio track."));
+    f->addRow(QString(), m_sounds);
     m_login = new QCheckBox(tr("Start recording when I log in"));
     m_login->setObjectName("login");
     m_login->setChecked(startsAtLogin());
@@ -780,6 +786,7 @@ void SettingsDialog::accept()
     c.seconds = m_seconds->value();
     c.fps = m_fps->value();
     c.light = m_light->isChecked();
+    c.sounds = m_sounds->isChecked();
     const bool instant = m_how->currentData() == "copy";
     setText(c.save_codec, (instant ? m_how : m_codec)->currentData().toString());
     setText(c.save_quality, m_quality->currentData().toString());

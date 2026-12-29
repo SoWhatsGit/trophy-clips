@@ -26,5 +26,8 @@ winpthreads, from the mingw-w64 project
   MIT and BSD licences: winpthreads.txt
   Source code: https://www.mingw-w64.org
 
+The two sounds, played with a marimba of the soundfont Fluid R3 by Frank Wen
+  MIT licence: FluidR3.txt
+
 Trophy itself is under the GNU General Public License, version 3 or later:
 ..\LICENSE.txt. Source code: https://github.com/SoWhatsGit/trophy-clips

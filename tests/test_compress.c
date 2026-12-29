@@ -59,7 +59,7 @@ static int record(const cb_config *c, int hole, cb_venc **v, cb_snapshot *s)
     in->colorspace = AVCOL_SPC_RGB;
     in->color_range = AVCOL_RANGE_JPEG;
     int e = av_frame_get_buffer(in, 0);
-    if (!(*v = cb_venc_open(c, W, H, AV_PIX_FMT_BGR0)))
+    if (!(*v = cb_venc_open(c, &(AVFrame){ .width = W, .height = H, .format = AV_PIX_FMT_BGR0 })))
         e = -1;
     for (int n = 0; e >= 0 && n < c->fps * c->seconds; n++)
     {

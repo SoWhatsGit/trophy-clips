@@ -31,8 +31,9 @@ if(WIN32)
   set(OS_LIBS avrt advapi32 wevtapi)
   set(OS_DEFS _WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A00000B __USE_MINGW_ANSI_STDIO=1)
   set(PLATFORM_SOURCES src/platform/windows/capture.c src/platform/windows/video.c src/platform/windows/picture.c
-    src/platform/windows/audio.c src/platform/windows/shortcut.c src/platform/windows/focus.c)
-  set(PLATFORM_LIBS d3d11 d3dcompiler_47 dxgi dxguid ole32 uuid mmdevapi user32 gdi32 version dwmapi)
+    src/platform/windows/audio.c src/platform/windows/shortcut.c src/platform/windows/focus.c
+    src/platform/windows/sound.c src/platform/windows/card.c)
+  set(PLATFORM_LIBS d3d11 d3dcompiler_47 dxgi dxguid ole32 uuid mmdevapi user32 gdi32 version dwmapi winmm)
 else()
   set(OS_SOURCES src/core/os_common.c src/core/diary.c src/core/os_posix.c src/core/ipc_posix.c)
   set(OS_LIBS Threads::Threads)
@@ -40,7 +41,7 @@ else()
   set(PLATFORM_SOURCES src/platform/linux/capture.c src/platform/linux/pw_audio.c
     src/platform/linux/pw_video.c src/platform/linux/portal.c src/platform/linux/shortcut.c
     src/platform/linux/kms.c src/platform/linux/nv12.c src/platform/linux/reader.c src/platform/linux/focus.c
-    src/platform/linux/white.c)
+    src/platform/linux/white.c src/platform/linux/sound.c src/platform/linux/card.c)
   pkg_check_modules(PW REQUIRED IMPORTED_TARGET libpipewire-0.3)
   pkg_search_module(SDBUS REQUIRED IMPORTED_TARGET libsystemd libelogind basu)
   pkg_check_modules(GPU REQUIRED IMPORTED_TARGET libdrm gbm egl glesv2 xcb xcb-randr wayland-client)
@@ -59,9 +60,20 @@ else()
   set(PLATFORM_LIBS PkgConfig::PW PkgConfig::SDBUS PkgConfig::GPU)
 endif()
 
+# The sounds, as C, so that there is no file to look for
+set(SOUNDS "")
+foreach(SOUND saved failed)
+  file(READ data/sounds/${SOUND}.wav HEX HEX)
+  string(REGEX REPLACE "(................................)" "\\1\n" HEX "${HEX}")
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," HEX "${HEX}")
+  string(APPEND SOUNDS "static const unsigned char ${SOUND}_wav[] = {\n${HEX}};\n")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS data/sounds/${SOUND}.wav)
+endforeach()
+file(CONFIGURE OUTPUT sounds.h CONTENT "${SOUNDS}" @ONLY)
+
 add_library(clipcore STATIC
   ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/name.c src/core/park.c src/core/pool.c src/core/ring.c src/core/trial.c src/core/venc.c
-  src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c src/core/health.c
+  src/platform/sound.c src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c src/core/health.c
   ${PLATFORM_SOURCES})
 target_include_directories(clipcore PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(clipcore PUBLIC ${OS_DEFS} TROPHY_VERSION="${PROJECT_VERSION}")
@@ -108,6 +120,9 @@ if(WIN32)
   endforeach()
 endif()
 install(TARGETS trophy-clips)
+if(NOT WIN32 AND NOT TROPHY_PACKAGE STREQUAL "DEB") # which has it in packaging/linux/copyright
+  install(FILES data/licenses/FluidR3.txt DESTINATION share/licenses/trophy-clips)
+endif()
 if(NOT WIN32)
   # Reads the screen for the recorder; needs `setcap cap_sys_admin+ep` for that.
   pkg_check_modules(DRM REQUIRED IMPORTED_TARGET libdrm)
@@ -139,7 +154,7 @@ if(TROPHY_GUI)
     if(WIN32)
       configure_file(data/licenses/THIRD-PARTY.txt.in THIRD-PARTY.txt @ONLY NEWLINE_STYLE CRLF)
       install(FILES ${CMAKE_CURRENT_BINARY_DIR}/THIRD-PARTY.txt data/licenses/LGPL-3.0.txt
-        data/licenses/LLVM.txt data/licenses/winpthreads.txt DESTINATION licenses)
+        data/licenses/LLVM.txt data/licenses/winpthreads.txt data/licenses/FluidR3.txt DESTINATION licenses)
     endif()
     if(NOT WIN32)
       install(FILES data/trophy-clips.desktop DESTINATION share/applications)

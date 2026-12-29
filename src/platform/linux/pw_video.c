@@ -330,7 +330,7 @@ cb_pw_video *cb_pw_video_start(struct pw_core *core, const cb_config *cfg, cb_re
     v->cfg = cfg;
     char gpu[64];
     if (desktop_gpu(gpu, sizeof gpu))
-        v->reader = cb_reader_open(gpu, rec);
+        v->reader = cb_reader_open(gpu, rec, cfg->direct);
     v->loop = pw_context_get_main_loop(pw_core_get_context(core));
     if (v->reader && !(v->timer = pw_loop_add_timer(v->loop, on_timer, v)))
         cb_reader_free(&v->reader);

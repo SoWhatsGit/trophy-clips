@@ -78,6 +78,13 @@ static const char source[] =
     "  if (y < size.y) return float4(luma(x, y), luma(x + 1, y), luma(x + 2, y), luma(x + 3, y));\n"
     "  y = (y - size.y) * 2;\n"
     "  return float4(chroma(x, y), chroma(x + 2, y));\n"
+    "}\n"
+    /* The same for textures that are NV12 themselves. */
+    "float4 card_luma(float4 pos : SV_Position) : SV_Target {\n"
+    "  return luma(int(pos.x), int(pos.y));\n"
+    "}\n"
+    "float4 card_chroma(float4 pos : SV_Position) : SV_Target {\n"
+    "  return float4(chroma(int(pos.x) * 2, int(pos.y) * 2), 0.0, 1.0);\n"
     "}\n";
 
 enum
@@ -87,6 +94,8 @@ enum
     HDR,
     CURSOR,
     NV12,
+    CARD_LUMA,
+    CARD_CHROMA,
     N_SHADERS
 };
 
@@ -113,7 +122,7 @@ struct cb_picture
 
 static HRESULT compile(int i, ID3DBlob **code)
 {
-    static const char *const names[N_SHADERS] = { "everything", "turn", "hdr", "cursor", "nv12" };
+    static const char *const names[N_SHADERS] = { "everything", "turn", "hdr", "cursor", "nv12", "card_luma", "card_chroma" };
     /* Kept, as the screen may change its mode often. Only one thread comes here. */
     static ID3DBlob *known[N_SHADERS];
     ID3DBlob *err = NULL;
@@ -216,14 +225,14 @@ HRESULT cb_picture_open(cb_picture **pp, ID3D11Device *dev, int w, int h, DXGI_M
     return r;
 }
 
-static void draw(cb_picture *p, int shader, const surface *to, ID3D11ShaderResourceView *a,
+static void draw(cb_picture *p, int shader, ID3D11RenderTargetView *to, ID3D11ShaderResourceView *a,
                  ID3D11ShaderResourceView *b, D3D11_RECT area)
 {
     ID3D11ShaderResourceView *in[2] = { a, b };
     D3D11_VIEWPORT vp = { (float)area.left, (float)area.top, (float)(area.right - area.left), (float)(area.bottom - area.top), 0, 1 };
     ID3D11DeviceContext_UpdateSubresource(p->ctx, (ID3D11Resource *)p->buffer, 0, NULL, &p->c, 0, 0);
     /* First what is drawn on: a texture still drawn on cannot be read from. */
-    ID3D11DeviceContext_OMSetRenderTargets(p->ctx, 1, &to->out, NULL);
+    ID3D11DeviceContext_OMSetRenderTargets(p->ctx, 1, &to, NULL);
     ID3D11DeviceContext_RSSetViewports(p->ctx, 1, &vp);
     ID3D11DeviceContext_IASetPrimitiveTopology(p->ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     ID3D11DeviceContext_VSSetShader(p->ctx, p->vs, NULL, 0);
@@ -246,7 +255,7 @@ HRESULT cb_picture_take(cb_picture *p, ID3D11Texture2D *tex)
     ID3D11ShaderResourceView *in = NULL;
     HRESULT r = ID3D11Device_CreateShaderResourceView(p->dev, (ID3D11Resource *)tex, NULL, &in);
     if (SUCCEEDED(r))
-        draw(p, p->c.white > 0 ? HDR : TURN, &p->picture, in, NULL, (D3D11_RECT){ 0, 0, p->c.w, p->c.h });
+        draw(p, p->c.white > 0 ? HDR : TURN, p->picture.out, in, NULL, (D3D11_RECT){ 0, 0, p->c.w, p->c.h });
     RELEASE(in);
     return r;
 }
@@ -294,8 +303,9 @@ HRESULT cb_picture_shape(cb_picture *p, const DXGI_OUTDUPL_POINTER_SHAPE_INFO *s
     return S_OK;
 }
 
-HRESULT cb_picture_fetch(cb_picture *p, bool cursor, int x, int y, uint8_t **px, int *stride, int *w,
-                         int *h)
+/* luma and chroma, or neither: then both go to p->nv12. */
+static void draw_nv12(cb_picture *p, bool cursor, int x, int y, ID3D11RenderTargetView *luma,
+                      ID3D11RenderTargetView *chroma)
 {
     ID3D11Resource *picture = (ID3D11Resource *)p->picture.tex, *under = (ID3D11Resource *)p->under.tex;
     /* the part of the cursor that lies on the screen */
@@ -307,14 +317,42 @@ HRESULT cb_picture_fetch(cb_picture *p, bool cursor, int x, int y, uint8_t **px,
         ID3D11DeviceContext_CopySubresourceRegion(p->ctx, under, 0, (UINT)(a.left - x), (UINT)(a.top - y), 0, picture, 0, &box);
         p->c.x = x;
         p->c.y = y;
-        draw(p, CURSOR, &p->picture, p->shape.in, p->under.in, a);
+        draw(p, CURSOR, p->picture.out, p->shape.in, p->under.in, a);
     }
-    draw(p, NV12, &p->nv12, p->picture.in, NULL, (D3D11_RECT){ 0, 0, (p->c.w + 3) / 4, p->c.h + (p->c.h + 1) / 2 });
+    if (luma)
+    {
+        draw(p, CARD_LUMA, luma, p->picture.in, NULL, (D3D11_RECT){ 0, 0, p->c.w, p->c.h });
+        draw(p, CARD_CHROMA, chroma, p->picture.in, NULL, (D3D11_RECT){ 0, 0, p->c.w / 2, p->c.h / 2 });
+    }
+    else
+    {
+        draw(p, NV12, p->nv12.out, p->picture.in, NULL, (D3D11_RECT){ 0, 0, (p->c.w + 3) / 4, p->c.h + (p->c.h + 1) / 2 });
+    }
     if (cursor) /* the picture may be needed again */
     {
         D3D11_BOX box = { (UINT)(a.left - x), (UINT)(a.top - y), 0, (UINT)(a.right - x), (UINT)(a.bottom - y), 1 };
         ID3D11DeviceContext_CopySubresourceRegion(p->ctx, picture, 0, (UINT)a.left, (UINT)a.top, 0, under, 0, &box);
     }
+}
+
+void cb_picture_draw(cb_picture *p, bool cursor, int x, int y, ID3D11RenderTargetView *luma,
+                     ID3D11RenderTargetView *chroma)
+{
+    draw_nv12(p, cursor, x, y, luma, chroma);
+    ID3D11DeviceContext_OMSetRenderTargets(p->ctx, 0, NULL, NULL); /* others are to read it */
+    ID3D11DeviceContext_Flush(p->ctx);                             /* nobody waits for it here, so it would lie around */
+}
+
+void cb_picture_size(const cb_picture *p, int *w, int *h)
+{
+    *w = p->c.w;
+    *h = p->c.h;
+}
+
+HRESULT cb_picture_fetch(cb_picture *p, bool cursor, int x, int y, uint8_t **px, int *stride, int *w,
+                         int *h)
+{
+    draw_nv12(p, cursor, x, y, NULL, NULL);
     ID3D11DeviceContext_CopyResource(p->ctx, (ID3D11Resource *)p->read, (ID3D11Resource *)p->nv12.tex);
     D3D11_MAPPED_SUBRESOURCE m;
     HRESULT r = ID3D11DeviceContext_Map(p->ctx, (ID3D11Resource *)p->read, 0, D3D11_MAP_READ, 0, &m);

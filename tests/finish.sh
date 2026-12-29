@@ -15,6 +15,7 @@ encoder = software
 codec = h264
 light = 1
 shortcut = none
+sounds = 0
 save_codec = h264
 save_effort = slow
 save_quality = high

@@ -151,7 +151,7 @@ private:
     QComboBox *m_folders;
     QLabel *m_example;
     ShortcutEdit *m_keys;
-    QCheckBox *m_login, *m_light;
+    QCheckBox *m_login, *m_light, *m_sounds;
     QSpinBox *m_seconds, *m_fps, *m_limit, *m_memory, *m_queue;
     QRadioButton *m_multi, *m_single;
     QWidget *m_tracks;

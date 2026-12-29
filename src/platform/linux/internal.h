@@ -37,6 +37,9 @@ cb_pw_video *cb_pw_video_start(struct pw_core *core, const cb_config *cfg, cb_re
                                uint32_t node, const char *target);
 void cb_pw_video_stop(cb_pw_video **v);
 
+/* --- sound.c --- */
+#define CB_SOUND_NODE "trophy-clips.sound" /* its name in PipeWire */
+
 /* --- pw_audio.c --- call with the loop locked */
 typedef struct cb_pw_audio cb_pw_audio;
 /* rec == NULL only watches applications, without recording. */

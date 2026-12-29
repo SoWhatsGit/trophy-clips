@@ -8,6 +8,7 @@
 #include "core/venc.h"
 #include "platform/capture.h"
 #include "platform/shortcut.h"
+#include "platform/sound.h"
 
 #include <getopt.h>
 #include <libavutil/log.h>
@@ -57,6 +58,8 @@ static const char usage[] =
     "  --nvidia cuda|d3d11|try   Windows, with an NVIDIA card: how it gets the frames. The\n"
     "                            second is new and may cost games less. The third\n"
     "                            takes turns and measures games (cuda)\n"
+    "  --direct 0|1              with an AMD card, or Intel's on Linux: frames stay in its\n"
+    "                            memory on the way to the encoder, if that works (1)\n"
     "  --fps N                   frame rate (60)\n"
     "  --bitrate KBPS            video bitrate in memory (40000)\n"
     "  --light 0|1               without a GPU that can record: take a third less of the\n"
@@ -84,6 +87,9 @@ static const char usage[] =
     "                            nothing fits yet (0: automatic)\n"
     "  --save_mb N               never write a clip larger than this (0: no limit)\n"
     "  --shortcut KEYS           keys that save a clip, or none (Alt+F10)\n"
+    "  --sounds 0|1              play a short sound when a clip has been saved, and another if\n"
+    "                            that failed. It can be heard in the clip after it, in the\n"
+    "                            mix (1)\n"
     "  --discard 0|1             empty the buffer after saving it (1); the next clip then\n"
     "                            goes on with the very next frame\n"
     "  --dir PATH                where clips go (~/Videos/Clips)\n"
@@ -111,6 +117,7 @@ static const struct option options[] = {
     { "codec", 1, 0, 's' },
     { "encoder", 1, 0, 's' },
     { "nvidia", 1, 0, 's' },
+    { "direct", 1, 0, 's' },
     { "fps", 1, 0, 's' },
     { "bitrate", 1, 0, 's' },
     { "light", 1, 0, 's' },
@@ -126,6 +133,7 @@ static const struct option options[] = {
     { "save_passes", 1, 0, 's' },
     { "save_mb", 1, 0, 's' },
     { "discard", 1, 0, 's' },
+    { "sounds", 1, 0, 's' },
     { "name", 1, 0, 's' },
     { "game_folders", 1, 0, 's' },
     { "pw_target", 1, 0, 's' },
@@ -212,6 +220,8 @@ typedef struct
     cb_capture *cap;
     cb_shortcut *keys;
     bool quit, leave;
+    bool trouble; /* a clip cannot be written, and somebody was told */
+    int failed;   /* clips; likewise */
 } app;
 
 static int save(app *a, cb_save_opts *o, const char *who, char *err, size_t n)
@@ -231,7 +241,21 @@ static int save(app *a, cb_save_opts *o, const char *who, char *err, size_t n)
             LOGN("no game is in front; the clip is named after the one left %.1f s ago", (double)ago / 1e9);
     }
     cb_pool_free(&games);
-    return cb_recorder_save(a->rec, o, err, n);
+    const int id = cb_recorder_save(a->rec, o, err, n);
+    if (a->cfg->sounds)
+        cb_sound_play(id < 0 ? CB_SOUND_FAILED : CB_SOUND_SAVED);
+    return id;
+}
+
+/* Clips that were taken, but then went wrong: the last chance to do something about it, such as making room. */
+static void tell_of_trouble(app *a)
+{
+    cb_finishing s;
+    cb_recorder_finishing(a->rec, &s);
+    if (a->cfg->sounds && ((*s.trouble && !a->trouble) || (s.failed > a->failed && !a->trouble)))
+        cb_sound_play(CB_SOUND_FAILED);
+    a->trouble = *s.trouble;
+    a->failed = s.failed;
 }
 
 static void on_request(void *ud, const char *req, char *reply, size_t n)
@@ -612,6 +636,7 @@ static int cmd_run(int argc, char **argv)
         }
         if (ev & CB_EV_SAVE)
             save(&a, &(cb_save_opts){ 0 }, "the shortcut", out, sizeof out);
+        tell_of_trouble(&a);
 #ifdef _WIN32
         if (trying)
             trial_step(&t);
@@ -623,6 +648,7 @@ static int cmd_run(int argc, char **argv)
 #endif
     bool failed = cb_recorder_failed(a.rec);
     cb_shortcut_stop(&a.keys);
+    cb_sound_stop();
     cb_capture_stop(&cap);
     cb_health_stop(&health);
     cb_recorder_close(a.rec);
