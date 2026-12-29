@@ -60,7 +60,7 @@ else()
 endif()
 
 add_library(clipcore STATIC
-  ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/name.c src/core/pool.c src/core/ring.c src/core/trial.c src/core/venc.c
+  ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/name.c src/core/park.c src/core/pool.c src/core/ring.c src/core/trial.c src/core/venc.c
   src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c src/core/health.c
   ${PLATFORM_SOURCES})
 target_include_directories(clipcore PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
@@ -213,7 +213,10 @@ target_link_libraries(test_seam PRIVATE clipcore)
 add_test(NAME seam COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software save_codec=copy)
 add_test(NAME seam_compressed COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software
          save_codec=h264 save_effort=fast)
-set_tests_properties(seam seam_compressed PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
+# The same, but there is no memory for the second while it waits.
+add_test(NAME seam_parked COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software
+         save_codec=h264 save_effort=fast queue_mb=1)
+set_tests_properties(seam seam_compressed seam_parked PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
 
 # Run by hand, with tests/stress.sh.
 add_executable(squeeze tests/squeeze.c ${MANIFEST})

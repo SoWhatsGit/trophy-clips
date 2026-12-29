@@ -11,17 +11,14 @@ saved in a row must fit together. Decide open questions by that.
 
 Take out what is done.
 
-1. Recording stalls: four times on 28 December 2026 (7950X3D, RX 9070, 1440p120) the recorder stood still
-   for a good second and dropped 10 to 32 frames, three times just as a clip was finished. Giving
-   back 5 GB of memory is not the reason by itself (5 ms in a test outside of Trophy). Since 0.1.4 the log
-   says what took long ("fell behind").
-2. Waiting clips stay in memory, up to 8 with up to `max_mb` each, and nothing looks at the sum: 34 GB
-   with 8 of them, and 4 GB of the system's memory in swap. The mouse felt off in Quake Champions with 7 or
-   8 waiting, not with 2 or 3. Planned for v0.2.0: the recording of a waiting clip goes to a file on the
-   drive, and is deleted when the clip is done or Trophy starts again. Not in `/tmp`, which is memory on many
-   Linux systems, but in the cache folder or next to the clips. Spare the SSD (the user's
-   wish): only clips that really wait, and only when memory gets short, as each may be some GB. Also: record no more than `cb_config_plenty_kbps`. The other possible cause is dealt with in 0.1.4 (`spare_part`), but not tried
-   with a game: measure the worst 1% of a thread like a game's main one, as averages do not show it.
+1. Recording stalls. An evening on Windows (0.1.5, 28 December 2026, 7950X3D, RX 9070 XT, 1440p120, AMF) lost
+   4394 frames in 2.5 hours, a third of them while no clip was being saved, and without a word in the diary: the encoder
+   took 30 to 110 ms for a frame, a few times 770 to 930, and only 6 frames could wait for it. Since then half a
+   second can (`q_most` in `recorder.c`), and it is logged. See with the next diary whether that is enough. With frames in
+   the card's memory (VAAPI) it is still 6: try more there.
+2. The mouse felt off in Quake Champions with 7 or 8 clips waiting, not with 2 or 3. Clips that wait no longer fill
+   the memory (`park.c`; it was 34 GB, and 21.5 on that evening), and `spare_part` came with 0.1.4. Not tried
+   with a game yet: measure the worst 1% of a thread like a game's main one, as averages do not show it.
 3. The NVIDIA test version, `trophy-clips-setup-VERSION-nvidia-test.exe`: it hands frames to NVENC
    through Direct3D 11 every other time it starts, not CUDA (see "On a busy NVIDIA GPU" below), and
    measures games meanwhile. The people who get it are not technical and cannot be asked to test
@@ -32,10 +29,9 @@ Take out what is done.
      the window. Just play them: that the mix has them too is fine (decided), and no other track does.
    * Frames stay on the graphics card all the way to the encoder, no copy to memory and back. Then
      measure again, also a game's average and worst 1% of frames with Trophy off and on.
-   * "Trim and share": a video dragged from the file manager onto the window opens, instead of having to
-     browse for it.
 5. While Trophy finishes clips after "stop", it answers nobody: `trophy-clips status` hangs and the window
    looks stuck, for minutes with several clips. It should go on answering, and the window say what it waits for.
+   Or it stops at once, as clips are safe on the drive now and `trophy-clips finish` goes on with them.
 6. Later, wished for by the user:
    * macOS, perhaps v0.3.0, rather sooner than later: ScreenCaptureKit for the screen and the sound of
      programs, VideoToolbox to encode. Building it needs a Mac or a cloud one.
@@ -82,6 +78,9 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   take longer, a faster preset, chosen before it starts, never fewer pictures or pixels. The
   size limit wins over the time. If the fastest preset is too slow, it takes what it takes.
 * Clips are compressed right when they are saved, never put off until the game ends.
+* Every saved clip is on the drive until it is done (`park.c`), to survive a power cut, a crash or being killed; opening
+  Trophy goes on with them at once (`trophy-clips finish`, `finishOld`). That comes before sparing the SSD. `queue_mb`
+  only decides how many of them are in memory as well.
 * Clips are H.265 by default, both ways: Premiere Pro cannot open AV1, and H.264 is
   larger. AV1 is a choice.
 * Clips are named after games only, never a browser or other programs. A game is what
@@ -183,6 +182,8 @@ it would tear apart are between `clang-format off` and `on`.
   bright white is, over Wayland. Layers whose plane has a colour pipeline are not dark: there
   the graphics card does it. Never seen running yet: that case, and HDR with a brightness.
 * `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte.
+* "Failed setup for format d3d11: hwaccel initialisation returned error" comes once for each decoder on Windows and
+  means nothing: decoding on the graphics card works after it.
 * A GPU decoder may fail at any picture; every use must be able to go on with
   the processor without losing or repeating one (`src/core/decoder.h`).
 * On a busy NVIDIA GPU a program that uses CUDA, as NVENC does through FFmpeg, costs the
@@ -219,6 +220,7 @@ it would tear apart are between `clang-format off` and `on`.
 * `report.cpp` makes tables of the lines "clip N: ..." (`recorder.c`, `compress.c`) and "memory: ", "work: "
   (`health.c`): change both, and the test `report` in `test_gui.cpp`.
 * Tests must not write the user's diary: give them their own `XDG_STATE_HOME`, which has to be absolute.
+  Nor finish the user's clips: their own `XDG_CACHE_HOME` too.
 * A crash in a report on Windows is "trophy-clips.exe+0x1234": look it up with the files that `build.sh` keeps in
   `build-win/symbols-VERSION`.
 

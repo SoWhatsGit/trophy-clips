@@ -6,6 +6,7 @@
 #include "core/hotkey.h"
 #include "core/name.h"
 #include "core/os.h"
+#include "core/park.h"
 #include "core/ring.h"
 #include "core/trial.h"
 #include "core/venc.h"
@@ -58,6 +59,134 @@ static void fill(cb_ring *r, int seconds, int size)
             push(r, 1, (f * 5 + a) * 960, 48000, true, 10);
         push(r, 0, f, 10, f % 10 == 0, size);
     }
+}
+
+static int wrong_bytes(const cb_snapshot *s)
+{
+    int wrong = 0;
+    for (int i = 0; i < s->n; i++)
+        for (int k = 0; k < s->pkts[i]->size + AV_INPUT_BUFFER_PADDING_SIZE; k++)
+            wrong += s->pkts[i]->data[k] != (k < s->pkts[i]->size ? (uint8_t)(i * 31 + k * 7 + k / 251) : 0);
+    return wrong;
+}
+
+static void free_context(void *opaque, uint8_t *data)
+{
+    AVCodecContext *x = (AVCodecContext *)data;
+    avcodec_free_context(&x);
+}
+
+/* Clips on the drive come back as they were, also after Trophy ended, and also in part. */
+static void test_park(void)
+{
+    cb_snapshot s, back;
+    cb_clip_about a = { .name = "Some Game \xc3\xbc", .folder = "Some Game", .max_bytes = 25000000, .n_st = 2 }, b;
+    atomic_bool stop = true;
+    cb_park *park = NULL;
+    char path[4][1200];
+#ifdef _WIN32
+    _putenv_s("TROPHY_HOME", "test_park.tmp");
+#else
+    setenv("XDG_CACHE_HOME", "test_park.tmp", 1);
+#endif
+    AVCodecContext *v = avcodec_alloc_context3(NULL), *sound = avcodec_alloc_context3(NULL);
+    v->codec_type = AVMEDIA_TYPE_VIDEO;
+    v->codec_id = AV_CODEC_ID_HEVC;
+    v->width = 2560;
+    v->height = 1440;
+    v->pix_fmt = AV_PIX_FMT_NV12;
+    v->colorspace = AVCOL_SPC_BT709;
+    v->framerate = (AVRational){ 10, 1 };
+    v->time_base = (AVRational){ 1, 10 };
+    v->extradata = av_mallocz(5 + AV_INPUT_BUFFER_PADDING_SIZE);
+    memcpy(v->extradata, "extra", v->extradata_size = 5);
+    sound->codec_type = AVMEDIA_TYPE_AUDIO;
+    sound->codec_id = AV_CODEC_ID_AAC;
+    sound->sample_fmt = AV_SAMPLE_FMT_FLTP;
+    sound->sample_rate = 48000;
+    sound->time_base = (AVRational){ 1, 48000 };
+    av_channel_layout_default(&sound->ch_layout, 2);
+    a.st[0].title = "video";
+    a.st[1] = (cb_mux_stream){ sound, "mix" };
+    AVBufferRef *about = av_buffer_create((uint8_t *)v, sizeof *v, free_context, NULL, AV_BUFFER_FLAG_READONLY);
+
+    cb_ring *r = cb_ring_new(60 * 1000000, 1 << 30);
+    fill(r, 20, 100000); /* more than one piece */
+    CHECK(cb_ring_snapshot(r, 60 * 1000000, CB_RING_ALL, &s) == 0);
+    cb_ring_free(&r);
+    int64_t bytes = 0;
+    for (int i = 0; i < s.n; i++)
+    {
+        AVPacket *p = s.pkts[i];
+        CHECK(av_packet_make_writable(p) == 0);
+        for (int k = 0; k < p->size; k++)
+            p->data[k] = (uint8_t)(i * 31 + k * 7 + k / 251);
+        memset(p->data + p->size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+        if (!p->stream_index)
+            p->opaque_ref = av_buffer_ref(about);
+        bytes += p->size;
+    }
+    av_buffer_unref(&about);
+    CHECK(bytes > 10 << 20);
+
+    /* `dir` is a file: only the cache folder is left */
+    CHECK(cb_park_write(&s, &a, "test_core.nowhere", &stop, &park) == AVERROR_EXIT && !park);
+    CHECK(cb_park_find("test_core.nowhere", path, 4) == 0);
+    stop = false;
+    CHECK(cb_park_write(&s, &a, "test_core.nowhere", &stop, &park) == 0 && park);
+    if (!park)
+        return;
+    cb_park_let_go(&s);
+    CHECK(!s.pkts[0]->buf && cb_park_read(&s, park) == 0 && wrong_bytes(&s) == 0);
+
+    /* Trophy ends, and starts again */
+    cb_park_leave(&park);
+    CHECK(cb_park_find("test_core.nowhere", path, 4) == 1);
+    CHECK(cb_park_open(path[0], &back, &b, &park) == 0);
+    CHECK(!strcmp(b.name, a.name) && !strcmp(b.folder, a.folder) && b.max_bytes == a.max_bytes && b.n_st == 2);
+    CHECK(!strcmp(b.st[1].title, "mix") && b.st[1].enc->sample_rate == 48000 && b.st[1].enc->ch_layout.nb_channels == 2);
+    CHECK(back.n == s.n && back.start == s.start && back.end_us == s.end_us);
+    const AVCodecContext *x = cb_snapshot_enc(&back);
+    CHECK(x && x->width == 2560 && x->codec_id == AV_CODEC_ID_HEVC && x->pix_fmt == AV_PIX_FMT_NV12 && x->framerate.num == 10);
+    CHECK(x && x->extradata_size == 5 && !memcmp(x->extradata, "extra", 5));
+    CHECK(cb_park_try(park) == 0 && cb_park_read(&back, park) == 0 && wrong_bytes(&back) == 0);
+    int differ = 0;
+    for (int i = 0; i < s.n; i++)
+        differ += s.pkts[i]->pts != back.pkts[i]->pts || s.pkts[i]->flags != back.pkts[i]->flags ||
+                  s.pkts[i]->stream_index != back.pkts[i]->stream_index || s.pkts[i]->duration != back.pkts[i]->duration;
+    CHECK(differ == 0);
+    cb_snapshot_free(&back);
+    cb_park_leave(&park);
+
+    /* the power went off while it was written: what is there counts */
+    FILE *f = fopen(path[0], "rb");
+    char *all = malloc((size_t)bytes);
+    size_t half = f && all ? fread(all, 1, (size_t)bytes / 2, f) : 0;
+    if (f)
+        fclose(f);
+    remove(path[0]);
+    CHECK((f = fopen(path[0], "wb")) && fwrite(all, 1, half, f) == half);
+    if (f)
+        fclose(f);
+    CHECK(cb_park_open(path[0], &back, &b, &park) == 0);
+    CHECK(cb_park_try(park) == 1 && cb_park_read(&back, park) == 0);
+    CHECK(back.n > s.n / 3 && back.n < s.n * 2 / 3 && wrong_bytes(&back) == 0);
+    cb_snapshot_free(&back);
+    cb_park_leave(&park);
+    /* or right at the beginning: gone */
+    CHECK((f = fopen(path[0], "wb")) && fwrite(all, 1, 1000, f) == 1000);
+    if (f)
+        fclose(f);
+    CHECK(cb_park_open(path[0], &back, &b, &park) == AVERROR_INVALIDDATA && !cb_exists(path[0]));
+    free(all);
+    cb_snapshot_free(&s);
+    avcodec_free_context(&sound);
+
+    cb_config c;
+    cb_config_defaults(&c);
+    CHECK(cb_config_queue_mb(&c, 64LL << 30) == 8192 && cb_config_queue_mb(&c, 2LL << 30) == 512);
+    c.queue_mb = 100;
+    CHECK(cb_config_queue_mb(&c, 64LL << 30) == 100);
 }
 
 static void test_ring(void)
@@ -390,6 +519,12 @@ static void test_name(void)
     static const char *const bad[] = { "", "a/b", "a\\b", "{}", "{titel}", "{date", "x{" };
     char err[256], out[121], small[8];
     cb_focus none = { "", "" }, tf = { "hl2", "Team Fortress 2" };
+    /* The game that was just left names the clip, if it is in there and nothing else is a game. */
+    cb_focus now = none, cs = { "cs2", "Counter-Strike 2" };
+    CHECK(!cb_focus_linger(&now, &none, 0, 60) && !*now.game);
+    CHECK(!cb_focus_linger(&now, &tf, 31 * CB_NS, 60) && !cb_focus_linger(&now, &tf, 12 * CB_NS, 10) && !*now.game);
+    CHECK(cb_focus_linger(&now, &tf, 5 * CB_NS, 10) && !strcmp(now.game, "Team Fortress 2") && !strcmp(now.app, "hl2"));
+    CHECK(!cb_focus_linger(&cs, &tf, CB_NS, 60) && !strcmp(cs.app, "cs2"));
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
         CHECK(cb_name_check(bad[i], err, sizeof err) == -1);
     CHECK(cb_name_check("{title} {date}_{time}", err, sizeof err) == 0);
@@ -787,6 +922,7 @@ int main(int argc, char **argv)
     test_hotkey();
     test_name();
     test_ring();
+    test_park();
     test_holes();
     test_config();
     test_pool();

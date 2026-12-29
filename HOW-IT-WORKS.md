@@ -27,7 +27,8 @@ flowchart LR
     class H done
 ```
 
-Nothing is written to your drive until you save. How long the memory reaches back is up to you
+Nothing is written to your drive until you save. For how much memory that takes, see
+[the README](README.md#why-is-it-using-so-much-memory). How long the memory reaches back is up to you
 ("Clip length").
 
 ## 1. Recording
@@ -79,6 +80,8 @@ of its own for encoding video.
   H.265 where the card has it, because then the recording is the clip.
 * **The mix** is track 1, since most players only play the first one. It is everything you hear
   and the microphone.
+* **When the graphics card is busy**, frames wait for the encoder: half a second of them, and at most 256 MB. Only
+  what does not fit is left out. (With VAAPI, which AMD and Intel use on Linux, 6 frames.)
 * **Another resolution.** If a game changes the screen's, an encoder for the new size takes over.
   A clip from around then becomes two files, with nothing lost in between.
 
@@ -97,8 +100,9 @@ flowchart TD
     C --> D{"Are 8 clips<br/>waiting already?"}
     D -->|"yes"| X
     D -->|"no"| E["Take everything<br/>before the cut<br/>out of the memory"]
-    E --> F["Name it after<br/>the game in front"]
+    E --> F["Name it after the game in<br/>front, or the one left up<br/>to 30 seconds ago"]
     F --> G[/"Line of waiting clips"/]
+    G --- S[("A copy on your drive<br/>until the clip is done")]
     G -->|"one at a time"| H["Save it: Instant or Efficient"]
     C -.->|"meanwhile"| R["Recording goes on"]
 
@@ -115,7 +119,15 @@ flowchart TD
   this clip, everything from it on to the next. Sound is cut at the same time, to the sample.
 * If the cut does not work out in time, the two clips overlap instead. Losing footage between them
   would be worse.
-* Waiting clips stay in memory until it is their turn, so many long ones need a lot of it.
+* **The copy on the drive** is what was recorded, not compressed again. It is written 3 seconds after you save,
+  if the clip is not done by then, at 500 MB a second at most, and deleted when the clip is done. If the power goes
+  off, Trophy crashes or the computer is turned off, the next start finds it and goes on, whether you record then
+  or not. Every piece has a checksum: if the last ones did not get onto the drive, the clip is a little shorter.
+* **Memory.** Clips that wait are kept in memory too while there is room, by default an eighth of the computer's.
+  Beyond that the last ones in the line are only on the drive, and are read back when it is their turn.
+* **Does that wear out an SSD?** Hardly: 16 clips of an evening at 1440p and 120 fps, almost lossless, were 59 GB, and
+  common drives of 1 TB are made for 600,000 GB. With normal settings a clip of a minute is 0.3 GB.
+* A clip that made Trophy end twice while it was compressed is saved as it was recorded.
 * With `discard = 0` nothing is taken out, so clips may show the same moment twice.
 
 </details>

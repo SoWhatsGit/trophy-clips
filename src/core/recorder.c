@@ -4,6 +4,7 @@
 #include "core/compress.h"
 #include "core/mux.h"
 #include "core/os.h"
+#include "core/park.h"
 #include "core/venc.h"
 
 #include <errno.h>
@@ -12,7 +13,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define QUEUE 6
+/* Frames that wait for the encoder. Drivers stop for 50 to 100 ms now and then while a game
+ * keeps the graphics card busy, so half a second should fit, but not in the card's own memory. */
+#define QUEUE 120
+#define QUEUE_LEAST 6
+#define QUEUE_BYTES (256 << 20)
 /* Screens are only captured when they change. If no frame shows up this long
  * after one was due, the previous one is encoded again. Being late is
  * harmless, as nobody watches live. */
@@ -32,7 +37,9 @@ typedef struct
     bool fresh; /* the first one for next_venc */
 } qitem;
 
-#define JOBS 8
+#define JOBS 16
+#define MOST_WAITING 8      /* not counting those from before */
+#define SOON_NS (3 * CB_NS) /* a clip that is done by then is not written to the drive first */
 
 typedef struct
 {
@@ -41,8 +48,13 @@ typedef struct
     cb_snapshot snap;
     int64_t bytes, asked; /* recorded; when it was asked for */
     int64_t max_bytes;
-    char name[121], folder[65]; /* short enough for Windows, which counts whole paths */
+    cb_clip_about about; /* its name and tracks */
     char text[1024];
+    cb_snapshot copy; /* to be written to the drive; shares its memory with snap */
+    cb_park *park;    /* there it is */
+    bool let_go;      /* and only there */
+    bool plain;       /* save it as it was recorded */
+    bool before;      /* from before Trophy ended, and did not finish it */
 } save_job;
 
 struct cb_recorder
@@ -58,6 +70,12 @@ struct cb_recorder
     char trouble[600]; /* why the running job is not written yet */
     bool saver_started, job_stop;
     atomic_int progress; /* of the running job, in percent */
+    cb_thread parker;
+    bool parker_started;
+    cb_cond park_wake;     /* with job_lock */
+    int writing;           /* the id of the clip that is being written there */
+    atomic_bool park_stop; /* it is done already */
+    int64_t queue_bytes;
 
     /* Set up by the first video frame, then constant while `ready`. */
     atomic_bool ready;
@@ -66,11 +84,14 @@ struct cb_recorder
     int64_t t0;
     cb_thread thread;
     int refused_w, refused_h; /* a size no encoder takes; for the capturing thread */
+    bool was_long;            /* the queue; also for that thread */
 
     cb_mutex lock; /* everything below */
     cb_cond wake;
     qitem q[QUEUE];
-    int q_n;
+    int q_n, q_most;
+    int unwaited; /* frames left out since the log told of that */
+    int64_t unwaited_told;
     bool stop;
     cb_venc *next_venc; /* takes over with the first frame in the queue that is `fresh` */
     cb_cond taken_over;
@@ -82,6 +103,8 @@ struct cb_recorder
     atomic_llong frames, repeated, dropped;
     atomic_int slowest; /* ms */
 };
+
+atomic_int cb_recorder_hold_ms;
 
 cb_recorder *cb_recorder_new(const cb_config *cfg)
 {
@@ -97,6 +120,10 @@ cb_recorder *cb_recorder_new(const cb_config *cfg)
     }
     cb_mutex_init(&r->job_lock);
     cb_cond_init(&r->job_wake);
+    cb_cond_init(&r->park_wake);
+    cb_load l;
+    cb_load_now(&l);
+    r->queue_bytes = (int64_t)cb_config_queue_mb(cfg, l.total) << 20;
     cb_mutex_init(&r->lock);
     cb_cond_init(&r->wake);
     cb_cond_init(&r->cut_made);
@@ -111,9 +138,16 @@ void cb_recorder_finish(cb_recorder *r)
     cb_lock(&r->job_lock);
     r->job_stop = true;
     cb_signal(&r->job_wake);
+    cb_signal(&r->park_wake);
     cb_unlock(&r->job_lock);
     cb_thread_join(r->saver);
+    cb_lock(&r->job_lock);
     r->saver_started = false;
+    cb_signal(&r->park_wake);
+    cb_unlock(&r->job_lock);
+    if (r->parker_started)
+        cb_thread_join(r->parker);
+    r->parker_started = false;
 }
 
 int cb_recorder_slowest(cb_recorder *r)
@@ -144,6 +178,7 @@ void cb_recorder_free(cb_recorder **pr)
     cb_ring_free(&r->ring);
     cb_mutex_destroy(&r->job_lock);
     cb_cond_destroy(&r->job_wake);
+    cb_cond_destroy(&r->park_wake);
     cb_mutex_destroy(&r->lock);
     cb_cond_destroy(&r->wake);
     cb_cond_destroy(&r->cut_made);
@@ -181,6 +216,7 @@ static int encode(cb_recorder *r, AVFrame *f, int64_t slot)
     cb_unlock(&r->lock);
     r->frames++;
     int64_t t = cb_now_ns();
+    cb_sleep_ms(atomic_exchange(&cb_recorder_hold_ms, 0));
     int e = cb_venc_encode(r->venc, f, slot, cut, r->ring), ms = (int)((cb_now_ns() - t) / 1000000);
     if (ms > r->slowest)
         r->slowest = ms;
@@ -312,6 +348,10 @@ static int begin(cb_recorder *r, const AVFrame *f)
     if (cb_thread_start(&r->thread, encode_thread, r, "encode"))
         return cb_recorder_fail(r, "could not start a thread"), -1;
     const AVCodecContext *x = cb_venc_ctx(r->venc);
+    r->q_most = QUEUE_LEAST;
+    if (!x->hw_frames_ctx)
+        r->q_most = av_clip(FFMIN(r->cfg->fps / 2, QUEUE_BYTES / (x->width * x->height * 3 / 2)), QUEUE_LEAST, QUEUE);
+    LOGN("up to %d frames may wait for the encoder", r->q_most);
     LOGI("recording %dx%d at %d fps with %s, keeping the last %d s in memory",
          x->width, x->height, r->cfg->fps, cb_venc_name(r->venc), r->cfg->seconds);
     r->ready = true;
@@ -358,20 +398,40 @@ void cb_recorder_video(cb_recorder *r, const AVFrame *in, int64_t ts)
     qitem it = { f, av_rescale(ts - r->t0, r->cfg->fps, CB_NS), next != NULL };
     AVFrame *drop = NULL;
     cb_lock(&r->lock);
-    if (r->q_n == QUEUE)
+    if (r->q_n >= r->q_most)
     {
         drop = r->q[0].f;
         memmove(r->q, r->q + 1, --r->q_n * sizeof *r->q);
         r->dropped++;
+        r->unwaited++;
     }
+    int lost = 0;
+    if (r->unwaited && !drop && (!r->unwaited_told || cb_now_ns() - r->unwaited_told > 10 * CB_NS))
+    {
+        lost = r->unwaited;
+        r->unwaited = 0;
+        r->unwaited_told = cb_now_ns();
+    }
+    bool calm = !r->q_n;
     r->q[r->q_n++] = it;
     r->next_venc = next;
     cb_signal(&r->wake);
     /* Until then this one frame must not be dropped, nor the old encoder used here. */
     while (r->next_venc && !r->failed)
         cb_wait_until(&r->taken_over, &r->lock, cb_now_ns() + CB_NS / 10);
+    const int waiting = r->q_n;
     cb_unlock(&r->lock);
     av_frame_free(&drop);
+    if (lost)
+        LOGW("fell behind; %d frames left out, as the encoder took none for too long", lost);
+    /* Do not keep the memory of a long queue. */
+    if (waiting > QUEUE_LEAST)
+        r->was_long = true;
+    else if (calm && r->was_long)
+    {
+        cb_venc_shrink(r->venc);
+        r->was_long = false;
+    }
 }
 
 void cb_recorder_audio(cb_recorder *r, int track, const float *s, int n, int64_t ts)
@@ -399,9 +459,9 @@ static int pick_path(const cb_config *c, const save_job *j, const char *dir, cha
     if (e < 0)
         return e;
     snprintf(sub, sizeof sub, "%s", dir);
-    if (*j->folder)
+    if (*j->about.folder)
     {
-        snprintf(sub, sizeof sub, "%s%s%s", dir, slash, j->folder);
+        snprintf(sub, sizeof sub, "%s%s%s", dir, slash, j->about.folder);
         if (cb_mkdir_p(sub) < 0 || !cb_dir_writable(sub))
         {
             LOGW("cannot write to %s; using the folder above", sub);
@@ -414,7 +474,7 @@ static int pick_path(const cb_config *c, const save_job *j, const char *dir, cha
         char suffix[8] = "";
         if (i > 1)
             snprintf(suffix, sizeof suffix, "_%d", i);
-        if (snprintf(out, n, "%s%s%s%s.%s", sub, slash, j->name, suffix, c->container) >= (int)n)
+        if (snprintf(out, n, "%s%s%s%s.%s", sub, slash, j->about.name, suffix, c->container) >= (int)n)
             return -ENAMETOOLONG;
         if (!cb_exists(out))
             return 0;
@@ -475,10 +535,10 @@ static int write_part(cb_recorder *r, save_job *j)
 {
     const cb_config *c = r->cfg;
     int64_t t = cb_now_ns();
-    int n_st = c->n_tracks + 1, e;
-    cb_mux_stream st[CB_MAX_TRACKS + 1] = { { cb_snapshot_enc(&j->snap), "video" } };
-    for (int i = 0; i < c->n_tracks; i++)
-        st[i + 1] = (cb_mux_stream){ cb_atrack_ctx(r->tracks[i]), c->tracks[i].name };
+    int n_st = j->about.n_st, e;
+    cb_mux_stream st[CB_MAX_TRACKS + 1];
+    memcpy(st, j->about.st, sizeof st);
+    st[0].enc = cb_snapshot_enc(&j->snap);
     cb_mux_stream orig[CB_MAX_TRACKS + 1];
     memcpy(orig, st, sizeof st);
 
@@ -488,13 +548,15 @@ static int write_part(cb_recorder *r, save_job *j)
     bool holes = copy && cb_snapshot_has_holes(&j->snap);
     if (holes)
         LOGI("the computer could not keep up while recording this clip; compressing it to fill the gaps");
-    if (!copy || holes || (j->max_bytes && before > j->max_bytes))
+    if (j->plain)
+        LOGW("saving this clip as it was recorded, as Trophy ended twice while compressing it");
+    else if (!copy || holes || (j->about.max_bytes && before > j->about.max_bytes))
     {
         const char *codec = !copy                                   ? c->save_codec
                           : st[0].enc->codec_id == AV_CODEC_ID_AV1  ? "av1"
                           : st[0].enc->codec_id == AV_CODEC_ID_HEVC ? "hevc"
                                                                     : "h264";
-        cb_compress_opts o = { codec, c->save_quality, c->save_effort, c->save_passes, j->max_bytes };
+        cb_compress_opts o = { codec, c->save_quality, c->save_effort, c->save_passes, j->about.max_bytes };
         e = cb_compress(&j->snap, st, n_st, &o, &r->progress, j->text, sizeof j->text);
         /* The footage has left the buffer: a large clip beats none at all. */
         if (e < 0)
@@ -552,6 +614,123 @@ static int run_job(cb_recorder *r, save_job *j)
     return failed;
 }
 
+static bool pending(const save_job *j)
+{
+    return j->state == CB_SAVE_WAITING || j->state == CB_SAVE_RUNNING;
+}
+
+/* Lets go of the memory of clips that wait, the last ones first, while they take more than they are allowed. */
+static bool let_go(cb_recorder *r)
+{
+    bool any = false;
+    for (;;)
+    {
+        int64_t bytes = 0;
+        save_job *last = NULL;
+        for (int i = 0; i < JOBS; i++)
+        {
+            save_job *j = &r->jobs[i];
+            if (!pending(j) || j->let_go)
+                continue;
+            bytes += j->bytes;
+            if (j->state == CB_SAVE_WAITING && j->park && (!last || j->id > last->id))
+                last = j;
+        }
+        if (bytes <= r->queue_bytes || !last)
+            return any;
+        cb_park_let_go(&last->snap);
+        last->let_go = any = true;
+        LOGN("clip %d: waits on the drive only, to save %.0f MB of memory", last->id, (double)last->bytes / 1e6);
+    }
+}
+
+/* Puts every clip on the drive until it is done, so that it is not lost if the power goes off. */
+static void *park_thread(void *arg)
+{
+    cb_recorder *r = arg;
+    cb_thread_background(false);
+    cb_lock(&r->job_lock);
+    for (;;)
+    {
+        if (let_go(r))
+        {
+            cb_unlock(&r->job_lock);
+            cb_trim_memory();
+            cb_lock(&r->job_lock);
+            continue;
+        }
+        save_job *j = NULL;
+        for (int i = 0; i < JOBS; i++)
+            if (pending(&r->jobs[i]) && r->jobs[i].copy.n && (!j || r->jobs[i].id < j->id))
+                j = &r->jobs[i];
+        int64_t now = cb_now_ns();
+        if (!j && r->job_stop && !r->saver_started)
+            break;
+        if (!j || now < j->asked + SOON_NS)
+        {
+            cb_wait_until(&r->park_wake, &r->job_lock, j ? j->asked + SOON_NS : now + 60 * CB_NS);
+            continue;
+        }
+        cb_snapshot copy = j->copy;
+        cb_clip_about about = j->about;
+        const int id = r->writing = j->id;
+        const int64_t bytes = j->bytes;
+        memset(&j->copy, 0, sizeof j->copy);
+        r->park_stop = false;
+        cb_unlock(&r->job_lock);
+
+        cb_park *park = NULL;
+        int e = cb_park_write(&copy, &about, r->cfg->dir, &r->park_stop, &park);
+        cb_snapshot_free(&copy);
+        if (e >= 0)
+            LOGN("clip %d: is on the drive too, until it is done: %.0f MB in %.1f s", id, (double)bytes / 1e6,
+                 (double)(cb_now_ns() - now) / 1e9);
+        else if (e != AVERROR_EXIT)
+            LOGW("clip %d: is only in memory until it is done, as it could not be put on the drive: %s", id, av_err2str(e));
+        cb_lock(&r->job_lock);
+        r->writing = 0;
+        if (j->id == id && pending(j))
+            j->park = park;
+        else
+            cb_park_done(&park);
+    }
+    cb_unlock(&r->job_lock);
+    return NULL;
+}
+
+/* It is this clip's turn, so its recording has to be in memory. */
+static int fetch(cb_recorder *r, save_job *j)
+{
+    if (j->before)
+    {
+        int tries = cb_park_try(j->park);
+        if (tries >= 4)
+        {
+            snprintf(j->text, sizeof j->text, "Trophy ended %d times while it was finishing this clip, and leaves it now", tries);
+            LOGE("%s", j->text);
+            return AVERROR_EXIT;
+        }
+        j->plain = tries >= 2;
+    }
+    if (!j->let_go)
+        return 0;
+    int64_t t = cb_now_ns();
+    int e = cb_park_read(&j->snap, j->park);
+    if (e < 0)
+    {
+        snprintf(j->text, sizeof j->text, "cannot read a clip back from the drive: %s", av_err2str(e));
+        LOGE("%s", j->text);
+        return e;
+    }
+    LOGN("clip %d: back in memory after %.1f s", j->id, (double)(cb_now_ns() - t) / 1e9);
+    cb_lock(&r->job_lock);
+    j->bytes = cb_snapshot_size(&j->snap);
+    j->let_go = false;
+    cb_signal(&r->park_wake); /* others may have to make room for it */
+    cb_unlock(&r->job_lock);
+    return 0;
+}
+
 static void *save_thread(void *arg)
 {
     cb_recorder *r = arg;
@@ -577,13 +756,33 @@ static void *save_thread(void *arg)
         int64_t t = cb_now_ns();
         LOGN("clip %d: it is its turn after %.1f s; %d more waiting; %d threads for it%s", j->id, (double)(t - j->asked) / 1e9, waiting,
              cb_background_threads(), r->job_stop ? "; Trophy is to end after them" : "");
-        int e = run_job(r, j);
+        int e = fetch(r, j);
+        if (e >= 0)
+            e = run_job(r, j);
         int64_t done = cb_now_ns();
         cb_trim_memory();
         LOGN("clip %d: %s after %.1f s of work, %.1f s after it was asked for; giving back its memory took %.0f ms", j->id,
              e < 0 ? "failed" : "finished", (double)(done - t) / 1e9, (double)(done - j->asked) / 1e9, (double)(cb_now_ns() - done) / 1e6);
+        cb_snapshot_free(&j->snap);
         cb_lock(&r->job_lock);
         j->state = e < 0 ? CB_SAVE_FAILED : CB_SAVE_DONE;
+        cb_snapshot copy = j->copy;
+        cb_park *park = j->park;
+        memset(&j->copy, 0, sizeof j->copy);
+        memset(&j->about, 0, sizeof j->about);
+        j->park = NULL;
+        if (r->writing == j->id)
+            r->park_stop = true;
+        cb_unlock(&r->job_lock);
+        cb_snapshot_free(&copy);
+        if (e < 0 && e != AVERROR_INVALIDDATA && park)
+        {
+            if (e != AVERROR_EXIT)
+                LOGW("what was recorded of it stays on the drive; Trophy tries again when it starts the next time");
+            cb_park_leave(&park);
+        }
+        cb_park_done(&park);
+        cb_lock(&r->job_lock);
     }
     cb_unlock(&r->job_lock);
     return NULL;
@@ -609,6 +808,65 @@ static int64_t cut(cb_recorder *r)
     return us;
 }
 
+/* With job_lock. */
+static bool start_saver(cb_recorder *r)
+{
+    if (!r->saver_started && cb_thread_start(&r->saver, save_thread, r, "save"))
+        return false;
+    r->saver_started = true;
+    if (!r->parker_started)
+        r->parker_started = !cb_thread_start(&r->parker, park_thread, r, "park");
+    return true;
+}
+
+void cb_recorder_abandon(cb_recorder *r)
+{
+    cb_lock(&r->job_lock);
+    for (int i = 0; i < JOBS; i++)
+        if (r->jobs[i].state == CB_SAVE_RUNNING && r->jobs[i].before && r->jobs[i].park)
+            cb_park_untry(r->jobs[i].park);
+    cb_unlock(&r->job_lock);
+}
+
+int cb_recorder_recover(cb_recorder *r)
+{
+    int n = 0;
+    char (*paths)[1200] = calloc(JOBS - MOST_WAITING, sizeof *paths);
+    int found = paths ? cb_park_find(r->cfg->dir, paths, JOBS - MOST_WAITING) : 0;
+    cb_lock(&r->job_lock);
+    for (int i = 0; i < found; i++)
+    {
+        save_job *j = &r->jobs[(r->last_id + 1) % JOBS];
+        memset(j, 0, sizeof *j);
+        int e = cb_park_open(paths[i], &j->snap, &j->about, &j->park);
+        if (e < 0)
+        {
+            if (e == AVERROR(EACCES))
+                LOGN("a clip from before is being finished already");
+            else
+                LOGW("a clip from before could not be read: %s", av_err2str(e));
+            continue;
+        }
+        j->bytes = cb_snapshot_size(&j->snap);
+        j->asked = cb_now_ns();
+        j->let_go = j->before = true;
+        j->state = CB_SAVE_WAITING;
+        j->id = ++r->last_id;
+        n++;
+        LOGN("clip %d: is from before, %.1f s, %.0f MB on the drive; called '%s' in '%s'", j->id,
+             (double)cb_snapshot_us(&j->snap) / 1e6, (double)j->bytes / 1e6, j->about.name, j->about.folder);
+    }
+    if (n)
+    {
+        LOGI("%d clips were not done when Trophy ended the last time; finishing them now", n);
+        start_saver(r);
+        cb_signal(&r->job_wake);
+    }
+    cb_unlock(&r->job_lock);
+    free(paths);
+    return n;
+}
+
 /* Notes that begin with "clip N: ", and those in health.c, are made into tables by report.cpp:
  * change both. */
 static int save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
@@ -629,17 +887,19 @@ static int save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
     int64_t end = r->cfg->discard ? cut(r) : CB_RING_ALL;
     cb_lock(&r->job_lock);
     save_job *j = &r->jobs[(r->last_id + 1) % JOBS];
-    if (j->state == CB_SAVE_WAITING || j->state == CB_SAVE_RUNNING)
+    int waiting = 0;
+    for (int i = 0; i < JOBS; i++)
+        waiting += pending(&r->jobs[i]) && !r->jobs[i].before;
+    if (pending(j) || waiting >= MOST_WAITING)
     {
-        snprintf(err, errn, "%d saves are already waiting", JOBS);
+        snprintf(err, errn, "%d saves are already waiting", MOST_WAITING);
         goto out;
     }
-    if (!r->saver_started && cb_thread_start(&r->saver, save_thread, r, "save"))
+    if (!start_saver(r))
     {
         snprintf(err, errn, "could not start a thread");
         goto out;
     }
-    r->saver_started = true;
 
     int secs = o->seconds > 0 && o->seconds < r->cfg->seconds ? o->seconds : r->cfg->seconds;
     int mb = o->max_mb ? o->max_mb : r->cfg->save_mb;
@@ -654,22 +914,29 @@ static int save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
         cb_ring_discard(r->ring, &j->snap);
     struct tm now;
     cb_local_time(&now);
-    cb_name_expand(r->cfg->name, &now, &o->focus, j->name, sizeof j->name);
+    cb_name_expand(r->cfg->name, &now, &o->focus, j->about.name, sizeof j->about.name);
     if (strcmp(r->cfg->game_folders, "off"))
         cb_name_clean(!strcmp(r->cfg->game_folders, "app") ? o->focus.app : o->focus.game,
-                      j->folder, sizeof j->folder);
-    j->max_bytes = mb > 0 ? mb * 1000000LL : 0;
+                      j->about.folder, sizeof j->about.folder);
+    j->about.max_bytes = mb > 0 ? mb * 1000000LL : 0;
     j->bytes = cb_snapshot_size(&j->snap);
     j->asked = asked;
+    j->about.n_st = r->cfg->n_tracks + 1;
+    j->about.st[0].title = "video";
+    for (int i = 0; i < r->cfg->n_tracks; i++)
+        j->about.st[i + 1] = (cb_mux_stream){ cb_atrack_ctx(r->tracks[i]), r->cfg->tracks[i].name };
+    if (cb_snapshot_clone(&j->snap, &j->copy) < 0)
+        LOGW("out of memory; this clip is not put on the drive");
     j->state = CB_SAVE_WAITING;
     id = j->id = ++r->last_id;
     int before = 0;
     for (int i = 0; i < JOBS; i++)
-        before += i != id % JOBS && (r->jobs[i].state == CB_SAVE_WAITING || r->jobs[i].state == CB_SAVE_RUNNING);
+        before += i != id % JOBS && pending(&r->jobs[i]);
     LOGN("clip %d: asked for; %.1f s, %.0f MB in memory, at most %d MB as a file; %d before it; cutting took %.0f ms; called '%s' in '%s'", id,
-         (double)cb_snapshot_us(&j->snap) / 1e6, (double)j->bytes / 1e6, mb > 0 ? mb : 0, before, (double)(cb_now_ns() - asked) / 1e6, j->name,
-         j->folder);
+         (double)cb_snapshot_us(&j->snap) / 1e6, (double)j->bytes / 1e6, mb > 0 ? mb : 0, before, (double)(cb_now_ns() - asked) / 1e6, j->about.name,
+         j->about.folder);
     cb_signal(&r->job_wake);
+    cb_signal(&r->park_wake);
 out:
     cb_unlock(&r->job_lock);
     return id;
@@ -706,7 +973,7 @@ int cb_recorder_saving(cb_recorder *r)
     int n = 0;
     cb_lock(&r->job_lock);
     for (int i = 0; i < JOBS; i++)
-        n += r->jobs[i].state == CB_SAVE_WAITING || r->jobs[i].state == CB_SAVE_RUNNING;
+        n += pending(&r->jobs[i]);
     cb_unlock(&r->job_lock);
     return n;
 }
@@ -775,10 +1042,10 @@ void cb_recorder_status(cb_recorder *r, cb_status *s)
     cb_lock(&r->job_lock);
     s->last_id = r->last_id;
     for (int i = 0; i < JOBS; i++)
-        if (r->jobs[i].state == CB_SAVE_WAITING || r->jobs[i].state == CB_SAVE_RUNNING)
+        if (pending(&r->jobs[i]))
         {
             s->saving++;
-            s->saving_bytes += r->jobs[i].bytes;
+            *(r->jobs[i].let_go ? &s->parked_bytes : &s->saving_bytes) += r->jobs[i].bytes;
         }
     strcpy(s->trouble, r->trouble);
     cb_unlock(&r->job_lock);

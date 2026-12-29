@@ -365,6 +365,21 @@ int cb_snapshot_split(cb_snapshot *s, cb_snapshot *rest)
     return 1;
 }
 
+int cb_snapshot_clone(const cb_snapshot *s, cb_snapshot *out)
+{
+    *out = *s;
+    out->n = 0;
+    if (!(out->pkts = calloc((size_t)s->n + 1, sizeof *out->pkts)))
+        return AVERROR(ENOMEM);
+    for (; out->n < s->n; out->n++)
+        if (!(out->pkts[out->n] = av_packet_clone(s->pkts[out->n])))
+        {
+            cb_snapshot_free(out);
+            return AVERROR(ENOMEM);
+        }
+    return 0;
+}
+
 void cb_snapshot_free(cb_snapshot *s)
 {
     for (int i = 0; i < s->n; i++)

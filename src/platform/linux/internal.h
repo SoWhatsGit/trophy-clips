@@ -24,6 +24,11 @@ void cb_kms_stop(cb_kms **k);
 /* --- focus.c --- */
 /* Asks the desktop, or the X server; false if neither can tell. */
 bool cb_desktop_focus(const cb_config *cfg, const cb_pool *games, cb_focus *f);
+/* Remembers the last game that was in front. */
+typedef struct cb_focus_watch cb_focus_watch;
+cb_focus_watch *cb_focus_watch_start(const cb_config *cfg);
+void cb_focus_watch_stop(cb_focus_watch **w);
+bool cb_focus_watch_last(cb_focus_watch *w, cb_focus *f, int64_t *ago);
 
 /* --- pw_video.c --- call with the loop locked */
 typedef struct cb_pw_video cb_pw_video;

@@ -69,6 +69,8 @@ static void feed(cb_recorder *r, bool stall)
         sleep_until(ts);
         if (stall && i == 2 * FPS)
             stand_still(1700);
+        if (!stall && i == FPS) /* as graphics drivers do; nothing may be lost */
+            cb_recorder_hold_ms = 300;
         bool second = i >= SECONDS * FPS / 2 && !stall;
         int w = second ? 1000 : 1280, h = second ? 600 : 720;
         if (f->width != w)
@@ -249,6 +251,7 @@ int main(int argc, char **argv)
     _putenv_s("TROPHY_HOME", path);
 #else
     setenv("XDG_STATE_HOME", path, 1);
+    setenv("XDG_CACHE_HOME", path, 1);
 #endif
     cb_diary_open("recorder", true);
     cb_diary_begin();
@@ -294,6 +297,7 @@ int main(int argc, char **argv)
     onsets v[2] = { 0 }, a[2] = { 0 };
     static const int size[2][2] = { { 1280, 720 }, { 1000, 600 } };
     printf("%s: dropped %lld\n", st.encoder ? st.encoder : "?", (long long)st.dropped);
+    bad |= st.dropped > 5;
     for (int k = 0; k < 2; k++)
     {
         int missing = 0;

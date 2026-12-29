@@ -95,6 +95,8 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
         return set_int(&c->seconds, key, v, 1, 3600, err, errn);
     if (!strcmp(key, "max_mb"))
         return set_int(&c->max_mb, key, v, 0, 1 << 20, err, errn);
+    if (!strcmp(key, "queue_mb"))
+        return set_int(&c->queue_mb, key, v, 0, 1 << 20, err, errn);
     if (!strcmp(key, "fps"))
         return set_int(&c->fps, key, v, 1, 500, err, errn);
     if (!strcmp(key, "bitrate"))
@@ -323,9 +325,9 @@ size_t cb_config_text(const cb_config *c, char *out, size_t n)
     size_t len = 0;
 #define ADD(...) len += (size_t)snprintf(len < n ? out + len : NULL, len < n ? n - len : 0, __VA_ARGS__)
     ADD("# Trophy settings; `trophy-clips help` explains them\n"
-        "seconds = %d\nmax_mb = %d\ncodec = %s\nencoder = %s\nfps = %d\nbitrate = %d\n"
+        "seconds = %d\nmax_mb = %d\nqueue_mb = %d\ncodec = %s\nencoder = %s\nfps = %d\nbitrate = %d\n"
         "light = %d\nkeyint = %d\ncursor = %d\naudio_codec = %s\naudio_bitrate = %d\n",
-        c->seconds, c->max_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->light, c->keyint,
+        c->seconds, c->max_mb, c->queue_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->light, c->keyint,
         c->cursor, c->audio_codec, c->audio_kbps);
     ADD("save_codec = %s\nsave_quality = %s\nsave_effort = %s\nsave_passes = %d\n"
         "save_mb = %d\ndiscard = %d\n"
@@ -436,6 +438,15 @@ int cb_config_video_kbps(const cb_config *c)
     if (kbps < 500)
         kbps = 500;
     return kbps < most ? (int)kbps : most;
+}
+
+int cb_config_queue_mb(const cb_config *c, int64_t total)
+{
+    if (c->queue_mb)
+        return c->queue_mb;
+    int64_t mb = (total >> 20) / 8;
+    return mb < 512 ? 512 : mb > 16384 ? 16384
+                                       : (int)mb;
 }
 
 size_t cb_config_max_bytes(const cb_config *c)

@@ -57,7 +57,8 @@ const AVCodecContext *cb_snapshot_enc(const cb_snapshot *s); /* of the first pic
  * their sound, and moves what follows to `rest`. Returns whether they do, or an error,
  * with s as it was. */
 int cb_snapshot_split(cb_snapshot *s, cb_snapshot *rest);
-int64_t cb_snapshot_us(const cb_snapshot *s); /* how long its pictures last */
+int64_t cb_snapshot_us(const cb_snapshot *s);                  /* how long its pictures last */
+int cb_snapshot_clone(const cb_snapshot *s, cb_snapshot *out); /* payloads are shared */
 void cb_snapshot_free(cb_snapshot *s);
 void cb_ring_get_stats(cb_ring *r, cb_ring_stats *s);
 

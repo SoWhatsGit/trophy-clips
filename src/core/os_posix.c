@@ -17,8 +17,10 @@
 #include <sched.h>
 #include <signal.h>
 #include <sys/resource.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/vfs.h>
 #include <sys/syscall.h>
 #include <sys/utsname.h>
 #include <time.h>
@@ -362,6 +364,10 @@ void cb_state_dir(char *out, size_t n)
 {
     xdg(out, n, "XDG_STATE_HOME", ".local/state");
 }
+void cb_cache_dir(char *out, size_t n)
+{
+    xdg(out, n, "XDG_CACHE_HOME", ".cache");
+}
 void cb_default_clip_dir(char *out, size_t n)
 {
     snprintf(out, n, "%s/Videos/Clips", home());
@@ -379,6 +385,57 @@ void cb_ipc_path(char *out, size_t n)
 }
 
 /* ---- for the diary ---- */
+
+intptr_t cb_big_open(const char *path, bool create)
+{
+    int f = open(path, O_RDWR | O_CLOEXEC | (create ? O_CREAT | O_EXCL : 0), 0600);
+    if (f >= 0 && flock(f, LOCK_EX | LOCK_NB))
+    {
+        close(f);
+        return -1;
+    }
+    return f;
+}
+int cb_big_write(intptr_t f, const char *data, size_t n)
+{
+    while (n)
+    {
+        ssize_t k = write((int)f, data, n);
+        if (k < 0 && errno == EINTR)
+            continue;
+        if (k <= 0)
+            return k < 0 ? -errno : -EIO;
+        data += k;
+        n -= (size_t)k;
+    }
+    return 0;
+}
+int cb_big_settle(intptr_t f)
+{
+    if (fdatasync((int)f))
+        return -errno;
+    posix_fadvise((int)f, 0, 0, POSIX_FADV_DONTNEED);
+    return 0;
+}
+int cb_big_seek(intptr_t f, int64_t to)
+{
+    return lseek((int)f, to, SEEK_SET) < 0 ? -errno : 0;
+}
+int cb_big_write_at(intptr_t f, int64_t at, const char *data, size_t n)
+{
+    return pwrite((int)f, data, n, at) == (ssize_t)n ? 0 : -EIO;
+}
+int64_t cb_big_read(intptr_t f, char *data, size_t n)
+{
+    ssize_t k;
+    while ((k = read((int)f, data, n)) < 0 && errno == EINTR)
+        ;
+    return k < 0 ? -errno : k;
+}
+void cb_big_close(intptr_t f)
+{
+    close((int)f);
+}
 
 intptr_t cb_append_open(const char *path)
 {
@@ -500,6 +557,12 @@ int64_t cb_disk_free(const char *path)
 {
     struct statvfs s;
     return statvfs(path, &s) ? -1 : (int64_t)s.f_bavail * (int64_t)s.f_frsize;
+}
+
+bool cb_dir_in_memory(const char *path)
+{
+    struct statfs s;
+    return !statfs(path, &s) && (s.f_type == 0x01021994 || (unsigned long)s.f_type == 0x858458f6); /* tmpfs, ramfs */
 }
 
 void cb_boot_stamp(char *out, size_t n)

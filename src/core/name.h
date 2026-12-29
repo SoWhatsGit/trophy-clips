@@ -5,6 +5,7 @@
 
 #include "core/pool.h"
 
+#include <stdint.h>
 #include <time.h>
 
 /* The game that was on the screen when a clip was saved. Both are empty if it
@@ -31,5 +32,8 @@ void cb_name_clean(const char *text, char *out, size_t n);
  * screen and is not known to be something else. */
 void cb_focus_set(cb_focus *f, const cb_pool *games, const char *const *names, int n,
                   const char *title, bool fullscreen);
+/* Who tabs out right before saving still wants the game's name. If f is no game, takes the
+ * last one, left `ago` ns ago, unless that is too long or not in a clip of so many seconds. */
+bool cb_focus_linger(cb_focus *f, const cb_focus *last, int64_t ago, int seconds);
 
 #endif

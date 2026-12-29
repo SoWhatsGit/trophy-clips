@@ -8,6 +8,7 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDateTime>
+#include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
@@ -15,6 +16,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
+#include <QMimeData>
 #include <QPainter>
 #include <QProgressBar>
 #include <QPushButton>
@@ -93,6 +95,7 @@ ShareWindow::ShareWindow()
     m_times = new QLabel;
     m_times->setObjectName("times");
     m_other = new QPushButton(tr("Open another…"));
+    m_other->setToolTip(tr("Or drag a video from your files onto this window."));
     auto *row = new QHBoxLayout;
     row->addWidget(m_play);
     row->addWidget(m_times, 1);
@@ -266,6 +269,7 @@ ShareWindow::ShareWindow()
     for (QPushButton *b : { m_play, m_other, m_save, m_share, m_stop, m_copy, m_copyPlain })
         b->setFocusPolicy(Qt::NoFocus);
     setFocusPolicy(Qt::StrongFocus);
+    setAcceptDrops(true);
     setBusy(false);
 }
 
@@ -287,6 +291,36 @@ void ShareWindow::choose()
                                                 tr("Videos (*.mp4 *.mkv *.mov *.webm)"));
     if (!path.isEmpty())
         open(path);
+}
+
+// The one video that is being dragged, or empty.
+static QString dragged(const QMimeData *m)
+{
+    static const QStringList kinds{ "mp4", "mkv", "mov", "webm" };
+    const QList<QUrl> all = m->urls();
+    QString path = all.size() == 1 ? all[0].toLocalFile() : QString();
+    return kinds.contains(QFileInfo(path).suffix().toLower()) ? path : QString();
+}
+
+void ShareWindow::dragEnterEvent(QDragEnterEvent *e)
+{
+    if (!m_busy && !dragged(e->mimeData()).isEmpty())
+        e->acceptProposedAction();
+}
+
+void ShareWindow::dropEvent(QDropEvent *e)
+{
+    QString path = dragged(e->mimeData());
+    if (m_busy || path.isEmpty())
+        return;
+    e->setDropAction(Qt::CopyAction); // or a file manager may take it for moved
+    e->accept();
+    // Not in here: the file manager waits until this returns.
+    QMetaObject::invokeMethod(this, [this, path]
+    {
+        if (!m_busy && open(path))
+            activateWindow();
+    }, Qt::QueuedConnection);
 }
 
 bool ShareWindow::open(const QString &path)

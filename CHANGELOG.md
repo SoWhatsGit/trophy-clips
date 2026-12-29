@@ -4,6 +4,33 @@ What changed for people who use Trophy, newest first. Versions are numbered
 major.minor.patch; the ones here are tags in the repository and
 [releases](https://github.com/SoWhatsGit/trophy-clips/releases).
 
+## Unreleased
+
+### Added
+
+* **Clips you saved survive a power cut**, a crash, or turning off the computer too early. Trophy keeps what was
+  recorded of a clip on your drive until its video is done, and finishes the rest as soon as you open it again. The
+  file is deleted then.
+* Clips that wait for their turn no longer pile up in memory. "Waiting clips" in the settings says how much memory
+  they may take, normally an eighth of what the computer has; the rest of them waits on your drive.
+* Drag a video from your files onto "Trim and share" to open it.
+* The README begins with an explanation for everybody: what Trophy does, why it takes memory, what to choose, and
+  every setting.
+
+### Changed
+
+* A clip is named after the game also if you left it up to 30 seconds before saving.
+* The settings say how much memory Trophy will take, and warn if that is a lot for your computer. "Memory" is
+  called "Recording memory" now.
+* With a lot of recording memory, Trophy no longer records more than it takes to look almost lossless. That is up
+  to a quarter less memory.
+
+### Fixed
+
+* Frames were lost when the graphics card was busy for a moment, 50 ms at 120 fps. Now it may take up to half a
+  second at 1080p, and about 0.4 at 1440p. Not yet for recording with VAAPI, which AMD and Intel use on Linux.
+* The diary says when frames are lost that way.
+
 ## 0.1.5 (2026-12-28)
 
 ### Added

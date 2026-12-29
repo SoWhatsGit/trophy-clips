@@ -84,6 +84,15 @@ intptr_t cb_append_open(const char *path);
 void cb_append(intptr_t f, const char *text, size_t n);
 void cb_append_sync(intptr_t f); /* onto the drive, which can take long */
 void cb_append_close(intptr_t f);
+/* Large files that only one of our programs has at a time. -1 if that cannot be opened; else 0 or a negative errno, and for reading
+ * the number of bytes. */
+intptr_t cb_big_open(const char *path, bool create);
+int cb_big_write(intptr_t f, const char *data, size_t n);
+int cb_big_settle(intptr_t f); /* onto the drive, and out of the system's memory */
+int cb_big_seek(intptr_t f, int64_t to);
+int cb_big_write_at(intptr_t f, int64_t at, const char *data, size_t n);
+int64_t cb_big_read(intptr_t f, char *data, size_t n);
+void cb_big_close(intptr_t f);
 /* If this program crashes, say so in that file, and where. */
 void cb_crash_log(intptr_t f, const char *who);
 
@@ -96,7 +105,8 @@ typedef struct
     double cpu_busy, cpu_all;      /* of all processors together, for differences */
 } cb_load;
 void cb_load_now(cb_load *l);
-int64_t cb_disk_free(const char *path); /* or -1 */
+int64_t cb_disk_free(const char *path);  /* or -1 */
+bool cb_dir_in_memory(const char *path); /* as /tmp often is on Linux */
 /* A line each: system, processor, memory, mainboard, graphics cards, monitors. No serial numbers. */
 void cb_computer(char *out, size_t n);
 /* What the system itself noted in the last days that may matter: blue screens, graphics drivers that hung, memory
@@ -106,6 +116,7 @@ void cb_system_trouble(char *out, size_t n);
 /* Directories are returned without a trailing slash. */
 void cb_config_dir(char *out, size_t n);
 void cb_state_dir(char *out, size_t n);
+void cb_cache_dir(char *out, size_t n);
 void cb_default_clip_dir(char *out, size_t n);
 void cb_ipc_path(char *out, size_t n);
 

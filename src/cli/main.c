@@ -38,6 +38,8 @@ static const char usage[] =
     "  trophy-clips pool NAME         list the applications in a pool\n"
     "  trophy-clips pool NAME add APP...      put applications in it, also while recording\n"
     "  trophy-clips pool NAME remove APP...   take them out\n"
+    "  trophy-clips finish            finish clips that were not done when Trophy ended, without\n"
+    "                                 recording; `run` does that too, and so does the window\n"
     "  trophy-clips encoders          list video encoders and whether they work here\n"
     "\n"
     "Options for run (each is also a setting in the config file):\n"
@@ -45,6 +47,9 @@ static const char usage[] =
     "  --max_mb N                memory for it (0: what the bitrate needs). Clips that are\n"
     "                            compressed again look better with more: the recording\n"
     "                            gets the best bitrate that fits, whatever --bitrate says\n"
+    "  --queue_mb N              memory for clips that are being saved or wait for that\n"
+    "                            (0: an eighth of the computer's). What does not fit waits\n"
+    "                            on the drive, in the cache folder\n"
     "  --codec auto|h264|hevc|av1  video codec in memory (auto)\n"
     "  --encoder NAME            auto, nvenc, vaapi, software or an FFmpeg name (auto)\n"
     "  --nvidia cuda|d3d11|try   Windows, with an NVIDIA card: how it gets the frames. The\n"
@@ -100,6 +105,7 @@ static const char usage[] =
 static const struct option options[] = {
     { "seconds", 1, 0, 's' },
     { "max_mb", 1, 0, 's' },
+    { "queue_mb", 1, 0, 's' },
     { "codec", 1, 0, 's' },
     { "encoder", 1, 0, 's' },
     { "nvidia", 1, 0, 's' },
@@ -214,7 +220,14 @@ static int save(app *a, cb_save_opts *o, const char *who, char *err, size_t n)
     if (cb_pool_load(&games, CB_GAME_POOL, why, sizeof why))
         LOGW("%s", why);
     if (strcmp(a->cfg->game_folders, "off") || cb_name_wants_focus(a->cfg->name))
+    {
+        cb_focus last;
+        int64_t ago;
         cb_capture_focus(a->cap, a->cfg, &games, &o->focus);
+        if (cb_capture_last_game(a->cap, &last, &ago) &&
+            cb_focus_linger(&o->focus, &last, ago, o->seconds > 0 ? o->seconds : a->cfg->seconds))
+            LOGN("no game is in front; the clip is named after the one left %.1f s ago", (double)ago / 1e9);
+    }
     cb_pool_free(&games);
     return cb_recorder_save(a->rec, o, err, n);
 }
@@ -259,8 +272,8 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
             k += snprintf(reply + k, n - k, "%s%s", i ? "," : "", a->cfg->tracks[i].name);
         cb_shortcut_keys(a->keys, text, sizeof text);
         if (k < (int)n)
-            k += snprintf(reply + k, n - k, "\nsaving=%d\nsaving_mb=%.1f\ntrouble=%s\nshortcut=%s\ndir=%s\njobs=",
-                          s.saving, (double)s.saving_bytes / 1048576, s.trouble, text, a->cfg->dir);
+            k += snprintf(reply + k, n - k, "\nsaving=%d\nsaving_mb=%.1f\nparked_mb=%.1f\ntrouble=%s\nshortcut=%s\ndir=%s\njobs=",
+                          s.saving, (double)s.saving_bytes / 1048576, (double)s.parked_bytes / 1048576, s.trouble, text, a->cfg->dir);
         const int first = s.last_id > 8 ? s.last_id - 7 : 1;
         for (int id = first; id <= s.last_id && k < (int)n; id++)
         {
@@ -500,6 +513,7 @@ static int cmd_run(int argc, char **argv)
     }
     a.cap = cap;
     cb_health *health = cb_health_start(a.rec, cfg.dir);
+    cb_recorder_recover(a.rec);
     cb_events_init();
     a.keys = cb_shortcut_start(cfg.shortcut);
     while (!a.quit && !cb_recorder_failed(a.rec))
@@ -542,6 +556,71 @@ static int cmd_run(int argc, char **argv)
         LOGN("recording could not go on");
     cb_diary_end();
     return failed;
+}
+
+static cb_recorder *finishing;
+
+/* The window has ended. Clips are safe on the drive, so there is no need to keep it waiting. */
+static void *until_eof(void *arg)
+{
+    char c;
+    while (read(0, &c, 1) > 0)
+        ;
+    LOGN("the window ended; %d clips are for the next time", cb_recorder_saving(finishing));
+    cb_recorder_abandon(finishing);
+    cb_diary_sync();
+    _exit(0);
+}
+
+/* Only the clips that were not done when Trophy ended the last time, without recording. */
+static int cmd_finish(int argc, char **argv)
+{
+    cb_config cfg;
+    char err[512] = "", line[64] = "", text[1024];
+    const bool window = argc > 1 && !strcmp(argv[1], "--window");
+    cb_diary_open("finish", false);
+    int r = load_config(&cfg, 1, argv);
+    if (r)
+        return r - 1;
+    av_log_set_callback(on_av_log);
+    if (cb_log_level < CB_DEBUG)
+        av_log_set_level(AV_LOG_ERROR);
+    if (!(finishing = cb_recorder_new(&cfg)))
+        return 1;
+    const int n = cb_recorder_recover(finishing);
+    cb_thread eof;
+    if (n && window)
+        cb_thread_start(&eof, until_eof, NULL, "eof");
+    for (int left; n && (left = cb_recorder_saving(finishing));)
+    {
+        int percent = 0;
+        for (int id = 1; id <= n; id++)
+            if (cb_recorder_save_state(finishing, id, &percent, text, sizeof text) == CB_SAVE_RUNNING)
+                break;
+        snprintf(err, sizeof err, "%d left, %d%%", left, percent);
+        if (strcmp(err, line))
+        {
+            snprintf(line, sizeof line, "%s", err);
+            puts(line);
+            fflush(stdout);
+        }
+        cb_sleep_ms(500);
+    }
+    int failed = 0;
+    for (int id = 1, percent; id <= n; id++)
+        failed += cb_recorder_save_state(finishing, id, &percent, text, sizeof text) != CB_SAVE_DONE;
+    if (n)
+    {
+        printf("%d done, %d failed\n", n - failed, failed);
+        fflush(stdout);
+    }
+    if (window)
+    { /* the other thread may still use it */
+        cb_diary_sync();
+        _exit(failed != 0);
+    }
+    cb_recorder_free(&finishing);
+    return failed != 0;
 }
 
 static int cmd_client(const char *req)
@@ -685,6 +764,8 @@ int main(int argc, char **argv)
     setenv("SVT_LOG", "1", 0); /* SVT-AV1 prints pages of statistics otherwise */
     if (!strcmp(cmd, "run"))
         return cmd_run(argc - 1, argv + 1);
+    if (!strcmp(cmd, "finish"))
+        return cmd_finish(argc - 1, argv + 1);
     if (!strcmp(cmd, "save"))
         return cmd_save(argc - 1, argv + 1);
     if (!strcmp(cmd, "pool"))

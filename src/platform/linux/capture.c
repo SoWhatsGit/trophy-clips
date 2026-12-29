@@ -20,6 +20,7 @@ struct cb_capture
     cb_portal *portal;
     cb_pw_video *video;
     cb_pw_audio *audio;
+    cb_focus_watch *watch;
     int sync_seq;
     bool synced;
 };
@@ -130,6 +131,10 @@ cb_capture *cb_capture_start(const cb_config *cfg, cb_recorder *rec, char *err, 
         snprintf(err, errn, "cannot start capturing from PipeWire");
         cb_capture_stop(&c);
     }
+    else if (strcmp(cfg->game_folders, "off") || cb_name_wants_focus(cfg->name))
+    {
+        c->watch = cb_focus_watch_start(cfg);
+    }
     return c;
 }
 
@@ -138,6 +143,7 @@ void cb_capture_stop(cb_capture **pc)
     cb_capture *c = *pc;
     if (!c)
         return;
+    cb_focus_watch_stop(&c->watch);
     cb_kms_stop(&c->kms);
     if (c->loop)
     {
@@ -179,6 +185,11 @@ void cb_capture_focus(cb_capture *c, const cb_config *cfg, const cb_pool *games,
     pw_thread_loop_lock(c->loop);
     cb_pw_audio_game(c->audio, games, f);
     pw_thread_loop_unlock(c->loop);
+}
+
+bool cb_capture_last_game(cb_capture *c, cb_focus *f, int64_t *ago)
+{
+    return c->watch && cb_focus_watch_last(c->watch, f, ago);
 }
 
 int cb_capture_list_apps(const cb_config *cfg, void (*cb)(const char *, const char *, const char *, int),

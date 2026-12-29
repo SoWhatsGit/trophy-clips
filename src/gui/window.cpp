@@ -21,6 +21,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSpinBox>
@@ -189,6 +190,11 @@ Window::Window()
     m_progress->setFormat(tr("Compressing, %p%"));
     m_progress->hide();
     box->addWidget(m_progress);
+    m_old = new QLabel;
+    m_old->setObjectName("old");
+    m_old->setWordWrap(true);
+    m_old->hide();
+    box->addWidget(m_old);
     m_message = new QLabel;
     m_message->setObjectName("message");
     m_message->setWordWrap(true);
@@ -294,11 +300,16 @@ Window::Window()
     onStatus(Status());
     m_known = false;
     m_tray.show();
+    finishOld();
 }
 
 Window::~Window()
 {
     m_poll.stop();
+    m_finish.disconnect(this);
+    m_finish.closeWriteChannel(); // it ends then, and goes on the next time
+    if (m_finish.state() != QProcess::NotRunning && !m_finish.waitForFinished(3000))
+        m_finish.kill();
     m_thread.quit();
     m_thread.wait();
 }
@@ -485,6 +496,25 @@ void Window::startOrStop()
     {
         say(QString());
     }
+}
+
+// Clips that were not done when Trophy, or the computer, ended the last time. A recorder sees to
+// them too, but it may be long until somebody starts one.
+void Window::finishOld()
+{
+    connect(&m_finish, &QProcess::readyReadStandardOutput, this, [this]
+    {
+        static const QRegularExpression left("^(\\d+) left, (\\d+)%$"), done("^(\\d+) done, (\\d+) failed$");
+        const QString last = QString::fromUtf8(m_finish.readAllStandardOutput()).trimmed().split('\n').last().trimmed();
+        if (auto m = left.match(last); m.hasMatch())
+            m_old->setText(tr("Finishing %1 you saved before Trophy was closed: %2%").arg(m.captured(1) == "1" ? tr("a clip") : tr("%1 clips").arg(m.captured(1)), m.captured(2)));
+        else if (m = done.match(last); m.hasMatch())
+            m_old->setText(m.captured(2) == "0" ? tr("All clips from before Trophy was closed are done now.")
+                                                : tr("%1 clips from before Trophy was closed could not be finished.").arg(m.captured(2)));
+        m_old->show();
+    });
+    m_finish.setStandardErrorFile(QProcess::nullDevice());
+    m_finish.start(recorderProgram(), { "finish", "--window" });
 }
 
 bool Window::launch()

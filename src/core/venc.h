@@ -25,6 +25,8 @@ bool cb_venc_fits(const cb_venc *v, int w, int h);
  * refer to the input's memory. Frames of another size are scaled to the one
  * the encoder was opened with. Call from one thread at a time. */
 int cb_venc_convert(cb_venc *v, const AVFrame *in, AVFrame *out);
+/* Gives back memory of frames that are not in use; for the thread that converts. */
+void cb_venc_shrink(cb_venc *v);
 /* pts counts frames at cfg->fps. Packets go to the ring as stream 0, each with what
  * cb_packet_enc tells. key: a clip can start here. Not every encoder may heed it.
  * Without a frame: what the encoder still holds; it takes no more after that. */

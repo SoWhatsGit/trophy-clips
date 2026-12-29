@@ -165,6 +165,11 @@ int main(int argc, char **argv)
     char err[256] = "";
     if (argc < 2)
         return 2;
+#ifdef _WIN32
+    _putenv_s("TROPHY_HOME", argv[1]);
+#else
+    setenv("XDG_CACHE_HOME", argv[1], 1);
+#endif
     av_log_set_level(AV_LOG_ERROR);
     cb_config_defaults(&c);
     c.seconds = 30;

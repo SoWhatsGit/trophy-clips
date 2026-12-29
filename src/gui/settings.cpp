@@ -489,6 +489,11 @@ SettingsDialog::SettingsDialog(QWidget *parent, const QString &encoder) : QDialo
     resize(620, 700);
 }
 
+static QString amount(int mb)
+{
+    return mb < 1000 ? QObject::tr("%1 MB").arg((mb + 5) / 10 * 10) : QObject::tr("%1 GB").arg(mb / 1000., 0, 'f', 1);
+}
+
 // Only what people choose. The resolution is the monitor's; everything else has
 // a default that suits, and can be set in the config file.
 QWidget *SettingsDialog::videoPage(const QString &encoder)
@@ -526,9 +531,14 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     m_memory = number("memory", 0, 1 << 17, 256, m_cfg.max_mb, tr(" MB"));
     m_memory->setSpecialValueText(tr("Automatic"));
     m_memory->setToolTip(tr("How much the recording may take in memory while it waits to be saved. "
-                            "This does not change the size of the files: with more, \"Efficient\" "
-                            "clips are made from a better recording.\n"
-                            "While a clip is being saved, it needs up to twice as much."));
+                            "Automatic is right for nearly everybody.\n"
+                            "More does not make the files larger or smaller: \"Efficient\" clips are "
+                            "made from a better recording then, which shows most in fast scenes."));
+    m_queue = number("queue", 0, 1 << 17, 256, m_cfg.queue_mb, tr(" MB"));
+    m_queue->setSpecialValueText(tr("Automatic"));
+    m_queue->setToolTip(tr("How much memory clips may take that are being saved or wait for their turn. What does "
+                           "not fit waits on your drive and comes back when it is its turn, so no clip gets worse.\n"
+                           "The clip that is being saved is always in memory, even if it is larger than this."));
     auto *plenty = new QLabel;
     plenty->setObjectName("plenty");
     plenty->setWordWrap(true);
@@ -544,14 +554,25 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
         const QScreen *s = QGuiApplication::primaryScreen();
         const QSize px = s ? s->size() * s->devicePixelRatio() : QSize(1920, 1080);
         const int enough = cb_config_plenty_kbps(px.width(), px.height(), c.fps);
-        plenty->setText(cb_config_video_kbps(&c) >= enough
-                            ? tr("Almost lossless.")
-                            : tr("%1 Mb/s. Almost lossless from about %2 MB on.")
-                                  .arg(cb_config_video_kbps(&c) / 1000)
-                                  .arg((cb_config_memory_mb(&c, enough) + 99) / 100 * 100));
-        plenty->setVisible(m_how->currentData() != "copy");
+        // What it takes comes first: people see it in their system, and wonder.
+        const int most = cb_config_memory_mb(&c, c.max_mb ? qMin(cb_config_video_kbps(&c), qMax(enough, 20000)) : cb_config_video_kbps(&c));
+        cb_load l;
+        cb_load_now(&l);
+        c.queue_mb = m_queue->value();
+        const int queue = cb_config_queue_mb(&c, l.total);
+        QString text = tr("Recording takes up to about %1. Clips that are being saved or wait take up to %2 more; the rest of them waits on your drive.")
+                           .arg(amount(most), amount(queue));
+        if (m_how->currentData() != "copy")
+            text += " " + tr("Compressing a clip needs another 1 to 3 GB until it is done.");
+        if (l.total > 0 && (double(most) + queue) * (1 << 20) > double(l.total) / 2)
+            text += " " + tr("<b>That is a lot for this computer, which has %1.</b>").arg(tr("%1 GB").arg(qRound(double(l.total) / (1 << 30))));
+        if (m_how->currentData() != "copy" && m_memory->value())
+            text += " " + (cb_config_video_kbps(&c) >= enough ? tr("The recording is almost lossless.")
+                                                              : tr("The recording is almost lossless from %1 on, which few need.")
+                                                                    .arg(amount((cb_config_memory_mb(&c, enough) + 99) / 100 * 100)));
+        plenty->setText(text);
     };
-    for (QSpinBox *x : { m_seconds, m_fps, m_memory })
+    for (QSpinBox *x : { m_seconds, m_fps, m_memory, m_queue })
         connect(x, &QSpinBox::valueChanged, this, explain);
     connect(m_how, &QComboBox::currentIndexChanged, this, explain);
     explain();
@@ -580,7 +601,8 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     f->addRow(tr("Frame rate:"), m_fps);
     f->addRow(tr("Recording:"), m_light);
     f->setRowVisible(m_light, m_cfg.light || encoder == "libx264"); // the only one it is for
-    f->addRow(tr("Memory:"), m_memory);
+    f->addRow(tr("Recording memory:"), m_memory);
+    f->addRow(tr("Waiting clips:"), m_queue);
     f->addRow(QString(), plenty);
     f->addRow(tr("Keep files under:"), m_limit);
     f->addRow(tr("Saving:"), m_how);
@@ -763,6 +785,7 @@ void SettingsDialog::accept()
     setText(c.save_quality, m_quality->currentData().toString());
     c.save_mb = m_limit->value();
     c.max_mb = m_memory->value();
+    c.queue_mb = m_queue->value();
     setText(c.dir, m_dir->text());
     setText(c.name, m_name->text());
     setText(c.game_folders, m_folders->currentData().toString());

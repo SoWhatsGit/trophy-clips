@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 336" role="img" aria-label="Memory that Trophy takes while recording, on a computer with 16 GB: 0.5 GB for 1 minute, 0.8 GB for 2, 1.7 GB for 5, and 5.5 GB for 2 minutes that are almost lossless" font-family="system-ui,-apple-system,Segoe UI,sans-serif">
+<rect x="0" y="0" width="900" height="336" rx="12" fill="#eafaf2" />
+<text x="24" y="36" font-size="18" font-weight="700" text-anchor="start" fill="#0b0b10">How much memory Trophy takes</text>
+<text x="24" y="70" font-size="15" font-weight="600" text-anchor="start" fill="#0b0b10">1 minute (the default)</text>
+<text x="876" y="70" font-size="15" font-weight="600" text-anchor="end" fill="#0b0b10">0.5 GB</text>
+<rect x="24" y="80" width="852" height="20" rx="4" fill="#cfe5da" />
+<rect x="24" y="80" width="27" height="20" rx="4" fill="#6b4fd0" />
+<text x="24" y="132" font-size="15" font-weight="600" text-anchor="start" fill="#0b0b10">2 minutes</text>
+<text x="876" y="132" font-size="15" font-weight="600" text-anchor="end" fill="#0b0b10">0.8 GB</text>
+<rect x="24" y="142" width="852" height="20" rx="4" fill="#cfe5da" />
+<rect x="24" y="142" width="43" height="20" rx="4" fill="#6b4fd0" />
+<text x="24" y="194" font-size="15" font-weight="600" text-anchor="start" fill="#0b0b10">5 minutes</text>
+<text x="876" y="194" font-size="15" font-weight="600" text-anchor="end" fill="#0b0b10">1.7 GB</text>
+<rect x="24" y="204" width="852" height="20" rx="4" fill="#cfe5da" />
+<rect x="24" y="204" width="91" height="20" rx="4" fill="#6b4fd0" />
+<text x="24" y="256" font-size="15" font-weight="600" text-anchor="start" fill="#0b0b10">2 minutes at 120 fps, almost lossless, for editing</text>
+<text x="876" y="256" font-size="15" font-weight="600" text-anchor="end" fill="#0b0b10">5.5 GB</text>
+<rect x="24" y="266" width="852" height="20" rx="4" fill="#cfe5da" />
+<rect x="24" y="266" width="293" height="20" rx="4" fill="#6b4fd0" />
+<text x="24" y="314" font-size="14" font-weight="400" text-anchor="start" fill="#0b0b10">Each bar is all the memory of a computer with 16 GB. Filled: Trophy while it records.</text>
+</svg>

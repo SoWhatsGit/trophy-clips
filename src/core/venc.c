@@ -189,6 +189,11 @@ static int copy_frame(cb_venc *v, const AVFrame *in, AVFrame *out)
     return av_frame_copy_props(out, in);
 }
 
+void cb_venc_shrink(cb_venc *v)
+{
+    av_buffer_pool_uninit(&v->pool); /* what is in use goes when it is done */
+}
+
 /* Into the GPU's memory; `in` is not needed any more after this. */
 static int upload(cb_venc *v, const AVFrame *in, AVFrame *out)
 {
@@ -309,7 +314,7 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     x->max_b_frames = 0;
     int kbps = cb_config_video_kbps(cfg);
     if (cfg->max_mb) /* all that memory would be a waste */
-        kbps = FFMIN(kbps, FFMAX(cb_config_plenty_kbps(w, h, cfg->fps) * 4 / 3, 20000));
+        kbps = FFMIN(kbps, FFMAX(cb_config_plenty_kbps(w, h, cfg->fps), 20000));
     x->bit_rate = kbps * 1000LL;
     if (strcmp(c->name, "libsvtav1"))
     { /* which only takes a maximum in CRF mode */

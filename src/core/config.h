@@ -5,6 +5,7 @@
 #include "core/pool.h"
 
 #include <stddef.h>
+#include <stdint.h>
 
 #define CB_MAX_TRACKS 9
 #define CB_FIXED_TRACKS 3 /* mix, game, mic */
@@ -33,7 +34,8 @@ typedef struct
 typedef struct
 {
     int seconds;
-    int max_mb; /* memory for the buffer; 0: what the bitrate needs */
+    int max_mb;   /* memory for the buffer; 0: what the bitrate needs */
+    int queue_mb; /* and for clips being saved or waiting for that; 0: see cb_config_queue_mb */
 
     char codec[16];   /* auto | h264 | hevc | av1 */
     char encoder[32]; /* auto | nvenc | vaapi | software | FFmpeg encoder name */
@@ -93,6 +95,8 @@ int cb_config_resolve(cb_config *c, char *err, size_t errn);
  * recording is the clip, so it is no higher than what keeps a full one under
  * save_mb. All need a resolved configuration. */
 int cb_config_video_kbps(const cb_config *c);
+/* What queue_mb means on a computer with this much memory, in bytes. */
+int cb_config_queue_mb(const cb_config *c, int64_t total);
 /* The max_mb that gives this bitrate. */
 int cb_config_memory_mb(const cb_config *c, int video_kbps);
 /* From here on more hardly shows in the compressed clip: 0.75 bits per pixel. */

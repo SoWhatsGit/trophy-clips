@@ -8,6 +8,7 @@
 #include "core/ring.h"
 
 #include <libavutil/frame.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 
 typedef struct cb_recorder cb_recorder;
@@ -19,10 +20,11 @@ typedef struct
     bool d3d11;          /* it is NVENC, without CUDA */
     int width, height;
     int64_t frames, repeated, dropped;
-    int last_id; /* of a save */
-    int saving;  /* clips, also waiting ones, and what was recorded of them */
-    int64_t saving_bytes;
-    char trouble[600]; /* why a clip is still waiting to be written, or empty */
+    int last_id;          /* of a save */
+    int saving;           /* clips, also waiting ones, and what was recorded of them */
+    int64_t saving_bytes; /* in memory */
+    int64_t parked_bytes; /* and on the drive, see park.h */
+    char trouble[600];    /* why a clip is still waiting to be written, or empty */
 } cb_status;
 
 /* cfg must outlive the recorder. */
@@ -47,6 +49,10 @@ typedef enum
 /* Takes the footage out of the buffer, which can take a moment if the next clip
  * is to go on where this one ends, and writes the clip in the background. Returns the save's id, or -1 with a message in err. */
 int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn);
+/* Finishes the clips that Trophy did not get to the last time, say because the power went off. Returns how many. */
+int cb_recorder_recover(cb_recorder *r);
+/* The program ends right after this, before they are done, on purpose. */
+void cb_recorder_abandon(cb_recorder *r);
 /* text: the clip's path once done, the longest one's if there are several, or what went wrong. While running: what keeps
  * it from being written, if anything does; it is tried again until it works. */
 cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char *text, size_t n);
@@ -55,6 +61,8 @@ int cb_recorder_saving(cb_recorder *r);
 void cb_recorder_status(cb_recorder *r, cb_status *s);
 /* The longest that encoding a frame took since this was asked before, in ms. */
 int cb_recorder_slowest(cb_recorder *r);
+/* For tests: the encoder stands still for so long, once. */
+extern atomic_int cb_recorder_hold_ms;
 /* Once capturing has stopped: waits until all clips are written. */
 void cb_recorder_finish(cb_recorder *r);
 /* Decodes the last two seconds in memory on the processor, which takes about as long. How

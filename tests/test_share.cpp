@@ -12,8 +12,10 @@ extern "C"
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QDragEnterEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMimeData>
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -373,6 +375,36 @@ private slots:
         QVERIFY2(shown >= 20, qPrintable(QString::number(shown)));
         QTRY_VERIFY(qAbs(number(last) - 45) <= 2);
         QCOMPARE(p.position(), 1.5);
+    }
+
+    // A video from the file manager.
+    void drop()
+    {
+        ShareWindow w;
+        w.silence();
+        w.show();
+        auto drag = [&](const QList<QUrl> &urls)
+        {
+            QMimeData m;
+            m.setUrls(urls);
+            QT_WARNING_PUSH QT_WARNING_DISABLE_DEPRECATED // the other constructor is too new
+            QDragEnterEvent in(QPoint(50, 50), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::NoModifier);
+            QT_WARNING_POP
+            in.ignore();
+            QApplication::sendEvent(&w, &in);
+            if (!in.isAccepted())
+                return false;
+            QDropEvent d(QPointF(50, 50), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(&w, &d);
+            return d.isAccepted() && d.dropAction() == Qt::CopyAction;
+        };
+        const QUrl clip = QUrl::fromLocalFile(m_clip);
+        QVERIFY(!drag({ QUrl::fromLocalFile(m_dir.filePath("notes.txt")) }));
+        QVERIFY(!drag({ QUrl("https://example.com/a.mp4") }));
+        QVERIFY(!drag({ clip, clip }));
+        QVERIFY(!w.findChild<QPushButton *>("share")->isEnabled());
+        QVERIFY(drag({ clip }));
+        QTRY_VERIFY(w.findChild<QPushButton *>("share")->isEnabled());
     }
 
     void share()

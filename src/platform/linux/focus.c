@@ -7,9 +7,11 @@
 #include "platform/linux/sdbus.h"
 
 #include <errno.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <unistd.h>
 #include <xcb/randr.h>
 #include <xcb/xcb.h>
@@ -46,6 +48,43 @@ static const char script[] =
     "        w ? String(fills(w)) : '');\n"
     "})();\n";
 
+/* Stays in KWin and tells about each window that is no longer in front: asking again and
+ * again would make KWin start a script every time, while it draws a game. */
+static const char watch_script[] =
+    "(function () {\n"
+    "    var before = workspace.activeWindow;\n"
+    "    function ours() {\n"
+    "        for (var s of workspace.screens)\n"
+    "            if (s.name == '%s')\n"
+    "                return s;\n"
+    "        return workspace.screenOrder[0];\n"
+    "    }\n"
+    "    function left(w) {\n"
+    "        try {\n"
+    "            if (!w || !(w.normalWindow || w.dialog || w.fullScreen) || w.output != ours())\n"
+    "                return;\n"
+    "            var a = w.clientGeometry, b = w.output.geometry;\n"
+    "            callDBus('%s', '/trophy', 'trophy.Focus', 'Window', String(w.pid), String(w.resourceClass),\n"
+    "                String(w.caption), String(w.fullScreen || (a.x <= b.x && a.y <= b.y &&\n"
+    "                a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height)));\n"
+    "        } catch (e) {\n" /* it is gone */
+    "        }\n"
+    "    }\n"
+    "    workspace.windowActivated.connect(function (w) {\n"
+    "        if (w == before)\n"
+    "            return;\n"
+    "        left(before);\n"
+    "        before = w;\n"
+    "    });\n"
+    "    workspace.windowRemoved.connect(function (w) {\n"
+    "        if (w != before)\n"
+    "            return;\n"
+    "        left(w);\n"
+    "        before = null;\n"
+    "    });\n"
+    "    callDBus('%s', '/trophy', 'trophy.Focus', 'Window', '', '', '', '');\n" /* it runs */
+    "})();\n";
+
 typedef struct
 {
     bool done, full;
@@ -70,7 +109,7 @@ static int on_message(sd_bus_message *m, void *ud, sd_bus_error *e)
     return 1;
 }
 
-static int write_script(char *path, size_t n, const char *monitor, const char *me)
+static int write_script(const char *text, char *path, size_t n, const char *monitor, const char *me)
 {
     const char *dir = getenv("XDG_RUNTIME_DIR");
     /* It ends up between quotes. */
@@ -86,14 +125,23 @@ static int write_script(char *path, size_t n, const char *monitor, const char *m
             close(fd);
         return -errno;
     }
-    fprintf(f, script, monitor, me);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#pragma GCC diagnostic ignored "-Wformat-extra-args"
+    fprintf(f, text, monitor, me, me);
+#pragma GCC diagnostic pop
     return fclose(f) ? -EIO : 0;
 }
 
-static int ask_kwin(sd_bus *bus, const char *monitor, answer *a)
+static void unload_script(sd_bus *bus, const char *name)
 {
-    static int count;
-    char file[512] = "", name[64], object[64];
+    sd_bus_call_method(bus, KWIN, "/Scripting", SCRIPTING, "unloadScript", NULL, NULL, "s", name);
+}
+
+/* Makes KWin run it and waits for its first message. */
+static int run_script(sd_bus *bus, const char *text, const char *name, const char *monitor, answer *a)
+{
+    char file[512] = "", object[64];
     const char *me;
     sd_bus_message *reply = NULL;
     int id = -1, r, there = 0;
@@ -112,9 +160,8 @@ static int ask_kwin(sd_bus *bus, const char *monitor, answer *a)
 
     if ((r = sd_bus_get_unique_name(bus, &me)) < 0 ||
         (r = sd_bus_add_filter(bus, NULL, on_message, a)) < 0 ||
-        (r = write_script(file, sizeof file, monitor, me)) < 0)
+        (r = write_script(text, file, sizeof file, monitor, me)) < 0)
         goto out;
-    snprintf(name, sizeof name, "trophy-clips-%d-%d", (int)getpid(), ++count);
     r = sd_bus_call_method(bus, KWIN, "/Scripting", SCRIPTING, "loadScript", NULL, &reply, "ss",
                            file, name);
     if (r < 0 || (r = sd_bus_message_read(reply, "i", &id)) < 0 || id < 0)
@@ -127,13 +174,22 @@ static int ask_kwin(sd_bus *bus, const char *monitor, answer *a)
         if ((r = sd_bus_process(bus, NULL)) == 0)
             r = left > 0 ? sd_bus_wait(bus, (uint64_t)left) : -ETIMEDOUT;
     }
-    sd_bus_call_method(bus, KWIN, "/Scripting", SCRIPTING, "unloadScript", NULL, NULL, "s", name);
 out:
     if (*file)
         unlink(file);
     sd_bus_message_unref(reply);
     return a->done ? 0 : r < 0 ? r
                                : -EIO;
+}
+
+static int ask_kwin(sd_bus *bus, const char *monitor, answer *a)
+{
+    static int count;
+    char name[64];
+    snprintf(name, sizeof name, "trophy-clips-%d-%d", (int)getpid(), ++count);
+    int r = run_script(bus, script, name, monitor, a);
+    unload_script(bus, name);
+    return r;
 }
 
 static const char *base(const char *path)
@@ -315,4 +371,134 @@ bool cb_desktop_focus(const cb_config *cfg, const cb_pool *games, cb_focus *f)
          a.full ? "filling the screen" : "not filling the screen", f->game,
          (cb_now_ns() - t) / 1e6);
     return true;
+}
+
+/* ---- the last game ---- */
+
+#define WATCH_NAME "trophy-clips-watch" /* always the same, to get rid of one that was left behind */
+#define LOOK_MS 2000                    /* at the X server */
+
+struct cb_focus_watch
+{
+    const cb_config *cfg;
+    cb_thread thread;
+    int stop; /* an eventfd */
+    cb_mutex lock;
+    cb_focus game;
+    int64_t seen;
+};
+
+static void saw(cb_focus_watch *w, const answer *a)
+{
+    char exe[CB_APP_NAME] = "", why[768];
+    const char *names[] = { exe, a->class, a->title };
+    cb_pool games = { 0 };
+    cb_focus f;
+    if (atoi(a->pid) > 0)
+        program(a->pid, exe, sizeof exe);
+    cb_pool_load(&games, CB_GAME_POOL, why, sizeof why);
+    cb_focus_set(&f, &games, names, 3, a->title, a->full);
+    cb_pool_free(&games);
+    if (!*f.game)
+        return;
+    cb_lock(&w->lock);
+    w->game = f;
+    w->seen = cb_now_ns();
+    cb_unlock(&w->lock);
+}
+
+/* True if it is time to stop. */
+static bool wait_for(cb_focus_watch *w, int fd, short events, int ms)
+{
+    struct pollfd p[] = { { w->stop, POLLIN, 0 }, { fd, events, 0 } };
+    poll(p, fd >= 0 ? 2 : 1, ms);
+    return p[0].revents;
+}
+
+static void *watch(void *arg)
+{
+    cb_focus_watch *w = arg;
+    sd_bus *bus = NULL;
+    answer a = { 0 };
+    bool stop = false;
+    int r = sd_bus_open_user(&bus);
+    if (r >= 0)
+    {
+        sd_bus_set_method_call_timeout(bus, PATIENCE_US);
+        unload_script(bus, WATCH_NAME);
+        r = run_script(bus, watch_script, WATCH_NAME, w->cfg->monitor, &a);
+    }
+    LOGN("%s", r >= 0 ? "KWin tells which window was in front" : "looking at the X server for the window in front");
+    if (r >= 0)
+    {
+        a.done = false;
+        while (!stop && (r = sd_bus_process(bus, NULL)) >= 0)
+        {
+            if (a.done && *a.pid)
+                saw(w, &a);
+            a.done = false;
+            uint64_t until = UINT64_MAX;
+            int events = sd_bus_get_events(bus);
+            sd_bus_get_timeout(bus, &until);
+            if (!r)
+                stop = wait_for(w, sd_bus_get_fd(bus), (short)(events > 0 ? events : POLLIN), until == UINT64_MAX ? -1 : 100);
+        }
+        if (stop)
+            unload_script(bus, WATCH_NAME);
+        else
+            LOGN("KWin no longer tells: %s", strerror(-r));
+    }
+    else if (getenv("DISPLAY"))
+    {
+        while (!wait_for(w, -1, 0, LOOK_MS))
+        {
+            memset(&a, 0, sizeof a);
+            if (ask_x(w->cfg->monitor, &a) < 0)
+                continue;
+            saw(w, &a);
+        }
+    }
+    sd_bus_flush_close_unref(bus);
+    return NULL;
+}
+
+cb_focus_watch *cb_focus_watch_start(const cb_config *cfg)
+{
+    cb_focus_watch *w = calloc(1, sizeof *w);
+    if (!w)
+        return NULL;
+    w->cfg = cfg;
+    cb_mutex_init(&w->lock);
+    w->stop = eventfd(0, EFD_CLOEXEC);
+    if (w->stop < 0 || cb_thread_start(&w->thread, watch, w, "focus"))
+    {
+        if (w->stop >= 0)
+            close(w->stop);
+        cb_mutex_destroy(&w->lock);
+        free(w);
+        return NULL;
+    }
+    return w;
+}
+
+void cb_focus_watch_stop(cb_focus_watch **pw)
+{
+    cb_focus_watch *w = *pw;
+    if (!w)
+        return;
+    eventfd_write(w->stop, 1);
+    cb_thread_join(w->thread);
+    close(w->stop);
+    cb_mutex_destroy(&w->lock);
+    free(w);
+    *pw = NULL;
+}
+
+bool cb_focus_watch_last(cb_focus_watch *w, cb_focus *f, int64_t *ago)
+{
+    cb_lock(&w->lock);
+    *f = w->game;
+    *ago = cb_now_ns() - w->seen;
+    cb_unlock(&w->lock);
+    return *f->game;
 }

@@ -66,6 +66,17 @@ static int runs()
     return int(QFileInfo(runsPath()).size());
 }
 
+// The same, with two clips from before.
+static int fakeFinisher()
+{
+    puts("2 left, 0%\n1 left, 40%");
+    fflush(stdout);
+    if (getchar() == EOF) // the window is gone
+        return 0;
+    puts("2 done, 0 failed");
+    return 0;
+}
+
 // This program again, in place of the recorder. The first run dies without a word,
 // the second cannot start, the third works, and the fourth is ended by somebody else.
 static int fakeRecorder()
@@ -119,6 +130,7 @@ private slots:
 #else
         qputenv("XDG_CONFIG_HOME", m_dir.path().toUtf8());
         qputenv("XDG_STATE_HOME", m_dir.path().toUtf8());
+        qputenv("XDG_CACHE_HOME", m_dir.path().toUtf8()); // or the user's own clips would be finished
         qputenv("TROPHY_SOCKET", (m_dir.path() + "/none.sock").toUtf8());
 #endif
         qputenv("PIPEWIRE_REMOTE", "none"); // do not look at the real desktop
@@ -133,10 +145,18 @@ private slots:
         auto *memory = d.findChild<QSpinBox *>("memory");
         auto *plenty = d.findChild<QLabel *>("plenty");
         QCOMPARE(memory->text(), "Automatic");
+        QVERIFY(plenty->text().startsWith("Recording takes up to about ") && !plenty->text().contains("lossless"));
+        QVERIFY(!plenty->text().contains("a lot"));
+        auto *queue = d.findChild<QSpinBox *>("queue");
+        QCOMPARE(queue->text(), "Automatic");
+        queue->setValue(1 << 17);
+        QVERIFY(plenty->text().contains("take up to 131.1 GB more") && plenty->text().contains("a lot"));
+        queue->setValue(3000);
+        shot(&d, "memory");
         memory->setValue(64); // this screen is small, so little is enough
-        QVERIFY(plenty->text().contains(" Mb/s. Almost lossless from about "));
-        memory->setValue(50000);
-        QCOMPARE(plenty->text(), "Almost lossless.");
+        QVERIFY(plenty->text().contains("up to about 60 MB") && plenty->text().contains("almost lossless from "));
+        memory->setValue(120000);
+        QVERIFY(plenty->text().endsWith("The recording is almost lossless."));
         memory->setValue(1024);
         auto *codec = d.findChild<QComboBox *>("codec");
         codec->setCurrentIndex(codec->findData("h264"));
@@ -197,6 +217,7 @@ private slots:
         QCOMPARE(c.seconds, 90);
         QCOMPARE(c.save_mb, 25);
         QCOMPARE(c.max_mb, 1024);
+        QCOMPARE(c.queue_mb, 3000);
         QCOMPARE(c.save_codec, "h264");
         QCOMPARE(c.save_quality, "small");
         QCOMPARE(c.n_extra, 1);
@@ -528,6 +549,8 @@ private slots:
         {
             return w.windowIcon().pixmap(64).toImage().pixelColor(48, 48);
         };
+        auto *old = w.findChild<QLabel *>("old");
+        QTRY_COMPARE(old->text(), "Finishing a clip you saved before Trophy was closed: 40%");
         w.startOrStop();
         QTRY_COMPARE_WITH_TIMEOUT(state->text(), "Recording 640×360 (x)", 8000);
         QVERIFY(badge().red() < 230 && w.notice().isEmpty());
@@ -563,6 +586,8 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "run"))
         return fakeRecorder();
+    if (argc > 1 && !strcmp(argv[1], "finish"))
+        return fakeFinisher();
     QApplication app(argc, argv);
     TestGui t;
     return QTest::qExec(&t, argc, argv);

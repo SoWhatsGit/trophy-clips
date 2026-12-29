@@ -8,6 +8,7 @@
 #define FAIL(...) return snprintf(err, errn, __VA_ARGS__), -1
 #define PART 81 /* so that a long title leaves room for the date */
 #define NO_GAME "Trophy Clip"
+#define LINGER 30 /* seconds; a clip of the desktop after a game should not be called after it */
 
 static const struct
 {
@@ -253,4 +254,12 @@ void cb_focus_set(cb_focus *f, const cb_pool *games, const char *const *names, i
     cb_name_clean(whole, f->game, sizeof f->game);
     if (!*f->game)
         cb_name_clean(f->app, f->game, sizeof f->game);
+}
+
+bool cb_focus_linger(cb_focus *f, const cb_focus *last, int64_t ago, int seconds)
+{
+    if (*f->game || !*last->game || ago > LINGER * CB_NS || ago >= seconds * CB_NS)
+        return false;
+    *f = *last;
+    return true;
 }

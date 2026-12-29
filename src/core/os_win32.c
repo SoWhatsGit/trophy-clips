@@ -357,6 +357,11 @@ void cb_state_dir(char *out, size_t n)
         snprintf(out, n, "%s/trophy-clips", env("LOCALAPPDATA", "."));
 }
 
+void cb_cache_dir(char *out, size_t n)
+{
+    cb_state_dir(out, n);
+}
+
 void cb_default_clip_dir(char *out, size_t n)
 {
     snprintf(out, n, "%s\\Videos\\Clips", env("USERPROFILE", "."));
@@ -429,6 +434,54 @@ int cb_events_wait(intptr_t listen, int timeout_ms)
 }
 
 /* ---- for the diary ---- */
+
+static int gone_wrong(void)
+{
+    DWORD e = GetLastError();
+    return e == ERROR_DISK_FULL || e == ERROR_HANDLE_DISK_FULL ? -ENOSPC : -EIO;
+}
+
+intptr_t cb_big_open(const char *path, bool create)
+{
+    HANDLE h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, create ? CREATE_NEW : OPEN_EXISTING,
+                           FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    return h == INVALID_HANDLE_VALUE ? -1 : (intptr_t)h;
+}
+int cb_big_write(intptr_t f, const char *data, size_t n)
+{
+    while (n)
+    {
+        DWORD k = 0;
+        if (!WriteFile((HANDLE)f, data, (DWORD)(n < 1 << 30 ? n : 1 << 30), &k, NULL) || !k)
+            return gone_wrong();
+        data += k;
+        n -= k;
+    }
+    return 0;
+}
+int cb_big_settle(intptr_t f)
+{
+    return FlushFileBuffers((HANDLE)f) ? 0 : gone_wrong();
+}
+int cb_big_seek(intptr_t f, int64_t to)
+{
+    return SetFilePointerEx((HANDLE)f, (LARGE_INTEGER){ .QuadPart = to }, NULL, FILE_BEGIN) ? 0 : gone_wrong();
+}
+int cb_big_write_at(intptr_t f, int64_t at, const char *data, size_t n)
+{
+    DWORD k = 0;
+    OVERLAPPED o = { .Offset = (DWORD)at, .OffsetHigh = (DWORD)(at >> 32) };
+    return WriteFile((HANDLE)f, data, (DWORD)n, &k, &o) && k == n ? 0 : gone_wrong();
+}
+int64_t cb_big_read(intptr_t f, char *data, size_t n)
+{
+    DWORD k = 0;
+    return ReadFile((HANDLE)f, data, (DWORD)(n < 1 << 30 ? n : 1 << 30), &k, NULL) ? (int64_t)k : gone_wrong();
+}
+void cb_big_close(intptr_t f)
+{
+    CloseHandle((HANDLE)f);
+}
 
 intptr_t cb_append_open(const char *path)
 {
@@ -577,6 +630,11 @@ int64_t cb_disk_free(const char *path)
 {
     ULARGE_INTEGER n;
     return GetDiskFreeSpaceExA(path, &n, NULL, NULL) ? (int64_t)n.QuadPart : -1;
+}
+
+bool cb_dir_in_memory(const char *path)
+{
+    return false;
 }
 
 void cb_boot_stamp(char *out, size_t n)

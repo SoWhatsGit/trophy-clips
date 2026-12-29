@@ -9,7 +9,77 @@ Nothing touches the disk until then, and nothing is ever drawn on the screen.
   <img src="data/screenshots/share.png" width="720" alt="Trim and share: a clip with a part marked on its timeline, a volume for each sound track, and a button to get a link">
 </p>
 
-**Status:** early, but in use. What has been tried so far:
+**New here?** [What it does](#in-plain-words) · [Why so much memory?](#why-is-it-using-so-much-memory) ·
+[What to choose](#just-tell-me-what-to-choose) · [Every setting](#every-setting-one-by-one) · [Get it](#get-it)
+
+## In plain words
+
+Trophy films your screen all the time, but only remembers the last bit, one minute unless you change it. Nothing
+is saved. Then something great happens, you press **Alt+F10**, and that last minute becomes a video in
+your `Videos/Clips` folder. That is all there is to it.
+
+**You do not have to change any setting.** Install it, press "Start recording", play.
+
+### Why is it using so much memory?
+
+Because the last minute has to be somewhere, and Trophy keeps it in memory (RAM) instead of writing to your
+drive all day. **Normally that is about half a gigabyte**, and it does not grow while you play: the
+oldest second goes as a new one comes in.
+
+![Memory that Trophy takes while recording, on a computer with 16 GB](data/how/memory.svg)
+
+So if you see a screenshot of Trophy with 10 GB or more, that person asked for it. Three things make it take more:
+
+* **A longer clip.** Each minute you want to go back takes about 300 MB.
+* **Saving.** After you press the button, Trophy makes the clip small, which takes 1 to 3 GB on top for a few
+  minutes. If you save several clips in a row, the later ones wait for their turn, in memory while
+  there is room and otherwise on your drive. When they are done, all of that is given back.
+* **"Recording memory" in the settings.** It is on "Automatic". Setting it to thousands of MB makes a nearly
+  perfect recording, for people who edit videos and have memory to spare. It does *not* make files smaller.
+
+Want it to take less? Leave "Recording memory" on Automatic, choose a shorter clip, and "Instant" for saving.
+
+### What if the power goes off?
+
+Clips that you saved are safe, even if they were not finished: a few seconds after you press the button, there is a copy
+on your drive. Trophy keeps it until the video is done, and finishes the rest as soon as you open it again. The same if Trophy crashes, or if you turn
+off the computer too early. Only what you had not saved yet is gone.
+
+### Just tell me what to choose
+
+| I want… | Set this |
+|---|---|
+| it to just work | nothing, it is ready |
+| to send clips to friends | "Keep files under": the limit of your chat app, such as 10 MB. Or press "Trim and share" for a link |
+| clips to edit later | Quality: High. Leave Codec on H.265 |
+| the smallest files | Codec: AV1, Quality: Low |
+| clips to be ready at once | Saving: Instant |
+| it to run well on an old computer | Clip length: 30 seconds, Frame rate: 30, Saving: Instant |
+| the very best, and I have 32 GB or more | Quality: High, Recording memory: 4096 MB |
+
+### Every setting, one by one
+
+| Setting | What it does | Normally |
+|---|---|---|
+| **Clip length** | How far back a clip goes. Longer takes more memory. | 60 seconds |
+| **Frame rate** | How smooth the video is. 60 is what most videos have; 120 looks smooth in slow motion, and makes larger files. | 60 |
+| **Lighter** | Only there if your graphics card cannot record. Takes less of your processor, for a slightly softer image. | off |
+| **Recording memory** | How much memory the last minute may take. More is a better recording, not a smaller file. | Automatic |
+| **Waiting clips** | How much memory clips may take that you saved and that are not done yet. The rest of them waits on your drive. Clips look the same either way. | Automatic: an eighth of your memory |
+| **Keep files under** | No clip gets larger than this. The longer the clip, the worse it looks at the same size. | No limit |
+| **Saving** | *Efficient*: takes a few minutes in the background, and gives small files that look good. *Instant*: done in a second, but the files are larger. | Efficient |
+| **Codec** | The kind of video file. *H.265*: small, and opens in video editors. *AV1*: smallest, but some editors cannot open it. *H.264*: opens everywhere, but is the largest. | H.265 |
+| **Quality** | How good it looks, and how long you wait for it. For a clip of one minute: High up to about 5 minutes, Medium 3, Low 1. Slow computers may need longer. You can go on playing. | Medium |
+| **Folder** | Where your clips go. | `Videos/Clips` |
+| **File names** | What clips are called: the game, the date and the time. | game, date, time |
+| **Subfolders** | Puts the clips of each game in a folder of their own. | one per game |
+| **Save with** | The keys that save a clip. | Alt+F10 |
+| **Start recording when I log in** | Trophy starts with your computer, so that you cannot forget it. | off |
+| **Audio tracks** | Keeps the game, your microphone and other programs apart, so that you can turn down a friend or a song later, in an editor. | mix, game, mic |
+
+## Status
+
+Early, but in use. What has been tried so far:
 
 | | NVIDIA | AMD | Intel |
 |---|---|---|---|
@@ -126,8 +196,10 @@ next frame, and the sound goes on without a break. Put them end to end in an
 editor and there is no seam. (Not with `discard = 0`, which keeps what was saved
 in the buffer, so that clips overlap.)
 
-Clips are saved one at a time, and up to 8 can wait for their turn, in memory. Another one is
-refused until there is room.
+Clips are saved one at a time, and up to 8 can wait for their turn. Another one is refused until
+there is room. Until a clip is done, what was recorded of it is also in a file in `~/.cache/trophy-clips` or
+`%LOCALAPPDATA%\trophy-clips` (or next to the clips, if there is more room), and `queue_mb` says how much of that stays in
+memory as well. If Trophy or the computer ends before, the clip is finished the next time.
 
 A clip that cannot be written, say because the disk is full, stays in memory and is
 tried again until it works. If you stop the recorder first, it goes to the default
@@ -141,7 +213,8 @@ settings, or with `name` and `game_folders` (`title`, `app` or `off`). There are
 `{app}` for the game's program (`hl2`), `{year}`, `{month}`, `{day}`, `{hour}`,
 `{minute}` and `{second}`.
 
-The game is what is in front on the recorded monitor when you save. Something is a
+The game is what is in front on the recorded monitor when you save, or was up to 30 seconds
+before, if you had to leave it to save. Something is a
 game if it is in the pool `games` (see below), or fills the screen and is not a
 browser, a player or the like. With anything else in front, the clip is called
 `Trophy Clip …` and stays out of the folders.
@@ -153,7 +226,7 @@ by its sound, and goes by its program's name.
 ### Trimming and sharing
 
 `trophy-clips-share clip.mp4`, or "Trim and share" in the window or the application
-menu, plays a clip, cuts a part out of it, mixes the tracks you tick, and either saves
+menu, plays a clip (or drag any video onto its window), cuts a part out of it, mixes the tracks you tick, and either saves
 the copy or uploads it and puts the link on your clipboard. Copies are H.264, which plays in
 browsers and chats; the original stays as it is. Copies made for a link are deleted
 when Trophy quits.
@@ -204,7 +277,7 @@ one click in the GUI. That also works while recording:
 [HOW-IT-WORKS.md](HOW-IT-WORKS.md) shows every step in charts, for everybody. In short:
 
 * Recording uses a high bitrate and a cheap encoder, because it only costs RAM.
-  Give it more with `max_mb` ("Memory" in the settings): "Efficient" clips then
+  Give it more with `max_mb` ("Recording memory" in the settings): "Efficient" clips then
   start from an almost lossless copy. The size of the files does not depend on it.
 * Without a GPU that can record, the processor does (x264). `light = 1` ("Lighter" in the
   settings, which show it only then) takes less of it, for an image a little less sharp.
