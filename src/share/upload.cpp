@@ -9,6 +9,7 @@ extern "C"
 #include <QFile>
 #include <QHttpMultiPart>
 #include <QNetworkReply>
+#include <QRandomGenerator>
 #include <QUrl>
 
 // catbox.moe/tools.php and catbox.moe/faq.php
@@ -29,9 +30,32 @@ bool suffers(qint64 partBytes, double seconds, int width, int height, double fps
     return partBytes > kLargestUpload && least > kLargestUpload;
 }
 
+// Catbox knows files by their content, and gives the link from the last time. If that upload broke off, it leads to an
+// empty file for ever, however often the same is sent. So every upload is different: by a box at the end that players skip.
+static void makeUnique(const QString &path)
+{
+    QByteArray box("\0\0\0\x18"
+                   "free",
+                   8);
+    for (int i = 0; i < 2; i++)
+    {
+        const quint64 r = QRandomGenerator::system()->generate64();
+        box.append(reinterpret_cast<const char *>(&r), sizeof r);
+    }
+    QFile f(path);
+    const qint64 size = f.size();
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Append) || f.write(box) != box.size() || !f.flush())
+    {
+        LOGN("the copy of a clip could not be changed; Catbox may know it already");
+        if (f.isOpen())
+            f.resize(size);
+    }
+}
+
 void Upload::start(const QString &path)
 {
     cancel();
+    makeUnique(path);
     auto *file = new QFile(path);
     if (!file->open(QIODevice::ReadOnly))
     {

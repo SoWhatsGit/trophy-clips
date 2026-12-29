@@ -122,6 +122,11 @@ class TestShare : public QObject
                 });
             });
         }
+        QByteArray file() const
+        {
+            const qsizetype from = sent.indexOf("ftyp") - 4;
+            return sent.mid(from, size);
+        }
         void say(const QByteArray &status, const QByteArray &body)
         {
             answer = "HTTP/1.1 " + status + "\r\nContent-Length: " + QByteArray::number(body.size()) +
@@ -463,9 +468,13 @@ private slots:
         server.stored = 0;
         w.findChild<QPushButton *>("share")->click();
         QTRY_VERIFY_WITH_TIMEOUT(message->text().contains("is empty"), 20000);
+        const QByteArray first = server.file();
         server.stored = 1000;
         w.findChild<QPushButton *>("share")->click();
         QTRY_VERIFY_WITH_TIMEOUT(message->text().contains("the whole clip"), 20000);
+        // the same clip, but not the same file: Catbox would give the link of the one that it lost
+        QCOMPARE(server.file().size(), first.size() + 24);
+        QVERIFY(server.file().startsWith(first));
         server.stored = -1;
         QVERIFY(!link->isVisible());
         QCOMPARE(QApplication::clipboard()->text(), "before");
@@ -565,13 +574,13 @@ private slots:
         server.forCheck = "404 Not Found";
         server.say("200 OK", "https://files.catbox.moe/new.mp4");
         const QString copy = QDir(Copies::folder()).entryInfoList({ "*.mp4" }, QDir::Files, QDir::Time | QDir::Reversed)[0].filePath();
-        const QDateTime made = QFileInfo(copy).lastModified();
+        const qint64 had = QFileInfo(copy).size();
         const int kept = copies();
         button->click();
         QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/new.mp4"), 20000);
         QCOMPARE(server.requests, before + 2);
         QCOMPARE(copies(), kept); // from the copy that was still there
-        QCOMPARE(QFileInfo(copy).lastModified(), made);
+        QCOMPARE(QFileInfo(copy).size(), had + 24);
         server.forCheck = "206 Partial Content";
 
         // or has nothing left of it, or never had

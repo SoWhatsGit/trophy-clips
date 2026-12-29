@@ -25,7 +25,7 @@ public:
     {
         cancel();
     }
-    void start(const QString &file);
+    void start(const QString &file); // an MP4 of ours, which gets a little longer
     void check(const QString &link); // whether it still leads to anything
     void cancel();
 signals:

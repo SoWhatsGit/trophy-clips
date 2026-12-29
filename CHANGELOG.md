@@ -40,7 +40,7 @@ major.minor.patch; the ones here are tags in the repository and
   second at 1080p, and about 0.4 at 1440p, or less if your card has under 8 GB of memory.
 * The diary says when frames are lost that way.
 * Catbox sometimes gives a link and stores nothing, so that others get an empty video. Trophy looks now before it gives
-  you the link, tells you, and uploads the clip again if you share it once more.
+  you the link, tells you, and uploads the clip again if you share it once more, so that Catbox takes it for a new one.
 * "Trim and share" went on showing the link of the part you shared before when you chose another one.
 
 ## 0.1.5 (2026-12-28)
