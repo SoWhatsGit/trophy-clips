@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "share/upload.h"
 
+extern "C"
+{
+#include "core/os.h"
+}
+
 #include <QFile>
 #include <QHttpMultiPart>
 #include <QNetworkReply>
@@ -34,6 +39,7 @@ void Upload::start(const QString &path)
         delete file;
         return;
     }
+    m_size = file->size();
     auto *form = new QHttpMultiPart(QHttpMultiPart::FormDataType);
     QHttpPart type;
     type.setRawHeader("Content-Disposition", "form-data; name=\"reqtype\"");
@@ -62,7 +68,7 @@ void Upload::start(const QString &path)
     connect(m_reply, &QNetworkReply::finished, this, &Upload::finish);
 }
 
-void Upload::check(const QString &link)
+void Upload::ask(const QString &link)
 {
     cancel();
     QByteArray test = qgetenv("TROPHY_UPLOAD_URL");
@@ -72,14 +78,52 @@ void Upload::check(const QString &link)
     // One byte, not HEAD: Catbox answers that with 200 for files it does not have.
     r.setRawHeader("Range", "bytes=0-0");
     m_reply = m_net.get(r);
+}
+
+// How large the whole file is, or -1 if the host does not say.
+static qint64 whole(const QNetworkReply *r)
+{
+    bool ok = false;
+    const int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QByteArray range = r->rawHeader("Content-Range"); // bytes 0-0/12345
+    const QByteArray size = code == 206 ? range.mid(range.indexOf('/') + 1) : code == 200 ? r->rawHeader("Content-Length")
+                                                                                          : QByteArray();
+    const qint64 n = size.toLongLong(&ok);
+    return ok ? n : -1;
+}
+
+void Upload::check(const QString &link)
+{
+    ask(link);
     auto answered = [this]
     {
-        int code = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const int code = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool gone = code == 404 || code == 410 || whole(m_reply) == 0;
         cancel(); // in case the whole file is on its way
-        emit checked(code == 404 || code == 410);
+        emit checked(gone);
     };
     connect(m_reply, &QNetworkReply::metaDataChanged, this, answered);
     connect(m_reply, &QNetworkReply::finished, this, answered); // without any answer
+}
+
+// Catbox may give a link and store nothing (29 December 2026), and nobody would know before they open it.
+void Upload::verify(const QString &link)
+{
+    ask(link);
+    auto answered = [this, link]
+    {
+        const qint64 there = whole(m_reply);
+        cancel();
+        if (there < 0 || there == m_size)
+        {
+            emit done(link);
+            return;
+        }
+        LOGN("Catbox gave a link, but has %lld of %lld bytes", (long long)there, (long long)m_size);
+        emit failed(there ? tr("Catbox did not store the whole clip.") : tr("Catbox gave a link, but the file behind it is empty."));
+    };
+    connect(m_reply, &QNetworkReply::metaDataChanged, this, answered);
+    connect(m_reply, &QNetworkReply::finished, this, answered);
 }
 
 void Upload::cancel()
@@ -109,8 +153,10 @@ void Upload::finish()
     QUrl link(QString::fromUtf8(body).trimmed(), QUrl::StrictMode);
     if (!link.isValid() || link.scheme() != "https" || link.host().isEmpty())
     {
+        const QByteArray said = body.contains("://") ? QByteArray("something with a link in it") : body.simplified().left(200);
+        LOGN("Catbox answered %d with %d bytes: %s", code, int(body.size()), said.constData());
         emit failed(tr("Catbox did not return a link."));
         return;
     }
-    emit done(link.toString(QUrl::FullyEncoded));
+    verify(link.toString(QUrl::FullyEncoded));
 }

@@ -77,7 +77,9 @@ class TestShare : public QObject
 
     struct Server : QTcpServer
     {
-        QByteArray got, answer, forCheck = "206 Partial Content";
+        QByteArray got, sent, answer, forCheck = "206 Partial Content";
+        qint64 stored = -1; // -1: all that was sent
+        qint64 size = 0;
         int requests = 0, checks = 0;
         bool ranged = false;
         Server()
@@ -94,7 +96,12 @@ class TestShare : public QObject
                     if (head > 0 && got.startsWith("GET"))
                     {
                         checks++;
-                        s->write("HTTP/1.1 " + forCheck + "\r\nContent-Length: 1\r\nConnection: close\r\n\r\n.");
+                        const qint64 all = stored < 0 ? size : stored;
+                        if (all && forCheck.startsWith("206"))
+                            s->write("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/" + QByteArray::number(all) +
+                                     "\r\nContent-Length: 1\r\nConnection: close\r\n\r\n.");
+                        else // as Catbox does for an empty file
+                            s->write("HTTP/1.1 " + (all ? forCheck : "200 OK") + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                         ranged = got.contains("bytes=0-0");
                         s->disconnectFromHost();
                         return;
@@ -105,6 +112,10 @@ class TestShare : public QObject
                     if (head > 0 && got.size() >= head + 4 + m.captured(1).toLongLong())
                     {
                         requests++;
+                        sent = got;
+                        const QByteArray form = got.mid(head + 4); // the file is the last part of it
+                        const QByteArray end = "\r\n" + form.left(form.indexOf("\r\n")) + "--";
+                        size = form.lastIndexOf(end) - form.indexOf("\r\n\r\n", form.indexOf("clip.mp4")) - 4;
                         s->write(answer);
                         s->disconnectFromHost();
                     }
@@ -388,7 +399,7 @@ private slots:
             QMimeData m;
             m.setUrls(urls);
             QT_WARNING_PUSH QT_WARNING_DISABLE_DEPRECATED // the other constructor is too new
-            QDragEnterEvent in(QPoint(50, 50), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::NoModifier);
+                QDragEnterEvent in(QPoint(50, 50), Qt::CopyAction | Qt::MoveAction, &m, Qt::LeftButton, Qt::NoModifier);
             QT_WARNING_POP
             in.ignore();
             QApplication::sendEvent(&w, &in);
@@ -448,6 +459,18 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(message->text().contains("did not return a link"), 20000);
         QCOMPARE(QApplication::clipboard()->text(), "before");
 
+        server.say("200 OK", "https://files.catbox.moe/empty.mp4\n");
+        server.stored = 0;
+        w.findChild<QPushButton *>("share")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(message->text().contains("is empty"), 20000);
+        server.stored = 1000;
+        w.findChild<QPushButton *>("share")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(message->text().contains("the whole clip"), 20000);
+        server.stored = -1;
+        QVERIFY(!link->isVisible());
+        QCOMPARE(QApplication::clipboard()->text(), "before");
+        QCOMPARE(w.findChild<QPushButton *>("share")->text(), "Get a link"); // it is not remembered
+
         server.say("200 OK", "https://files.catbox.moe/abc.mp4\n");
         w.findChild<QPushButton *>("share")->click();
         QTRY_VERIFY_WITH_TIMEOUT(link->isVisible(), 20000);
@@ -457,19 +480,20 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), "https://files.catbox.moe/abc.mp4");
         w.findChild<QPushButton *>("copyDiscord")->click();
         QCOMPARE(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/abc.mp4"));
-        QCOMPARE(server.requests, 3);
+        QCOMPARE(server.requests, 5);
+        QCOMPARE(server.checks, 3);
         if (!shots.isEmpty())
             w.grab().save(shots + "/qt_shared.png");
 
         // what was sent: the fields, no trace of the real name, and a whole clip
-        QVERIFY(server.got.contains("name=\"reqtype\"\r\n") && !server.got.contains("72h"));
-        QVERIFY(server.got.contains("name=\"fileToUpload\"; filename=\"clip.mp4\""));
-        QVERIFY(!server.got.contains("clip \xc3\xbc"));
-        qsizetype from = server.got.indexOf("ftyp") - 4;
+        QVERIFY(server.sent.contains("name=\"reqtype\"\r\n") && !server.sent.contains("72h"));
+        QVERIFY(server.sent.contains("name=\"fileToUpload\"; filename=\"clip.mp4\""));
+        QVERIFY(!server.sent.contains("clip \xc3\xbc"));
+        qsizetype from = server.sent.indexOf("ftyp") - 4;
         QVERIFY(from > 0);
         QFile f(m_dir.filePath("sent.mp4"));
         QVERIFY(f.open(QIODevice::WriteOnly));
-        f.write(server.got.mid(from));
+        f.write(server.sent.mid(from));
         f.close();
         char err[768];
         cb_clip_sound s;
@@ -497,7 +521,7 @@ private slots:
         QTRY_COMPARE(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/abc.mp4"));
         QVERIFY(message->text().startsWith("Already shared"));
         QCOMPARE(server.requests, before);
-        QCOMPARE(server.checks, 1);
+        QCOMPARE(server.checks, 4);
         QVERIFY(server.ranged);
 
         // a slightly different one is new, and so is one with other tracks
@@ -548,6 +572,14 @@ private slots:
         QCOMPARE(QFileInfo(copy).lastModified(), made);
         server.forCheck = "206 Partial Content";
 
+        // or has nothing left of it, or never had
+        QTRY_VERIFY(button->isEnabled());
+        server.stored = 0;
+        button->click();
+        QTRY_VERIFY_WITH_TIMEOUT(message->text().contains("is empty"), 20000);
+        QCOMPARE(server.requests, before + 3);
+        server.stored = -1;
+
         // renamed, and in a new window: the trim is back, with its link
         QString renamed = m_dir.filePath("renamed.mp4");
         QVERIFY(QFile::copy(m_clip, renamed));
@@ -594,7 +626,7 @@ private slots:
             server.say("200 OK", "https://files.catbox.moe/later.mp4");
             later.findChild<QPushButton *>("share")->click();
             QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/later.mp4"), 20000);
-            QCOMPARE(server.checks, checks);
+            QCOMPARE(server.checks, checks + 1); // of the new one
         }
 
         // closing in the middle of the work must not hang or crash

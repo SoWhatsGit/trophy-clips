@@ -26,7 +26,7 @@ public:
         cancel();
     }
     void start(const QString &file);
-    void check(const QString &link);
+    void check(const QString &link); // whether it still leads to anything
     void cancel();
 signals:
     void checked(bool gone); // only if the host says so; it may also not answer
@@ -36,6 +36,9 @@ signals:
 
 private:
     void finish();
+    void verify(const QString &link);
+    void ask(const QString &link);
     QNetworkAccessManager m_net;
     QNetworkReply *m_reply = nullptr;
+    qint64 m_size = 0; // of the file that is sent
 };

@@ -194,7 +194,8 @@ it would tear apart are between `clang-format off` and `on`.
   graphics driver shows is dark (188 of 255 for white at 50%). `white.c` asks the desktop how
   bright white is, over Wayland. Layers whose plane has a colour pipeline are not dark: there
   the graphics card does it. Never seen running yet: that case, and HDR with a brightness.
-* `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte.
+* `HEAD` on Catbox says 200 for files that do not exist. Ask for one byte. It may also give a link to an empty file, while
+  its status page says that all is well (29 December 2026), so `verify` in `upload.cpp` compares the size.
 * "Failed setup for format d3d11: hwaccel initialisation returned error" comes once for each decoder on Windows and
   means nothing: decoding on the graphics card works after it.
 * With `direct` on Linux, OpenGL draws on VAAPI's own surfaces (`av_hwframe_map` to dmabufs). FFmpeg never gives those
