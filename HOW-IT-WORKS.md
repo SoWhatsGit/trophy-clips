@@ -119,6 +119,8 @@ flowchart TD
   this clip, everything from it on to the next. Sound is cut at the same time, to the sample.
 * If the cut does not work out in time, the two clips overlap instead. Losing footage between them
   would be worse.
+* **Closing Trophy** ends the recording at once. The program that recorded goes on with the clips, without a window, and
+  ends when they are done. You can record again meanwhile: only one clip is compressed at a time, whoever saved it.
 * **The copy on the drive** is what was recorded, not compressed again. It is written 3 seconds after you save,
   if the clip is not done by then, at 500 MB a second at most, and deleted when the clip is done. If the power goes
   off, Trophy crashes or the computer is turned off, the next start finds it and goes on, whether you record then

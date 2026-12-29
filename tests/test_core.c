@@ -645,8 +645,8 @@ static void test_events(void)
         int sig, event;
     } signals[] = {
         { SIGUSR1, CB_EV_SAVE },
-        { SIGTERM, CB_EV_QUIT },
-        { SIGHUP, CB_EV_QUIT },
+        { SIGTERM, CB_EV_QUIT | CB_EV_LEAVE },
+        { SIGHUP, CB_EV_QUIT | CB_EV_HANGUP },
         { SIGINT, CB_EV_QUIT },
     };
     for (int i = 0; i < 4; i++)
@@ -663,7 +663,7 @@ static void test_events(void)
     if (w)
     {
         PostMessageA(w, WM_ENDSESSION, TRUE, 0);
-        CHECK(cb_events_wait(-1, 2000) == CB_EV_QUIT);
+        CHECK(cb_events_wait(-1, 2000) == (CB_EV_QUIT | CB_EV_LEAVE));
     }
     else
     {

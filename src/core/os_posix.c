@@ -134,7 +134,9 @@ static void raise_event(char what)
 
 static void on_signal(int sig)
 {
-    raise_event(sig == SIGUSR1 ? 's' : 'q');
+    raise_event(sig == SIGUSR1 ? 's' : sig == SIGTERM ? 't'
+                                   : sig == SIGHUP    ? 'h'
+                                                      : 'q');
 }
 
 /* A handler, not signalfd: that needs the signals blocked in every thread, and the
@@ -169,7 +171,9 @@ int cb_events_wait(intptr_t listen_socket, int timeout_ms)
     if (p[0].revents)
         ev |= CB_EV_CLIENT;
     if (p[1].revents && read(events[0], &what, 1) == 1)
-        ev |= what == 's' ? CB_EV_SAVE : CB_EV_QUIT;
+        ev |= what == 's' ? CB_EV_SAVE : what == 't' ? CB_EV_QUIT | CB_EV_LEAVE
+                                   : what == 'h'     ? CB_EV_QUIT | CB_EV_HANGUP
+                                                     : CB_EV_QUIT;
     return ev;
 }
 
@@ -373,18 +377,28 @@ void cb_default_clip_dir(char *out, size_t n)
     snprintf(out, n, "%s/Videos/Clips", home());
 }
 
-void cb_ipc_path(char *out, size_t n)
+void cb_ipc_path(char *out, size_t n, bool finisher)
 {
-    const char *o = getenv("TROPHY_SOCKET"), *r = getenv("XDG_RUNTIME_DIR");
+    const char *o = getenv("TROPHY_SOCKET"), *r = getenv("XDG_RUNTIME_DIR"), *more = finisher ? "-finish" : "";
     if (o && *o)
-        snprintf(out, n, "%s", o);
+        snprintf(out, n, "%s%s", o, more);
     else if (r && *r)
-        snprintf(out, n, "%s/trophy-clips.sock", r);
+        snprintf(out, n, "%s/trophy-clips.sock%s", r, more);
     else
-        snprintf(out, n, "%s/.trophy-clips.sock", home());
+        snprintf(out, n, "%s/.trophy-clips.sock%s", home(), more);
 }
 
 /* ---- for the diary ---- */
+
+intptr_t cb_turn_file(const char *path)
+{
+    int f = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (f < 0 || !flock(f, LOCK_EX | LOCK_NB))
+        return f;
+    int busy = errno == EWOULDBLOCK;
+    close(f);
+    return busy ? -2 : -1;
+}
 
 intptr_t cb_big_open(const char *path, bool create)
 {

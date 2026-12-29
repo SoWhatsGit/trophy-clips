@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
-project(trophy-clips VERSION 0.1.5 LANGUAGES C)
+project(trophy-clips VERSION 0.1.6 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -217,6 +217,14 @@ add_test(NAME seam_compressed COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clip
 add_test(NAME seam_parked COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software
          save_codec=h264 save_effort=fast queue_mb=1)
 set_tests_properties(seam seam_compressed seam_parked PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
+
+# What becomes of clips when the recorder ends: stopped, told to leave, or killed.
+add_executable(drawn tests/drawn.c src/cli/main.c ${MANIFEST})
+target_link_libraries(drawn PRIVATE clipcore)
+if(NOT WIN32)
+  add_test(NAME finish COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/finish.sh $<TARGET_FILE:drawn> ${CMAKE_CURRENT_BINARY_DIR}/finish)
+  set_tests_properties(finish PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
+endif()
 
 # Run by hand, with tests/stress.sh.
 add_executable(squeeze tests/squeeze.c ${MANIFEST})

@@ -367,21 +367,22 @@ void cb_default_clip_dir(char *out, size_t n)
     snprintf(out, n, "%s\\Videos\\Clips", env("USERPROFILE", "."));
 }
 
-void cb_ipc_path(char *out, size_t n)
+void cb_ipc_path(char *out, size_t n, bool finisher)
 {
     char user[128] = "user";
     DWORD len = sizeof user;
     const char *o = getenv("TROPHY_SOCKET");
     GetUserNameA(user, &len);
-    snprintf(out, n, "\\\\.\\pipe\\%s-%s", o && *o ? o : "trophy-clips", user);
+    snprintf(out, n, "\\\\.\\pipe\\%s%s-%s", o && *o ? o : "trophy-clips", finisher ? "-finish" : "", user);
 }
 
-static HANDLE quit_event, save_event;
+static HANDLE quit_event, save_event, leave_event;
 
 static BOOL WINAPI on_console(DWORD type)
 {
-    SetEvent(quit_event);
-    if (type != CTRL_C_EVENT && type != CTRL_BREAK_EVENT)
+    const bool leave = type != CTRL_C_EVENT && type != CTRL_BREAK_EVENT;
+    SetEvent(leave ? leave_event : quit_event);
+    if (leave)
         Sleep(4000); /* we are ended as soon as this returns */
     return TRUE;
 }
@@ -410,10 +411,11 @@ int cb_events_init(void)
 {
     cb_thread t;
     cb_thread_start(&t, session, NULL, "session");
-    quit_event = CreateEventA(NULL, TRUE, FALSE, NULL);
+    quit_event = CreateEventA(NULL, FALSE, FALSE, NULL);
+    leave_event = CreateEventA(NULL, FALSE, FALSE, NULL);
     save_event = CreateEventA(NULL, FALSE, FALSE, NULL);
     SetConsoleCtrlHandler(on_console, TRUE);
-    return quit_event && save_event ? 0 : -EIO;
+    return quit_event && save_event && leave_event ? 0 : -EIO;
 }
 
 void cb_events_save(void)
@@ -423,12 +425,13 @@ void cb_events_save(void)
 
 int cb_events_wait(intptr_t listen, int timeout_ms)
 {
-    HANDLE h[] = { quit_event, save_event, (HANDLE)listen };
-    switch (WaitForMultipleObjects(listen > 0 ? 3 : 2, h, FALSE, (DWORD)timeout_ms))
+    HANDLE h[] = { leave_event, quit_event, save_event, (HANDLE)listen };
+    switch (WaitForMultipleObjects(listen > 0 ? 4 : 3, h, FALSE, (DWORD)timeout_ms))
     {
-    case WAIT_OBJECT_0: return CB_EV_QUIT;
-    case WAIT_OBJECT_0 + 1: return CB_EV_SAVE;
-    case WAIT_OBJECT_0 + 2: return CB_EV_CLIENT;
+    case WAIT_OBJECT_0: return CB_EV_QUIT | CB_EV_LEAVE;
+    case WAIT_OBJECT_0 + 1: return CB_EV_QUIT;
+    case WAIT_OBJECT_0 + 2: return CB_EV_SAVE;
+    case WAIT_OBJECT_0 + 3: return CB_EV_CLIENT;
     default: return 0;
     }
 }
@@ -439,6 +442,14 @@ static int gone_wrong(void)
 {
     DWORD e = GetLastError();
     return e == ERROR_DISK_FULL || e == ERROR_HANDLE_DISK_FULL ? -ENOSPC : -EIO;
+}
+
+intptr_t cb_turn_file(const char *path)
+{
+    HANDLE h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_HIDDEN, NULL);
+    return h != INVALID_HANDLE_VALUE                 ? (intptr_t)h
+         : GetLastError() == ERROR_SHARING_VIOLATION ? -2
+                                                     : -1;
 }
 
 intptr_t cb_big_open(const char *path, bool create)

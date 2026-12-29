@@ -135,27 +135,42 @@ static QStringList clips(const QStringList &diary, int last)
         turn("^it is its turn after ([\\d.]+) s"),
         end("^(finished|failed) after ([\\d.]+) s of work"),
         saved("^saved .*: ([\\d.]+) MB, from ");
+    static const QRegularExpression
+        who("^.{23} (recorder|finish-\\d+): (.*)$"),
+        before("^is from before, ([\\d.]+) s, (\\d+) MB on the drive; called '(.*)' in '"),
+        on("^\\d+ clips are not done; going on with them as (finish-\\d+)$");
+    struct Program
+    { // each counts its clips on its own
+        QMap<int, Clip> now;
+        int running = 0;
+    };
     QStringList out;
-    QMap<int, Clip> now;
-    int running = 0;
-    auto flush = [&]
+    QMap<QString, Program> programs;
+    auto flush = [&](const QString &name)
     {
+        const QMap<int, Clip> now = programs.take(name).now;
         for (auto i = now.cbegin(); i != now.cend(); ++i)
             out << (cell(QString::number(i.key()), 4) + cell(i->asked, 19) + cell(i->length, 9) + cell(i->size, 10) + cell(i->limit, 8) +
                     cell(i->before, 6) + cell(i->waited, 9) + cell(i->work, 9) + cell(QString::number(i->tries), 5) + cell(i->file, 10) +
                     cell(i->result, 12) + i->name);
-        now.clear();
-        running = 0;
     };
     for (const QString &l : diary)
     {
-        int at = l.indexOf(" recorder: ");
-        if (at < 0)
+        QRegularExpressionMatch m = who.match(l), n;
+        if (!m.hasMatch())
             continue;
-        QString text = l.mid(at + 11);
+        const QString name = m.captured(1), text = m.captured(2);
         if (text.contains(" starts recording"))
-            flush(); // the numbers begin again
-        QRegularExpressionMatch m = about.match(text), n;
+            flush(name); // the numbers begin again
+        if ((n = on.match(text)).hasMatch())
+        { // the recording has ended, and another one may begin meanwhile
+            flush(n.captured(1));
+            programs[n.captured(1)] = programs.take(name);
+            continue;
+        }
+        QMap<int, Clip> &now = programs[name].now;
+        int &running = programs[name].running;
+        m = about.match(text);
         if (m.hasMatch())
         {
             int id = m.captured(1).toInt();
@@ -169,6 +184,14 @@ static QStringList clips(const QStringList &diary, int last)
                 c.limit = n.captured(3) == "0" ? QString("none") : n.captured(3) + " MB";
                 c.before = n.captured(4);
                 c.name = n.captured(5);
+                c.result = "waiting";
+            }
+            else if ((n = before.match(what)).hasMatch())
+            {
+                c.asked = "(from before)";
+                c.length = n.captured(1) + " s";
+                c.size = n.captured(2) + " MB";
+                c.name = n.captured(3);
                 c.result = "waiting";
             }
             else if ((n = turn.match(what)).hasMatch())
@@ -192,7 +215,8 @@ static QStringList clips(const QStringList &diary, int last)
             now[running].file = n.captured(1) + " MB";
         }
     }
-    flush();
+    for (const QString &name : programs.keys())
+        flush(name);
     if (out.isEmpty())
         return { "none" };
     out = out.mid(qMax(0, int(out.size()) - last));

@@ -87,6 +87,23 @@ void cb_diary_open(const char *who, bool recorder)
     d.on = true;
 }
 
+void cb_diary_rename(const char *who)
+{
+    if (!d.on)
+        return;
+    cb_lock(&d.lock);
+    snprintf(d.who, sizeof d.who, "%s", who);
+    if (d.keep)
+    { /* now another one sees to the file's size, and may exchange it */
+        d.keep = false;
+        cb_crash_log(-1, "");
+        cb_append_close(d.file);
+        d.file = cb_append_open(d.path);
+    }
+    cb_crash_log(d.file, d.who);
+    cb_unlock(&d.lock);
+}
+
 void cb_diary_close(void)
 {
     if (!atomic_exchange(&d.on, false))

@@ -13,6 +13,9 @@ major.minor.patch; the ones here are tags in the repository and
   file is deleted then.
 * Clips that wait for their turn no longer pile up in memory. "Waiting clips" in the settings says how much memory
   they may take, normally an eighth of what the computer has; the rest of them waits on your drive.
+* **Close Trophy whenever you like**: stopping the recording or quitting takes effect at once, and the clips you
+  saved are finished in the background. The window shows how far they are, and you can start recording again
+  meanwhile. Before, it did not answer until the last clip was done, which took minutes.
 * Drag a video from your files onto "Trim and share" to open it.
 * The README begins with an explanation for everybody: what Trophy does, why it takes memory, what to choose, and
   every setting.

@@ -376,6 +376,8 @@ static int flush(cb_park *p)
     return e;
 }
 
+atomic_bool cb_park_hurry;
+
 static int push(cb_park *p, const void *data, size_t n, atomic_bool *stop)
 {
     for (const char *d = data; n;)
@@ -392,7 +394,8 @@ static int push(cb_park *p, const void *data, size_t n, atomic_bool *stop)
             return e;
         if (*stop)
             return AVERROR_EXIT;
-        cb_sleep_ms(PAUSE_MS);
+        if (!cb_park_hurry)
+            cb_sleep_ms(PAUSE_MS);
     }
     return 0;
 }

@@ -29,16 +29,13 @@ Take out what is done.
      the window. Just play them: that the mix has them too is fine (decided), and no other track does.
    * Frames stay on the graphics card all the way to the encoder, no copy to memory and back. Then
      measure again, also a game's average and worst 1% of frames with Trophy off and on.
-5. While Trophy finishes clips after "stop", it answers nobody: `trophy-clips status` hangs and the window
-   looks stuck, for minutes with several clips. It should go on answering, and the window say what it waits for.
-   Or it stops at once, as clips are safe on the drive now and `trophy-clips finish` goes on with them.
-6. Later, wished for by the user:
+5. Later, wished for by the user:
    * macOS, perhaps v0.3.0, rather sooner than later: ScreenCaptureKit for the screen and the sound of
      programs, VideoToolbox to encode. Building it needs a Mac or a cloud one.
    * Trophy on Windows updates itself, once the repository is public: GitHub tells the newest release
      without an account, and the installer already asks a running Trophy to quit. Never during a game or with
      clips waiting; check a signature with a key of ours that is not on GitHub.
-7. Never seen on real hardware: a real desktop's shared screen (`capture = portal`), HDR, and the
+6. Never seen on real hardware: a real desktop's shared screen (`capture = portal`), HDR, and the
    Windows code since 0.1.3. On other computers than the 7950X3D: how long saving takes.
 
 Numbers to compare with, all on the 7950X3D with an RX 9070:
@@ -78,6 +75,10 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   take longer, a faster preset, chosen before it starts, never fewer pictures or pixels. The
   size limit wins over the time. If the fastest preset is too slow, it takes what it takes.
 * Clips are compressed right when they are saved, never put off until the game ends.
+* Stopping or quitting ends the recording at once; the clips go on without a window or a terminal. The recorder's own
+  program does it (`finish_clips` in `main.c`), so that nothing starts over, on a channel of its own (`ipc.h`), and
+  a new recorder may run meanwhile. Only one program compresses at a time (`take_turn`). It ends early only if the
+  computer goes off (SIGTERM) or for the installer (`leave`): the clips are on the drive.
 * Every saved clip is on the drive until it is done (`park.c`), to survive a power cut, a crash or being killed; opening
   Trophy goes on with them at once (`trophy-clips finish`, `finishOld`). That comes before sparing the SSD. `queue_mb`
   only decides how many of them are in memory as well.
@@ -103,7 +104,7 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   What the recorder had to skip is filled when compressing, so "Instant" clips with
   holes are compressed too.
 * The window starts a recorder that died again (`recorderGone`), and tells by a dot on
-  the tray icon, never a pop-up. The recorder's last line is "stopped" if it was meant
+  the tray icon, never a pop-up. The recorder's log has the line "stopped" if it was meant
   to end.
 
 ## Build and test
@@ -112,8 +113,9 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
     ctest --test-dir build-rel
     cmake -B build -DTROPHY_SANITIZE=ON     # the same tests, memory-checked
 
-* `core`, `nv12` (`picture` on Windows), `compress`, `pipeline`, `stall`, `seam`, `share` and `gui`; about two minutes
-  in all. `pipeline`, `stall` and `seam` run in real time: a busy machine makes them fail.
+* `core`, `nv12` (`picture` on Windows), `compress`, `pipeline`, `stall`, `seam`, `finish`, `share` and `gui`; about three
+  minutes in all. `finish` runs the real recorder with drawn frames (`tests/drawn.c`) and stops and kills it; for trying
+  things by hand, that program needs no screen. `pipeline`, `stall` and `seam` run in real time: a busy machine makes them fail.
 * `test_seam DIR key=value ...` puts two clips end to end and checks every frame and
   the sound. Try other codecs and containers with it after changing how clips are cut
   or written.
@@ -206,7 +208,7 @@ it would tear apart are between `clang-format off` and `on`.
 * To test `focus.c`, run `kwin_wayland --virtual --xwayland` in a sandbox with its own
   D-Bus without services to start, or the desktop's portals crash in there.
 * The installer (`packaging/windows`) never ends Trophy by force: `trophy-clips-gui
-  --quit` asks it to, and a clip being written is finished first. Wine is always
+  --quit` asks it to, and clips wait on the drive for the new version, which has to be able to read them (`park.c`). Wine is always
   administrator, so what happens without those rights shows only on Windows.
   For a release, raise the version in `CMakeLists.txt`; the installer takes it.
 * D-Bus tokens allow no hyphens: `trophy`, not `trophy-clips`.
@@ -217,7 +219,7 @@ it would tear apart are between `clang-format off` and `on`.
   would ask them has to be in it. So a new feature gets its `LOGN` lines: what it was asked, what it chose and why,
   how long it took, how it ended. `LOGN` is only for the diary, `LOGD` only for the terminal with `--verbose`. Never in there:
   titles of windows that are no games, links of shared clips, names of other files, serial numbers.
-* `report.cpp` makes tables of the lines "clip N: ..." (`recorder.c`, `compress.c`) and "memory: ", "work: "
+* `report.cpp` makes tables of the lines "clip N: ..." (`recorder.c`, `compress.c`), "going on with them as" (`main.c`) and "memory: ", "work: "
   (`health.c`): change both, and the test `report` in `test_gui.cpp`.
 * Tests must not write the user's diary: give them their own `XDG_STATE_HOME`, which has to be absolute.
   Nor finish the user's clips: their own `XDG_CACHE_HOME` too.

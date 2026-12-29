@@ -38,6 +38,7 @@ typedef struct
 } qitem;
 
 #define JOBS 16
+#define MOST_FOUND 64       /* another program may be at work on some */
 #define MOST_WAITING 8      /* not counting those from before */
 #define SOON_NS (3 * CB_NS) /* a clip that is done by then is not written to the drive first */
 
@@ -69,6 +70,7 @@ struct cb_recorder
     int last_id;
     char trouble[600]; /* why the running job is not written yet */
     bool saver_started, job_stop;
+    bool leaving;        /* the program is to end before they are done */
     atomic_int progress; /* of the running job, in percent */
     cb_thread parker;
     bool parker_started;
@@ -76,6 +78,7 @@ struct cb_recorder
     int writing;           /* the id of the clip that is being written there */
     atomic_bool park_stop; /* it is done already */
     int64_t queue_bytes;
+    int done, failed_clips; /* since cb_recorder_close */
 
     /* Set up by the first video frame, then constant while `ready`. */
     atomic_bool ready;
@@ -155,12 +158,8 @@ int cb_recorder_slowest(cb_recorder *r)
     return atomic_exchange(&r->slowest, 0);
 }
 
-void cb_recorder_free(cb_recorder **pr)
+void cb_recorder_close(cb_recorder *r)
 {
-    cb_recorder *r = *pr;
-    if (!r)
-        return;
-    cb_recorder_finish(r);
     if (r->ready)
     {
         cb_lock(&r->lock);
@@ -168,14 +167,35 @@ void cb_recorder_free(cb_recorder **pr)
         cb_signal(&r->wake);
         cb_unlock(&r->lock);
         cb_thread_join(r->thread);
+        r->ready = false;
     }
     for (int i = 0; i < r->q_n; i++)
         av_frame_free(&r->q[i].f);
-    for (int i = 0; i < CB_MAX_TRACKS; i++)
-        cb_atrack_free(&r->tracks[i]);
+    r->q_n = 0;
     cb_venc_free(&r->venc);
     cb_venc_free(&r->next_venc);
     cb_ring_free(&r->ring);
+    /* Waiting clips are on the drive, or soon will be. That is enough now. */
+    cb_lock(&r->job_lock);
+    if (!r->job_stop)
+        r->done = r->failed_clips = 0;
+    r->job_stop = true;
+    r->queue_bytes = 0;
+    cb_signal(&r->job_wake);
+    cb_signal(&r->park_wake);
+    cb_unlock(&r->job_lock);
+    cb_trim_memory();
+}
+
+void cb_recorder_free(cb_recorder **pr)
+{
+    cb_recorder *r = *pr;
+    if (!r)
+        return;
+    cb_recorder_close(r);
+    cb_recorder_finish(r);
+    for (int i = 0; i < CB_MAX_TRACKS; i++) /* clips refer to them */
+        cb_atrack_free(&r->tracks[i]);
     cb_mutex_destroy(&r->job_lock);
     cb_cond_destroy(&r->job_wake);
     cb_cond_destroy(&r->park_wake);
@@ -666,7 +686,7 @@ static void *park_thread(void *arg)
         int64_t now = cb_now_ns();
         if (!j && r->job_stop && !r->saver_started)
             break;
-        if (!j || now < j->asked + SOON_NS)
+        if (!j || (!r->leaving && now < j->asked + SOON_NS))
         {
             cb_wait_until(&r->park_wake, &r->job_lock, j ? j->asked + SOON_NS : now + 60 * CB_NS);
             continue;
@@ -731,6 +751,18 @@ static int fetch(cb_recorder *r, save_job *j)
     return 0;
 }
 
+#define BUSY (-2)
+
+/* Only one program at a time compresses. Its file, or BUSY, or -1 if there can be none. */
+static intptr_t take_turn(void)
+{
+    char dir[1000], path[1100];
+    cb_cache_dir(dir, sizeof dir);
+    cb_mkdir_p(dir);
+    snprintf(path, sizeof path, "%s/.compressing", dir);
+    return cb_turn_file(path);
+}
+
 static void *save_thread(void *arg)
 {
     cb_recorder *r = arg;
@@ -745,17 +777,27 @@ static void *save_thread(void *arg)
             cb_wait_until(&r->job_wake, &r->job_lock, cb_now_ns() + 60 * CB_NS);
             continue;
         }
+        /* One at a time, also if another program still finishes clips of a recording before this one. */
+        cb_unlock(&r->job_lock);
+        intptr_t turn = strcmp(r->cfg->save_codec, "copy") ? take_turn() : -1;
+        cb_lock(&r->job_lock);
+        if (r->leaving || turn == BUSY)
+        {
+            if (turn >= 0)
+                cb_big_close(turn);
+            cb_wait_until(&r->job_wake, &r->job_lock, cb_now_ns() + CB_NS / 2);
+            continue;
+        }
         save_job *j = &r->jobs[next++ % JOBS];
         j->state = CB_SAVE_RUNNING;
         r->progress = 0;
-        /* Waiting clips fill the memory. */
-        bool hurry = next <= r->last_id || r->job_stop;
+        bool hurry = next <= r->last_id;
         int waiting = r->last_id - j->id;
         cb_unlock(&r->job_lock);
         cb_thread_background(hurry);
         int64_t t = cb_now_ns();
         LOGN("clip %d: it is its turn after %.1f s; %d more waiting; %d threads for it%s", j->id, (double)(t - j->asked) / 1e9, waiting,
-             cb_background_threads(), r->job_stop ? "; Trophy is to end after them" : "");
+             cb_background_threads(), r->job_stop ? "; the recording has ended" : "");
         int e = fetch(r, j);
         if (e >= 0)
             e = run_job(r, j);
@@ -766,6 +808,7 @@ static void *save_thread(void *arg)
         cb_snapshot_free(&j->snap);
         cb_lock(&r->job_lock);
         j->state = e < 0 ? CB_SAVE_FAILED : CB_SAVE_DONE;
+        ++*(e < 0 ? &r->failed_clips : &r->done);
         cb_snapshot copy = j->copy;
         cb_park *park = j->park;
         memset(&j->copy, 0, sizeof j->copy);
@@ -782,6 +825,8 @@ static void *save_thread(void *arg)
             cb_park_leave(&park);
         }
         cb_park_done(&park);
+        if (turn >= 0)
+            cb_big_close(turn);
         cb_lock(&r->job_lock);
     }
     cb_unlock(&r->job_lock);
@@ -819,22 +864,45 @@ static bool start_saver(cb_recorder *r)
     return true;
 }
 
-void cb_recorder_abandon(cb_recorder *r)
+bool cb_recorder_leave(cb_recorder *r)
 {
+    bool safe = false, lost = false;
+    cb_park_hurry = true;
     cb_lock(&r->job_lock);
-    for (int i = 0; i < JOBS; i++)
-        if (r->jobs[i].state == CB_SAVE_RUNNING && r->jobs[i].before && r->jobs[i].park)
+    r->leaving = true;
+    while (!safe && !lost)
+    {
+        cb_signal(&r->park_wake);
+        cb_unlock(&r->job_lock);
+        cb_sleep_ms(20);
+        cb_lock(&r->job_lock);
+        safe = true;
+        for (int i = 0; i < JOBS; i++)
+        {
+            const save_job *j = &r->jobs[i];
+            if (!pending(j) || j->park)
+                continue;
+            safe = false;
+            if (!r->parker_started || (!j->copy.n && r->writing != j->id))
+                lost = true; /* there was no room for it */
+        }
+    }
+    for (int i = 0; safe && i < JOBS; i++)
+        if (r->jobs[i].state == CB_SAVE_RUNNING && r->jobs[i].before)
             cb_park_untry(r->jobs[i].park);
+    if (!safe)
+        r->leaving = cb_park_hurry = false;
     cb_unlock(&r->job_lock);
+    return safe;
 }
 
 int cb_recorder_recover(cb_recorder *r)
 {
     int n = 0;
-    char (*paths)[1200] = calloc(JOBS - MOST_WAITING, sizeof *paths);
-    int found = paths ? cb_park_find(r->cfg->dir, paths, JOBS - MOST_WAITING) : 0;
+    char (*paths)[1200] = calloc(MOST_FOUND, sizeof *paths);
+    int found = paths ? cb_park_find(r->cfg->dir, paths, MOST_FOUND) : 0;
     cb_lock(&r->job_lock);
-    for (int i = 0; i < found; i++)
+    for (int i = 0; i < found && n < CB_RECOVER_MOST; i++)
     {
         save_job *j = &r->jobs[(r->last_id + 1) % JOBS];
         memset(j, 0, sizeof *j);
@@ -976,6 +1044,20 @@ int cb_recorder_saving(cb_recorder *r)
         n += pending(&r->jobs[i]);
     cb_unlock(&r->job_lock);
     return n;
+}
+
+void cb_recorder_finishing(cb_recorder *r, cb_finishing *f)
+{
+    memset(f, 0, sizeof *f);
+    f->left = cb_recorder_saving(r);
+    cb_lock(&r->job_lock);
+    f->done = r->done;
+    f->failed = r->failed_clips;
+    for (int i = 0; i < JOBS; i++)
+        if (r->jobs[i].state == CB_SAVE_RUNNING)
+            f->percent = r->progress;
+    strcpy(f->trouble, r->trouble);
+    cb_unlock(&r->job_lock);
 }
 
 static int decode(AVCodecContext *d, const AVPacket *p, AVFrame *f, int *good)

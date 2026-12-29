@@ -255,8 +255,6 @@ Window::Window()
             reveal();
         if (QFile::remove(quitPath()))
         { // --quit has asked already
-            char reply[64];
-            cb_ipc_request("stop", reply, sizeof reply);
             QCoreApplication::quit();
         }
     });
@@ -306,10 +304,6 @@ Window::Window()
 Window::~Window()
 {
     m_poll.stop();
-    m_finish.disconnect(this);
-    m_finish.closeWriteChannel(); // it ends then, and goes on the next time
-    if (m_finish.state() != QProcess::NotRunning && !m_finish.waitForFinished(3000))
-        m_finish.kill();
     m_thread.quit();
     m_thread.wait();
 }
@@ -389,6 +383,15 @@ void Window::onStatus(const Status &s)
             say(tr("The clip could be written after all."));
         m_known = false; // the tray says it too
     }
+    if (s.left == 1)
+        m_old->setText(tr("Finishing a clip you saved: %1%").arg(s.percent));
+    else if (s.left)
+        m_old->setText(tr("Finishing %1 clips you saved: %2%").arg(s.left).arg(s.percent));
+    else if (s.finished)
+        m_old->setText(s.failed ? tr("%1 of the clips you saved could not be finished. Trophy tries again the next time it is opened.").arg(s.failed)
+                                : tr("The clips you saved are done."));
+    if (s.left || s.finished)
+        m_old->show();
     bool same = m_known && s.running == was && s.recording == m_status.recording;
     m_status = s;
     m_known = true;
@@ -435,7 +438,7 @@ void Window::recorderGone()
     static const int delays[] = { 1, 2, 5, 10, 20, 30, 60, 60, 60, 60 }; // in seconds
     QString why = lastError();
     QFile log(recorderLogPath());
-    if (log.open(QIODevice::ReadOnly) && log.readAll().trimmed().split('\n').last() == "stopped")
+    if (log.open(QIODevice::ReadOnly) && ("\n" + log.readAll().replace("\r", "")).contains("\nstopped\n"))
     {
         say(tr("Recording was stopped.")); // from a terminal, or while logging out
         return;
@@ -499,22 +502,16 @@ void Window::startOrStop()
 }
 
 // Clips that were not done when Trophy, or the computer, ended the last time. A recorder sees to
-// them too, but it may be long until somebody starts one.
+// them too, but it may be long until somebody starts one. Goes on without this window.
 void Window::finishOld()
 {
-    connect(&m_finish, &QProcess::readyReadStandardOutput, this, [this]
-    {
-        static const QRegularExpression left("^(\\d+) left, (\\d+)%$"), done("^(\\d+) done, (\\d+) failed$");
-        const QString last = QString::fromUtf8(m_finish.readAllStandardOutput()).trimmed().split('\n').last().trimmed();
-        if (auto m = left.match(last); m.hasMatch())
-            m_old->setText(tr("Finishing %1 you saved before Trophy was closed: %2%").arg(m.captured(1) == "1" ? tr("a clip") : tr("%1 clips").arg(m.captured(1)), m.captured(2)));
-        else if (m = done.match(last); m.hasMatch())
-            m_old->setText(m.captured(2) == "0" ? tr("All clips from before Trophy was closed are done now.")
-                                                : tr("%1 clips from before Trophy was closed could not be finished.").arg(m.captured(2)));
-        m_old->show();
-    });
-    m_finish.setStandardErrorFile(QProcess::nullDevice());
-    m_finish.start(recorderProgram(), { "finish", "--window" });
+    QProcess p;
+    p.setProgram(recorderProgram());
+    p.setArguments({ "finish" });
+    p.setStandardInputFile(QProcess::nullDevice());
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.setStandardErrorFile(QProcess::nullDevice());
+    p.startDetached();
 }
 
 bool Window::launch()
@@ -615,7 +612,7 @@ void Window::quit()
         QMessageBox q(QMessageBox::Question, "Trophy", tr("Keep recording in the background?"),
                       QMessageBox::NoButton, isVisible() ? this : nullptr);
         q.setInformativeText(tr("`trophy-clips save` and your shortcut keep working. Stopping discards "
-                                "what is in memory."));
+                                "what is in memory. Clips you saved are finished either way."));
         auto *keep = q.addButton(tr("Keep recording"), QMessageBox::AcceptRole);
         auto *stop = q.addButton(tr("Stop recording"), QMessageBox::DestructiveRole);
         q.addButton(QMessageBox::Cancel);

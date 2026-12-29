@@ -66,14 +66,26 @@ static int runs()
     return int(QFileInfo(runsPath()).size());
 }
 
-// The same, with two clips from before.
+// The same, with two clips from before. It outlives the window, but not for long.
 static int fakeFinisher()
 {
-    puts("2 left, 0%\n1 left, 40%");
-    fflush(stdout);
-    if (getchar() == EOF) // the window is gone
-        return 0;
-    puts("2 done, 0 failed");
+    char err[256];
+    intptr_t fd = cb_ipc_listen_finisher(err, sizeof err);
+    if (fd < 0)
+        return 1;
+    cb_events_init();
+    int asked = 0;
+    QElapsedTimer t;
+    t.start();
+    while (asked < 24 && t.elapsed() < 20000)
+        if (cb_events_wait(fd, 50) & CB_EV_CLIENT)
+            cb_ipc_serve(fd, [](void *ud, const char *, char *reply, size_t n)
+            {
+                int k = ++*static_cast<int *>(ud);
+                snprintf(reply, n, "ok\nleft=%d\ndone=0\nfailed=0\npercent=40\ntrouble=\n", k < 8 ? 2 : k < 16 ? 1
+                                                                                                               : 0);
+            }, &asked);
+    cb_ipc_close(fd);
     return 0;
 }
 
@@ -447,6 +459,13 @@ private slots:
             "2026-12-28 20:12:00.000 recorder: saved /secret/place/a.mp4: 98.7 MB, from 1500.0 MB in memory, in 119.0 s\n"
             "2026-12-28 20:12:00.100 recorder: clip 1: finished after 119.9 s of work, 120.0 s after it was asked for; giving back its memory took 90 ms\n"
             "2026-12-28 20:12:00.100 recorder: clip 2: it is its turn after 100.1 s; 0 more waiting; 8 threads for it\n"
+            "2026-12-28 20:12:00.200 recorder: 1 clips are not done; going on with them as finish-77\n"
+            "2026-12-28 20:12:00.300 recorder: the recorder ended\n"
+            "2026-12-28 20:12:00.400 recorder: Trophy 0.1.5 starts recording\n"
+            "2026-12-28 20:12:00.450 recorder: reading frames from Some Card (some driver), OpenGL ES 3.2\n"
+            "2026-12-28 20:12:00.500 recorder: clip 1: asked for; 30.0 s, 700 MB in memory, at most 0 MB as a file; 0 before it; cutting took 3 ms; called 'Other Game' in 'Other Game'\n"
+            "2026-12-28 20:12:00.600 finish-77: saved /secret/place/b.mp4: 33.3 MB, from 500.0 MB in memory, in 50.0 s\n"
+            "2026-12-28 20:12:00.700 finish-77: clip 2: finished after 50.0 s of work, 150.0 s after it was asked for; giving back its memory took 9 ms\n"
             "2026-12-28 20:12:01.000 recorder: warning: fell behind; skipped 3 frames\n"
             "2026-12-28 20:12:05.000 recorder: warning: fell behind; skipped 30 frames\n"
             "2026-12-28 20:12:06.000 recorder: error: crashed: signal 11 (bad memory) at (nil), in the thread save\n"
@@ -465,7 +484,8 @@ private slots:
         QVERIFY(r.contains("\nProcessor: ") && r.contains("window text") && r.contains("jobs=1 done"));
         QVERIFY(r.contains("====\nreading frames from Some Card"));
         QVERIFY(r.contains("\n1 2026-12-28 20:10:00 60.5 s 1500 MB 100 MB 0 0.1 s 119.9 s 1 98.7 MB finished Some Game\n"));
-        QVERIFY(r.contains("\n2 2026-12-28 20:10:20 20.0 s 500 MB none 1 100.1 s 0 not finished Some Game\n"));
+        QVERIFY(r.contains("\n2 2026-12-28 20:10:20 20.0 s 500 MB none 1 100.1 s 50.0 s 0 33.3 MB finished Some Game\n"));
+        QVERIFY(r.contains("\n1 2026-12-28 20:12:00 30.0 s 700 MB none 0 0 waiting Other Game\n"));
         QVERIFY(r.contains("\n2026-12-28 20:00:30 2.1 0.0 1.5 0.0 0 20.0 8.0 120.0 118.5 3 9 0.12 40 512.0"));
         QVERIFY(r.contains("fell behind; skipped 3 frames (2 times, until 2026-12-28 20:12:05)"));
         QVERIFY(r.contains("error: crashed: signal 11 (bad memory) at (nil), in the thread save\n trophy-clips(+0x834e)"));
@@ -550,7 +570,9 @@ private slots:
             return w.windowIcon().pixmap(64).toImage().pixelColor(48, 48);
         };
         auto *old = w.findChild<QLabel *>("old");
-        QTRY_COMPARE(old->text(), "Finishing a clip you saved before Trophy was closed: 40%");
+        QTRY_COMPARE(old->text(), "Finishing 2 clips you saved: 40%");
+        QTRY_COMPARE(old->text(), "Finishing a clip you saved: 40%");
+        QTRY_COMPARE_WITH_TIMEOUT(old->text(), "The clips you saved are done.", 20000);
         w.startOrStop();
         QTRY_COMPARE_WITH_TIMEOUT(state->text(), "Recording 640×360 (x)", 8000);
         QVERIFY(badge().red() < 230 && w.notice().isEmpty());

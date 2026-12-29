@@ -18,6 +18,7 @@
 #include <string.h>
 #ifdef _WIN32
 #include <io.h>
+#include <process.h>
 #include <windows.h>
 #define isatty _isatty
 #define setenv(k, v, o) ((void)((o) || !getenv(k) ? _putenv_s(k, v) : 0))
@@ -33,7 +34,8 @@ static const char usage[] =
     "        --size MB           keep the file below this size\n"
     "        --no-wait           return at once; the clip is finished in the background\n"
     "  trophy-clips status            show what the running recorder is doing\n"
-    "  trophy-clips stop              stop the running recorder\n"
+    "  trophy-clips stop              stop recording; clips that were saved are still finished,\n"
+    "                                 in the background\n"
     "  trophy-clips apps              list applications playing audio and their tracks\n"
     "  trophy-clips pool NAME         list the applications in a pool\n"
     "  trophy-clips pool NAME add APP...      put applications in it, also while recording\n"
@@ -209,7 +211,7 @@ typedef struct
     const cb_config *cfg;
     cb_capture *cap;
     cb_shortcut *keys;
-    bool quit;
+    bool quit, leave;
 } app;
 
 static int save(app *a, cb_save_opts *o, const char *who, char *err, size_t n)
@@ -294,10 +296,11 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
         cb_capture_reload_pools(a->cap);
         snprintf(reply, n, "ok\n");
     }
-    else if (!strcmp(req, "stop"))
-    {
-        LOGN("asked to stop");
+    else if (!strcmp(req, "stop") || !strcmp(req, "leave"))
+    { /* the second for the installer: with no program left, not even one that finishes clips */
+        LOGN("asked to %s", req);
         a->quit = true;
+        a->leave = *req == 'l';
         snprintf(reply, n, "ok\n");
     }
     else
@@ -465,6 +468,85 @@ static void note_settings(const cb_config *cfg)
     LOGN("recording at %d kbit/s into at most %zu MB; FFmpeg %s", cb_config_video_kbps(cfg), cb_config_max_bytes(cfg) >> 20, av_version_info());
 }
 
+/* ---- the clips that were saved, once there is no recording, see ipc.h ---- */
+
+typedef struct
+{
+    cb_recorder *rec;
+    bool leave;
+    int64_t asked; /* when a window last wanted to know how it goes */
+} finisher;
+
+static void on_finisher_request(void *ud, const char *req, char *reply, size_t n)
+{
+    finisher *f = ud;
+    if (!strcmp(req, "status"))
+    {
+        cb_finishing s;
+        cb_recorder_finishing(f->rec, &s);
+        f->asked = cb_now_ns();
+        snprintf(reply, n, "ok\nleft=%d\ndone=%d\nfailed=%d\npercent=%d\ntrouble=%s\n", s.left, s.done, s.failed, s.percent, s.trouble);
+    }
+    else if (!strcmp(req, "leave"))
+    {
+        LOGN("asked to leave the clips for the next time");
+        f->leave = true;
+        snprintf(reply, n, "ok\n");
+    }
+    else
+    {
+        snprintf(reply, n, "err Trophy is not recording\n");
+    }
+}
+
+/* Goes on until the clips are done, whether or not there is still a window or a terminal, and while another
+ * recorder may run. If told to leave them, ends the program: they are on the drive for the next time. */
+static void finish_clips(cb_recorder *rec, bool leave)
+{
+    finisher f = { rec, leave, 0 };
+    intptr_t fd = -1;
+    char err[512], line[64] = "", now[64];
+    cb_finishing s;
+    for (cb_recorder_finishing(rec, &s); s.left; cb_recorder_finishing(rec, &s))
+    {
+        if (f.leave && cb_recorder_leave(rec))
+        {
+            LOGI("%d clips are not done; Trophy goes on with them the next time", s.left);
+            cb_ipc_close(fd);
+            fflush(NULL);
+            _exit(0); /* what works on them does not stop so soon */
+        }
+        if (f.leave)
+            LOGW("there is no room on the drive for what was recorded of a clip; finishing it first");
+        f.leave = false;
+        if (fd < 0) /* until then somebody else does */
+            fd = cb_ipc_listen_finisher(err, sizeof err);
+        const int ev = cb_events_wait(fd, 500);
+        if (ev & CB_EV_CLIENT)
+            cb_ipc_serve(fd, on_finisher_request, &f);
+        if (ev & CB_EV_QUIT && !(ev & CB_EV_HANGUP))
+            f.leave = true;
+        snprintf(now, sizeof now, "%d left, %d%%", s.left, s.percent);
+        if (isatty(1) && strcmp(now, line))
+        {
+            strcpy(line, now);
+            puts(line);
+        }
+    }
+    /* The window wants to know how it ended. */
+    for (int64_t until = cb_now_ns() + 2 * CB_NS; f.asked && fd >= 0 && cb_now_ns() < until;)
+        if (cb_events_wait(fd, 100) & CB_EV_CLIENT)
+            cb_ipc_serve(fd, on_finisher_request, &f);
+    LOGN("%d clips done since the recording ended, %d failed", s.done, s.failed);
+    cb_ipc_close(fd);
+}
+
+/* In the diary there may be several of them, and a recorder. */
+static void finisher_name(char *name, size_t n)
+{
+    snprintf(name, n, "finish-%d", (int)getpid());
+}
+
 static int cmd_run(int argc, char **argv)
 {
     cb_config cfg;
@@ -525,7 +607,8 @@ static int cmd_run(int argc, char **argv)
         if (ev & CB_EV_QUIT)
         {
             a.quit = true;
-            LOGN("the system or a terminal ended Trophy");
+            a.leave = ev & CB_EV_LEAVE;
+            LOGN("%s ended Trophy", a.leave ? "the system" : "a terminal");
         }
         if (ev & CB_EV_SAVE)
             save(&a, &(cb_save_opts){ 0 }, "the shortcut", out, sizeof out);
@@ -541,85 +624,65 @@ static int cmd_run(int argc, char **argv)
     bool failed = cb_recorder_failed(a.rec);
     cb_shortcut_stop(&a.keys);
     cb_capture_stop(&cap);
-    if (cb_recorder_saving(a.rec))
-    {
-        LOGI("finishing the clip that is being saved");
-        LOGN("%d clips to finish before Trophy ends", cb_recorder_saving(a.rec));
-    }
-    cb_recorder_finish(a.rec);
     cb_health_stop(&health);
-    cb_recorder_free(&a.rec);
-    cb_ipc_close(lfd);
+    cb_recorder_close(a.rec);
     if (!failed)
         LOGI("stopped"); /* as wanted: the window looks for this, or starts us again */
     else
         LOGN("recording could not go on");
+    const int left = cb_recorder_saving(a.rec);
+    char name[16];
+    finisher_name(name, sizeof name);
+    if (left) /* for report.cpp */
+        LOGN("%d clips are not done; going on with them as %s", left, name);
     cb_diary_end();
+    cb_diary_rename(name);
+    cb_ipc_close(lfd); /* from here on another recorder can start */
+    if (left && !a.leave)
+        LOGI("finishing %d clips%s", left, isatty(0) ? "; press Ctrl+C to leave them for the next time" : "");
+#ifdef _WIN32
+    if (!isatty(2)) /* the window gives the next recorder the same file, and moves this one, which has to be closed */
+        freopen("NUL", "w", stderr);
+#endif
+    finish_clips(a.rec, a.leave);
+    cb_recorder_free(&a.rec);
     return failed;
-}
-
-static cb_recorder *finishing;
-
-/* The window has ended. Clips are safe on the drive, so there is no need to keep it waiting. */
-static void *until_eof(void *arg)
-{
-    char c;
-    while (read(0, &c, 1) > 0)
-        ;
-    LOGN("the window ended; %d clips are for the next time", cb_recorder_saving(finishing));
-    cb_recorder_abandon(finishing);
-    cb_diary_sync();
-    _exit(0);
 }
 
 /* Only the clips that were not done when Trophy ended the last time, without recording. */
 static int cmd_finish(int argc, char **argv)
 {
     cb_config cfg;
-    char err[512] = "", line[64] = "", text[1024];
-    const bool window = argc > 1 && !strcmp(argv[1], "--window");
-    cb_diary_open("finish", false);
-    int r = load_config(&cfg, 1, argv);
+    char name[16];
+    finisher_name(name, sizeof name);
+    cb_diary_open(name, false);
+    int r = load_config(&cfg, argc, argv), n, done = 0, failed = 0;
     if (r)
         return r - 1;
     av_log_set_callback(on_av_log);
     if (cb_log_level < CB_DEBUG)
         av_log_set_level(AV_LOG_ERROR);
-    if (!(finishing = cb_recorder_new(&cfg)))
-        return 1;
-    const int n = cb_recorder_recover(finishing);
-    cb_thread eof;
-    if (n && window)
-        cb_thread_start(&eof, until_eof, NULL, "eof");
-    for (int left; n && (left = cb_recorder_saving(finishing));)
+    cb_process_recorder();
+    cb_events_init();
+    do
     {
-        int percent = 0;
-        for (int id = 1; id <= n; id++)
-            if (cb_recorder_save_state(finishing, id, &percent, text, sizeof text) == CB_SAVE_RUNNING)
-                break;
-        snprintf(err, sizeof err, "%d left, %d%%", left, percent);
-        if (strcmp(err, line))
+        cb_recorder *rec = cb_recorder_new(&cfg);
+        cb_finishing s = { 0 };
+        if (!rec)
+            return 1;
+        n = cb_recorder_recover(rec);
+        cb_recorder_close(rec);
+        if (n)
         {
-            snprintf(line, sizeof line, "%s", err);
-            puts(line);
-            fflush(stdout);
+            finish_clips(rec, false);
+            cb_recorder_finishing(rec, &s);
         }
-        cb_sleep_ms(500);
-    }
-    int failed = 0;
-    for (int id = 1, percent; id <= n; id++)
-        failed += cb_recorder_save_state(finishing, id, &percent, text, sizeof text) != CB_SAVE_DONE;
-    if (n)
-    {
-        printf("%d done, %d failed\n", n - failed, failed);
-        fflush(stdout);
-    }
-    if (window)
-    { /* the other thread may still use it */
-        cb_diary_sync();
-        _exit(failed != 0);
-    }
-    cb_recorder_free(&finishing);
+        done += s.done;
+        failed += s.failed;
+        cb_recorder_free(&rec);
+    } while (n == CB_RECOVER_MOST && !failed); /* one that failed would be found again */
+    if (done || failed)
+        printf("%d done, %d failed\n", done, failed);
     return failed != 0;
 }
 
@@ -629,7 +692,9 @@ static int cmd_client(const char *req)
     int r = cb_ipc_request(req, reply, sizeof reply);
     if (r < 0)
     {
-        LOGE("Trophy is not running; start it with `trophy-clips run`");
+        LOGE("Trophy is not recording; start it with `trophy-clips run`");
+        if (!strcmp(req, "status") && !cb_ipc_request_finisher(req, reply, sizeof reply))
+            printf("clips being finished:\n%s\n", reply);
         return 1;
     }
     if (r)
@@ -662,6 +727,7 @@ static int cmd_save(int argc, char **argv)
         goto usage;
     snprintf(req, sizeof req, "save %ld %ld", secs, mb);
     int r = cb_ipc_request(req, reply, sizeof reply);
+    const bool asked = !r;
     if (r == 0 && wait)
     {
         int id = atoi(reply), tty = isatty(2);
@@ -690,8 +756,10 @@ static int cmd_save(int argc, char **argv)
                      size / 1e6);
         }
     }
-    if (r < 0)
-        LOGE("Trophy is not running; start it with `trophy-clips run`");
+    if (r < 0 && asked)
+        LOGW("the recording was stopped; the clip is still being finished");
+    else if (r < 0)
+        LOGE("Trophy is not recording; start it with `trophy-clips run`");
     else if (r)
         LOGE("%s", reply);
     return r != 0;

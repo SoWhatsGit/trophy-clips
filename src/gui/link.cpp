@@ -5,6 +5,14 @@
 #include <QHash>
 #include <QStringList>
 
+static QHash<QString, QString> fields(const QString &text)
+{
+    QHash<QString, QString> f;
+    for (const QString &line : text.split('\n'))
+        f.insert(line.section('=', 0, 0), line.section('=', 1));
+    return f;
+}
+
 static int ask(const QString &request, QString *reply)
 {
     char buf[4096] = "";
@@ -41,9 +49,7 @@ void Link::poll()
     if (r == 0)
     {
         s.all = text.trimmed();
-        QHash<QString, QString> f;
-        for (const QString &line : text.split('\n'))
-            f.insert(line.section('=', 0, 0), line.section('=', 1));
+        const QHash<QString, QString> f = fields(text);
         s.buffered = f["buffered_seconds"].toDouble();
         s.megabytes = f["buffer_mb"].toDouble();
         s.seconds = f["buffer_seconds"].toInt();
@@ -53,6 +59,15 @@ void Link::poll()
         s.shortcut = f["shortcut"];
         s.trouble = f["trouble"];
         s.recording = s.width > 0;
+    }
+    char finishing[1024];
+    if (!cb_ipc_request_finisher("status", finishing, sizeof finishing))
+    {
+        const QHash<QString, QString> f = fields(QString::fromUtf8(finishing));
+        s.left = f["left"].toInt();
+        s.percent = f["percent"].toInt();
+        s.failed = f["failed"].toInt();
+        s.finished = !s.left;
     }
     emit status(s);
 }

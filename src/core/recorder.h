@@ -49,10 +49,24 @@ typedef enum
 /* Takes the footage out of the buffer, which can take a moment if the next clip
  * is to go on where this one ends, and writes the clip in the background. Returns the save's id, or -1 with a message in err. */
 int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn);
-/* Finishes the clips that Trophy did not get to the last time, say because the power went off. Returns how many. */
+/* Finishes the clips that Trophy did not get to the last time, say because the power went off, except those another
+ * program is at work on. Returns how many; if that is CB_RECOVER_MOST, there may be more. */
+#define CB_RECOVER_MOST 8
 int cb_recorder_recover(cb_recorder *r);
-/* The program ends right after this, before they are done, on purpose. */
-void cb_recorder_abandon(cb_recorder *r);
+/* No more recording, after the capture has stopped: gives back the encoder and what is in memory, so that another
+ * recorder can start. Clips that were saved go on. After this, only the functions about those may be called. */
+void cb_recorder_close(cb_recorder *r);
+/* The program is to end now: sees to it that every clip is on the drive, for the next time. If so, it has to end
+ * right after this. False if one can only be finished here. */
+bool cb_recorder_leave(cb_recorder *r);
+
+typedef struct
+{
+    int left, done, failed; /* clips; the last two since cb_recorder_close */
+    int percent;            /* of the one at work */
+    char trouble[600];      /* as in cb_status */
+} cb_finishing;
+void cb_recorder_finishing(cb_recorder *r, cb_finishing *f);
 /* text: the clip's path once done, the longest one's if there are several, or what went wrong. While running: what keeps
  * it from being written, if anything does; it is tried again until it works. */
 cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char *text, size_t n);

@@ -6,7 +6,6 @@
 #include <QElapsedTimer>
 #include <QMainWindow>
 #include <QSystemTrayIcon>
-#include <QProcess>
 #include <QThread>
 #include <QTimer>
 
@@ -70,7 +69,6 @@ private:
     QString m_clip;         // last one saved
     int m_asked = 0;        // its size limit, in MB
 
-    QProcess m_finish; // finishes clips from before Trophy ended
     QLabel *m_state, *m_amount, *m_message, *m_old;
     QProgressBar *m_buffer, *m_progress;
     QSpinBox *m_seconds, *m_mb;

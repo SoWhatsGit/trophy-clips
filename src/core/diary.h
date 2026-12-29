@@ -13,6 +13,8 @@
 /* From now on, in the name of `who`. The recorder keeps the file open and sees to its size. */
 void cb_diary_open(const char *who, bool recorder);
 void cb_diary_close(void);
+/* The recorder has ended, but its program has not. */
+void cb_diary_rename(const char *who);
 /* The current file, and the one before it. */
 void cb_diary_path(char *out, size_t n, bool before);
 

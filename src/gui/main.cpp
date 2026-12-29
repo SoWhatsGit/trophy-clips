@@ -35,7 +35,12 @@ int main(int argc, char **argv)
                 return 1;
         }
         QFile::remove(quitPath());
-        cb_ipc_request("stop", reply, sizeof reply); // without a window
+        if (cb_ipc_request("leave", reply, sizeof reply) > 0) // without a window
+            cb_ipc_request("stop", reply, sizeof reply);      // it is older than this program
+        // And who finishes clips: they are on the drive for the next time. There may be several,
+        // of which only one listens.
+        for (int silent = 0, n = 0; silent < 6 && n < 60; n++, cb_sleep_ms(250))
+            silent = cb_ipc_request_finisher("leave", reply, sizeof reply) < 0 ? silent + 1 : 0;
         return 0;
     }
     if (!lock.tryLock(100) && lock.error() == QLockFile::LockFailedError)

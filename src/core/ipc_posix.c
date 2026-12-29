@@ -20,10 +20,12 @@ static void set_timeout(int fd, int seconds)
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
 }
 
-static int make_addr(struct sockaddr_un *a)
+static bool finisher; /* what this program listens as */
+
+static int make_addr(struct sockaddr_un *a, bool to_finisher)
 {
     char path[512];
-    cb_ipc_path(path, sizeof path);
+    cb_ipc_path(path, sizeof path, to_finisher);
     memset(a, 0, sizeof *a);
     a->sun_family = AF_UNIX;
     if (strlen(path) >= sizeof a->sun_path)
@@ -32,10 +34,10 @@ static int make_addr(struct sockaddr_un *a)
     return 0;
 }
 
-static int dial(void)
+static int dial(bool to_finisher)
 {
     struct sockaddr_un a;
-    if (make_addr(&a))
+    if (make_addr(&a, to_finisher))
         return -1;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a))
@@ -46,15 +48,16 @@ static int dial(void)
     return fd;
 }
 
-intptr_t cb_ipc_listen(char *err, size_t errn)
+static intptr_t listen_as(bool as_finisher, char *err, size_t errn)
 {
     struct sockaddr_un a;
-    if (make_addr(&a))
+    finisher = as_finisher;
+    if (make_addr(&a, finisher))
     {
         snprintf(err, errn, "socket path is too long");
         return -1;
     }
-    int fd = dial();
+    int fd = dial(finisher);
     if (fd >= 0)
     {
         close(fd);
@@ -76,13 +79,22 @@ intptr_t cb_ipc_listen(char *err, size_t errn)
     return fd;
 }
 
+intptr_t cb_ipc_listen(char *err, size_t errn)
+{
+    return listen_as(false, err, errn);
+}
+intptr_t cb_ipc_listen_finisher(char *err, size_t errn)
+{
+    return listen_as(true, err, errn);
+}
+
 void cb_ipc_close(intptr_t fd)
 {
     struct sockaddr_un a;
     if (fd < 0)
         return;
     close((int)fd);
-    if (!make_addr(&a))
+    if (!make_addr(&a, finisher))
         unlink(a.sun_path);
 }
 
@@ -131,10 +143,10 @@ void cb_ipc_serve(intptr_t lfd, void (*handler)(void *, const char *, char *, si
     close(fd);
 }
 
-int cb_ipc_request(const char *req, char *reply, size_t n)
+static int request(bool to_finisher, const char *req, char *reply, size_t n)
 {
     char buf[4096];
-    int fd = dial();
+    int fd = dial(to_finisher);
     if (fd < 0)
         return -1;
     set_timeout(fd, 3);
@@ -143,4 +155,13 @@ int cb_ipc_request(const char *req, char *reply, size_t n)
     size_t len = recv_text(fd, buf, sizeof buf, false);
     close(fd);
     return cb_ipc_parse(buf, len, reply, n);
+}
+
+int cb_ipc_request(const char *req, char *reply, size_t n)
+{
+    return request(false, req, reply, n);
+}
+int cb_ipc_request_finisher(const char *req, char *reply, size_t n)
+{
+    return request(true, req, reply, n);
 }

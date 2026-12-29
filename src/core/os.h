@@ -118,14 +118,19 @@ void cb_config_dir(char *out, size_t n);
 void cb_state_dir(char *out, size_t n);
 void cb_cache_dir(char *out, size_t n);
 void cb_default_clip_dir(char *out, size_t n);
-void cb_ipc_path(char *out, size_t n);
+/* A file that only one program at a time can have, and that is free again when that ends: what cb_big_close
+ * takes, or -1 if that cannot be, or -2 if another one has it. */
+intptr_t cb_turn_file(const char *path);
+void cb_ipc_path(char *out, size_t n, bool finisher); /* see ipc.h */
 
 /* What the recorder's main loop waits for. */
 enum
 {
     CB_EV_CLIENT = 1,
     CB_EV_QUIT = 2,
-    CB_EV_SAVE = 4
+    CB_EV_SAVE = 4,
+    CB_EV_LEAVE = 8,  /* with CB_EV_QUIT: the computer goes off, or somebody ends us; there is no time */
+    CB_EV_HANGUP = 16 /* with CB_EV_QUIT: only the terminal is gone */
 };
 /* Call after the capture threads exist. */
 int cb_events_init(void);

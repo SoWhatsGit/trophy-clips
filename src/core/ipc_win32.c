@@ -31,11 +31,11 @@ static void wait_for_client(void)
         SetEvent(waiting.hEvent); /* somebody was quick */
 }
 
-intptr_t cb_ipc_listen(char *err, size_t errn)
+static intptr_t listen_as(bool finisher, char *err, size_t errn)
 {
     char path[512];
     SECURITY_ATTRIBUTES sa = { sizeof sa };
-    cb_ipc_path(path, sizeof path);
+    cb_ipc_path(path, sizeof path, finisher);
     /* By default everyone could connect; allow only the owner. */
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorA("D:P(A;;GA;;;OW)", SDDL_REVISION_1,
                                                               &sa.lpSecurityDescriptor, NULL))
@@ -60,6 +60,15 @@ intptr_t cb_ipc_listen(char *err, size_t errn)
     waiting.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     wait_for_client();
     return (intptr_t)waiting.hEvent;
+}
+
+intptr_t cb_ipc_listen(char *err, size_t errn)
+{
+    return listen_as(false, err, errn);
+}
+intptr_t cb_ipc_listen_finisher(char *err, size_t errn)
+{
+    return listen_as(true, err, errn);
 }
 
 void cb_ipc_close(intptr_t fd)
@@ -92,13 +101,13 @@ void cb_ipc_serve(intptr_t fd, void (*handler)(void *, const char *, char *, siz
     wait_for_client();
 }
 
-int cb_ipc_request(const char *req, char *reply, size_t n)
+static int request(bool to_finisher, const char *req, char *reply, size_t n)
 {
     char path[512], text[REPLY + 1], line[256];
     DWORD got = 0, mode = PIPE_READMODE_MESSAGE;
     int64_t give_up = cb_now_ns() + 3 * CB_NS;
     HANDLE h;
-    cb_ipc_path(path, sizeof path);
+    cb_ipc_path(path, sizeof path, to_finisher);
     for (;;)
     {
         h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
@@ -121,4 +130,13 @@ int cb_ipc_request(const char *req, char *reply, size_t n)
     CloseHandle(o.hEvent);
     CloseHandle(h);
     return cb_ipc_parse(text, got, reply, n);
+}
+
+int cb_ipc_request(const char *req, char *reply, size_t n)
+{
+    return request(false, req, reply, n);
+}
+int cb_ipc_request_finisher(const char *req, char *reply, size_t n)
+{
+    return request(true, req, reply, n);
 }

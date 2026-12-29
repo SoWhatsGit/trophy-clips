@@ -45,6 +45,12 @@ Clips that you saved are safe, even if they were not finished: a few seconds aft
 on your drive. Trophy keeps it until the video is done, and finishes the rest as soon as you open it again. The same if Trophy crashes, or if you turn
 off the computer too early. Only what you had not saved yet is gone.
 
+### Can I close it while it is still saving?
+
+Yes. Stop the recording, quit Trophy, start another recording: the clips you saved are finished in the background either way,
+and the program that does it ends by itself after that. Only shutting down the computer or installing a new version
+interrupts it, and then it goes on the next time you open Trophy.
+
 ### Just tell me what to choose
 
 | I want… | Set this |
@@ -200,6 +206,11 @@ Clips are saved one at a time, and up to 8 can wait for their turn. Another one 
 there is room. Until a clip is done, what was recorded of it is also in a file in `~/.cache/trophy-clips` or
 `%LOCALAPPDATA%\trophy-clips` (or next to the clips, if there is more room), and `queue_mb` says how much of that stays in
 memory as well. If Trophy or the computer ends before, the clip is finished the next time.
+
+Stopping the recorder, or closing its terminal, ends the recording at once and gives back its memory. The clips go
+on without it, one at a time, and a new recording can start meanwhile; its clips come after them. `trophy-clips status` tells
+how far they are. Pressing Ctrl+C a second time leaves them for the next time, and so does ending the program with
+`kill`. `trophy-clips finish` goes on with them without recording.
 
 A clip that cannot be written, say because the disk is full, stays in memory and is
 tried again until it works. If you stop the recorder first, it goes to the default
