@@ -87,6 +87,9 @@ cb_reader *cb_reader_open(const char *node, cb_recorder *rec, bool direct)
     r->rec = rec;
     r->direct = direct && best(node);
     snprintf(r->node, sizeof r->node, "%s", node);
+    int n;
+    if (sscanf(node, "/dev/dri/renderD%d", &n) == 1)
+        cb_recorder_card_memory(rec, cb_gpu_memory("/sys/class/drm", n));
     r->drm = open(node, O_RDWR | O_CLOEXEC);
     if (r->drm < 0 || !(r->frame = av_frame_alloc()) || !(r->gbm = gbm_create_device(r->drm)))
         goto fail;

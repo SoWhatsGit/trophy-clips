@@ -196,7 +196,7 @@ it would tear apart are between `clang-format off` and `on`.
 * "Failed setup for format d3d11: hwaccel initialisation returned error" comes once for each decoder on Windows and
   means nothing: decoding on the graphics card works after it.
 * With `direct` on Linux, OpenGL draws on VAAPI's own surfaces (`av_hwframe_map` to dmabufs). FFmpeg never gives those
-  back while the encoder lives: after it stood still, up to 128 MB stay taken.
+  back while the encoder lives: after it stood still, up to 256 MB (`cb_config_card_queue`) stay taken.
 * With `direct` on Windows, encoder and capture share one Direct3D device and one pool of textures. FFmpeg ends the program (an assert) if
   AMD's encoder gets a frame of another pool, hence `cb_venc_fits`, and `video.c` keeps the device when the screen is
   lost for a moment, as a new encoder cuts a clip in two. It frees a frame only when its packet has come out, so drain

@@ -99,6 +99,8 @@ int cb_config_resolve(cb_config *c, char *err, size_t errn);
 int cb_config_video_kbps(const cb_config *c);
 /* What queue_mb means on a computer with this much memory, in bytes. */
 int cb_config_queue_mb(const cb_config *c, int64_t total);
+/* Bytes that frames may take in a graphics card with so much memory while they wait for the encoder: games need it. */
+int64_t cb_config_card_queue(int64_t total);
 /* The max_mb that gives this bitrate. */
 int cb_config_memory_mb(const cb_config *c, int video_kbps);
 /* From here on more hardly shows in the compressed clip: 0.75 bits per pixel. */

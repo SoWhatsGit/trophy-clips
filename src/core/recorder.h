@@ -89,6 +89,7 @@ bool cb_recorder_failed(cb_recorder *r);
 
 /* For capture backends. Video calls must come from one thread. `frame` may
  * wrap memory that is only valid during the call, unless it is a texture: those are kept, see card.h. */
+void cb_recorder_card_memory(cb_recorder *r, int64_t bytes); /* what the graphics card has; from the same thread */
 bool cb_recorder_direct(cb_recorder *r); /* the encoder reads textures; if not, better do not send any */
 void cb_recorder_video(cb_recorder *r, const AVFrame *frame, int64_t ts_ns);
 void cb_recorder_audio(cb_recorder *r, int track, const float *samples, int n, int64_t ts_ns);

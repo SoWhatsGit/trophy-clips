@@ -80,8 +80,8 @@ of its own for encoding video.
   H.265 where the card has it, because then the recording is the clip.
 * **The mix** is track 1, since most players only play the first one. It is everything you hear
   and the microphone.
-* **When the graphics card is busy**, frames wait for the encoder: half a second of them, and at most 256 MB,
-  or 128 MB where they never leave the graphics card. Only
+* **When the graphics card is busy**, frames wait for the encoder: half a second of them, and at most 256 MB, or less
+  where they stay on a graphics card with little memory. Only
   what does not fit is left out. (With VAAPI, which AMD and Intel use on Linux, 6 frames.)
 * **Another resolution.** If a game changes the screen's, an encoder for the new size takes over.
   A clip from around then becomes two files, with nothing lost in between.
@@ -98,7 +98,7 @@ flowchart TD
     A(["You press the shortcut"]) --> B{"Can the folder<br/>be written to?"}
     B -->|"no"| X["Say so. The footage<br/>stays in memory until<br/>it is too old"]
     B -->|"yes"| C["Make the cut:<br/>the next frame starts<br/>a new recording"]
-    C --> D{"Are 8 clips<br/>waiting already?"}
+    C --> D{"Are 16 clips<br/>waiting already, or 8<br/>and the drive is full?"}
     D -->|"yes"| X
     D -->|"no"| E["Take everything<br/>before the cut<br/>out of the memory"]
     E --> F["Name it after the game in<br/>front, or the one left up<br/>to 30 seconds ago"]

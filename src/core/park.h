@@ -25,6 +25,8 @@ typedef struct
  * playing. AVERROR(ENOSPC) if there is room in neither, AVERROR_EXIT if `stop` became true. */
 extern atomic_bool cb_park_hurry; /* not slowly: the program is to end */
 int cb_park_write(const cb_snapshot *s, const cb_clip_about *about, const char *dir, atomic_bool *stop, cb_park **out);
+/* Whether there is room for so much, in one of the two. */
+bool cb_park_room(const char *dir, int64_t bytes);
 /* Lets go of a snapshot's memory. Until cb_park_read it can only be measured and freed. */
 void cb_park_let_go(cb_snapshot *s);
 /* Fills it again. Where the file is damaged, as nobody got to finish it, the clip ends. */

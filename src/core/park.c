@@ -367,6 +367,13 @@ static bool roomy(const char *dir, int64_t bytes)
     return cb_mkdir_p(dir) == 0 && !cb_dir_in_memory(dir) && cb_disk_free(dir) > bytes + SPARE;
 }
 
+bool cb_park_room(const char *dir, int64_t bytes)
+{
+    char cache[1000];
+    cb_cache_dir(cache, sizeof cache);
+    return roomy(cache, bytes) || roomy(dir, bytes);
+}
+
 static int flush(cb_park *p)
 {
     int e = cb_big_write(p->file, p->piece, p->used);

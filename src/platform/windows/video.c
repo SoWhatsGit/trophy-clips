@@ -234,6 +234,7 @@ static HRESULT dup_open(cb_win_video *v)
             device_close(v);
         v->gpu = a.AdapterLuid;
         v->amd = a.VendorId == 0x1002;
+        cb_recorder_card_memory(v->rec, (int64_t)a.DedicatedVideoMemory);
     }
     /* It must be the GPU that drives the monitor, not merely the fastest. If the encoder is to use the device too, it
      * has to be one for video, which not every driver has. */

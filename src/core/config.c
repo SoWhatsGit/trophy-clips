@@ -457,6 +457,15 @@ int cb_config_queue_mb(const cb_config *c, int64_t total)
                                        : (int)mb;
 }
 
+int64_t cb_config_card_queue(int64_t total)
+{
+    if (total < 1LL << 30) /* not known, or a chip in the processor, which uses the computer's memory */
+        return 128 << 20;
+    const int64_t part = total / 32;
+    return part < 64 << 20 ? 64 << 20 : part > 256 << 20 ? 256 << 20
+                                                         : part;
+}
+
 size_t cb_config_max_bytes(const cb_config *c)
 {
     if (c->max_mb)

@@ -17,6 +17,13 @@ static size_t get(const char *drm, int node, const char *name, char *buf, size_t
     return got;
 }
 
+long long cb_gpu_memory(const char *drm, int node)
+{
+    char s[64];
+    long long n = 0;
+    return get(drm, node, "mem_info_vram_total", s, sizeof s) && sscanf(s, "%lld", &n) == 1 ? n : 0;
+}
+
 int cb_gpu_order(const char *drm, int nodes[CB_MAX_GPUS])
 {
     struct
@@ -31,9 +38,7 @@ int cb_gpu_order(const char *drm, int nodes[CB_MAX_GPUS])
         unsigned vendor = 0, bus = 0;
         if (!get(drm, node, "vendor", s, sizeof s) || sscanf(s, "%x", &vendor) != 1)
             continue;
-        g.vram = 0;
-        if (get(drm, node, "mem_info_vram_total", s, sizeof s)) /* only AMD says */
-            sscanf(s, "%llu", &g.vram);
+        g.vram = (unsigned long long)cb_gpu_memory(drm, node);
 
         if (vendor == 0x1002)
         {

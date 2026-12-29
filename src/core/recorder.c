@@ -17,8 +17,7 @@
  * keeps the graphics card busy, so half a second should fit, but not in the card's own memory. */
 #define QUEUE 120
 #define QUEUE_LEAST 6
-#define QUEUE_BYTES (256 << 20)
-#define QUEUE_CARD_BYTES (128 << 20) /* games need the graphics card's memory */
+#define QUEUE_BYTES (256 << 20) /* only taken while the encoder is behind; on the graphics card see cb_config_card_queue */
 /* Screens are only captured when they change. If no frame shows up this long
  * after one was due, the previous one is encoded again. Being late is
  * harmless, as nobody watches live. */
@@ -38,9 +37,10 @@ typedef struct
     bool fresh; /* the first one for next_venc */
 } qitem;
 
-#define JOBS 16
+#define JOBS 48             /* more than can be waiting, with those from before */
 #define MOST_FOUND 64       /* another program may be at work on some */
-#define MOST_WAITING 8      /* not counting those from before */
+#define MOST_WAITING 16     /* with the one being saved, but not counting those from before */
+#define MOST_IN_MEMORY 8    /* so many without asking whether there is room for them on the drive */
 #define SOON_NS (3 * CB_NS) /* a clip that is done by then is not written to the drive first */
 
 typedef struct
@@ -79,6 +79,7 @@ struct cb_recorder
     int writing;           /* the id of the clip that is being written there */
     atomic_bool park_stop; /* it is done already */
     int64_t queue_bytes;
+    int64_t card_memory;    /* 0: not known */
     int done, failed_clips; /* since the start, or cb_recorder_close */
 
     /* Set up by the first video frame, then constant while `ready`. */
@@ -369,8 +370,8 @@ static int begin(cb_recorder *r, const AVFrame *f)
     if (cb_thread_start(&r->thread, encode_thread, r, "encode"))
         return cb_recorder_fail(r, "could not start a thread"), -1;
     const AVCodecContext *x = cb_venc_ctx(r->venc);
+    const int most = cb_venc_direct(r->venc) ? (int)cb_config_card_queue(r->card_memory) : QUEUE_BYTES;
     r->q_most = QUEUE_LEAST;
-    const int most = cb_venc_direct(r->venc) ? QUEUE_CARD_BYTES : QUEUE_BYTES;
     if (!x->hw_frames_ctx || cb_venc_direct(r->venc))
         r->q_most = av_clip(FFMIN(r->cfg->fps / 2, most / (x->width * x->height * 3 / 2)), QUEUE_LEAST, QUEUE);
     LOGN("up to %d frames may wait for the encoder%s", r->q_most,
@@ -401,6 +402,11 @@ static cb_venc *other_size(cb_recorder *r, const AVFrame *in)
     r->refused_w = in->width;
     r->refused_h = in->height;
     return NULL;
+}
+
+void cb_recorder_card_memory(cb_recorder *r, int64_t bytes)
+{
+    r->card_memory = bytes;
 }
 
 bool cb_recorder_direct(cb_recorder *r)
@@ -972,8 +978,13 @@ static int save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
     cb_lock(&r->job_lock);
     save_job *j = &r->jobs[(r->last_id + 1) % JOBS];
     int waiting = 0;
+    int64_t unwritten = 0; /* of what they need on the drive */
     for (int i = 0; i < JOBS; i++)
-        waiting += pending(&r->jobs[i]) && !r->jobs[i].before;
+    {
+        const save_job *k = &r->jobs[i];
+        waiting += pending(k) && !k->before;
+        unwritten += pending(k) && !k->park ? k->bytes : 0;
+    }
     if (pending(j) || waiting >= MOST_WAITING)
     {
         snprintf(err, errn, "%d saves are already waiting", MOST_WAITING);
@@ -992,6 +1003,12 @@ static int save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
     if (e < 0)
     {
         snprintf(err, errn, e == AVERROR(EAGAIN) ? "nothing recorded yet" : "out of memory");
+        goto out;
+    }
+    if (waiting >= MOST_IN_MEMORY && !cb_park_room(r->cfg->dir, unwritten + cb_snapshot_size(&j->snap)))
+    { /* they would all stay in memory, which may be more than there is */
+        cb_snapshot_free(&j->snap);
+        snprintf(err, errn, "%d saves are already waiting, and the drive has no room for more", waiting);
         goto out;
     }
     if (r->cfg->discard)

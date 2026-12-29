@@ -187,6 +187,8 @@ static void test_park(void)
     CHECK(cb_config_queue_mb(&c, 64LL << 30) == 8192 && cb_config_queue_mb(&c, 2LL << 30) == 512);
     c.queue_mb = 100;
     CHECK(cb_config_queue_mb(&c, 64LL << 30) == 100);
+    CHECK(cb_config_card_queue(16LL << 30) == 256 << 20 && cb_config_card_queue(4LL << 30) == 128 << 20);
+    CHECK(cb_config_card_queue(1LL << 30) == 64 << 20 && cb_config_card_queue(0) == 128 << 20);
 }
 
 static void test_ring(void)

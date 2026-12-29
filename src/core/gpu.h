@@ -9,5 +9,7 @@
  * cards before what is built into the processor, then by their memory. Returns
  * how many there are. N is the number in /dev/dri/renderDN. */
 int cb_gpu_order(const char *drm, int nodes[CB_MAX_GPUS]);
+/* Bytes of its own memory, or 0: only AMD's driver says. */
+long long cb_gpu_memory(const char *drm, int node);
 
 #endif

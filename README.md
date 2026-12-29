@@ -231,8 +231,8 @@ next frame, and the sound goes on without a break. Put them end to end in an
 editor and there is no seam. (Not with `discard = 0`, which keeps what was saved
 in the buffer, so that clips overlap.)
 
-Clips are saved one at a time, and up to 8 can wait for their turn. Another one is refused until
-there is room. Until a clip is done, what was recorded of it is also in a file in `~/.cache/trophy-clips` or
+Clips are saved one at a time, and up to 16 can wait for their turn, or 8 if your drive is almost full. Another one
+is refused until there is room. Until a clip is done, what was recorded of it is also in a file in `~/.cache/trophy-clips` or
 `%LOCALAPPDATA%\trophy-clips` (or next to the clips, if there is more room), and `queue_mb` says how much of that stays in
 memory as well. If Trophy or the computer ends before, the clip is finished the next time.
 

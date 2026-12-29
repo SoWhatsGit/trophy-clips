@@ -13,6 +13,7 @@ major.minor.patch; the ones here are tags in the repository and
   file is deleted then.
 * Clips that wait for their turn no longer pile up in memory. "Waiting clips" in the settings says how much memory
   they may take, normally an eighth of what the computer has; the rest of them waits on your drive.
+* Up to 16 clips can wait for their turn, not 8, as long as there is room for them on your drive.
 * **Close Trophy whenever you like**: stopping the recording or quitting takes effect at once, and the clips you
   saved are finished in the background. The window shows how far they are, and you can start recording again
   meanwhile. Before, it did not answer until the last clip was done, which took minutes.
@@ -36,7 +37,7 @@ major.minor.patch; the ones here are tags in the repository and
 ### Fixed
 
 * Frames were lost when the graphics card was busy for a moment, 50 ms at 120 fps. Now it may take up to half a
-  second at 1080p, and about 0.4 at 1440p.
+  second at 1080p, and about 0.4 at 1440p, or less if your card has under 8 GB of memory.
 * The diary says when frames are lost that way.
 
 ## 0.1.5 (2026-12-28)

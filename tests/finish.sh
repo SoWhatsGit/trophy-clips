@@ -93,5 +93,23 @@ until_ok 30 gone $C
 [ "$(clips) $(waiting)" = "3 0" ] || die "clips, waiting: $(clips) $(waiting), not 3 0"
 find "$D/clips" -name '*.part' | grep -q . && die "something is left behind"
 grep -q "error\|crashed" "$D/state/trophy-clips/diary.log" && die "errors in the diary"
+
+echo "- 16 clips can wait, while another program has its turn"
+"$T" run 2> "$D/c.log" & A=$!
+until_ok 100 recording || die "it does not record"
+exec 9> "$D/cache/trophy-clips/.compressing"
+flock -n 9 || die "somebody else has the turn"
+n=0
+while [ $n -lt 16 ]
+do
+    sleep 0.5
+    "$T" save --no-wait || die "only $n clips can wait"
+    n=$((n + 1))
+done
+sleep 0.5
+"$T" save --no-wait 2> /dev/null && die "17 clips can wait"
+grep -q "16 saves are already waiting" "$D/state/trophy-clips/diary.log" || die "it does not say why not"
+kill -9 $A
+until_ok 30 gone $A
 rm -rf "$D"
 echo "all fine"
