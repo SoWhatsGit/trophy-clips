@@ -527,8 +527,10 @@ private slots:
         // a slightly different one is new, and so is one with other tracks
         w.findChild<Timeline *>("timeline")->setPart(1, 2.1);
         QCOMPARE(button->text(), "Get a link");
+        QVERIFY(!link->isVisible()); // that of the other part
         w.findChild<Timeline *>("timeline")->setPart(1, 2);
         QCOMPARE(button->text(), "Copy the link");
+        QVERIFY(link->isVisible() && message->text() == "You shared this part.");
         box(1)->click();
         QCOMPARE(button->text(), "Get a link");
         box(1)->click();
@@ -579,6 +581,35 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(message->text().contains("is empty"), 20000);
         QCOMPARE(server.requests, before + 3);
         server.stored = -1;
+
+        // so do the buttons next to a link from before, which copy it only if it leads somewhere
+        {
+            ShareWindow again;
+            again.silence();
+            again.show();
+            QVERIFY(again.open(m_clip));
+            QVERIFY(again.findChild<QLineEdit *>("link")->isVisible());
+            const int looked = server.checks;
+            again.findChild<QPushButton *>("copyPlain")->click();
+            QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), "https://files.catbox.moe/new.mp4", 20000);
+            QCOMPARE(server.checks, looked + 1);
+            QCOMPARE(server.requests, before + 3);
+            again.findChild<QPushButton *>("copyDiscord")->click(); // known to work by now
+            QCOMPARE(QApplication::clipboard()->text(), forDiscord("https://files.catbox.moe/new.mp4"));
+            QCOMPARE(server.checks, looked + 1);
+        }
+        {
+            ShareWindow again;
+            again.silence();
+            again.show();
+            QVERIFY(again.open(m_clip));
+            server.forCheck = "404 Not Found";
+            QApplication::clipboard()->setText("other");
+            again.findChild<QPushButton *>("copyPlain")->click();
+            QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), "https://files.catbox.moe/new.mp4", 20000);
+            QCOMPARE(server.requests, before + 4); // sent again
+            server.forCheck = "206 Partial Content";
+        }
 
         // renamed, and in a new window: the trim is back, with its link
         QString renamed = m_dir.filePath("renamed.mp4");

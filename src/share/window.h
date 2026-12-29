@@ -80,13 +80,15 @@ private:
     void updateTimes();
     void step(int frames);
     void cut(const Shared &part, const QString &to, qint64 maxBytes);
-    void share();
+    void share(bool plain);
     void upload(); // cut first, unless that is done
     void saveAs();
     void send(const QString &file);
     Shared selection() const;
     void showLink(const Shared &s, const QString &text);
     void updateButton();
+    void partChanged(); // by the user: another part, other tracks or volumes
+    void take(bool plain);
     QString forDiscord(const QString &link) const;
     void copy(const QString &link);
     void setBusy(bool busy, const QString &what = QString());
@@ -101,8 +103,11 @@ private:
     qint64 m_bytes = 0; // its size
     QString m_print;    // the clip's fingerprint
     History m_history;
-    Shared m_now;       // what is being shared; the controls may change meanwhile
-    QString m_plain;    // the link shown, without the page for Discord
+    Shared m_now;         // what is being shared; the controls may change meanwhile
+    Shared m_shown;       // whose link is shown
+    QString m_plain;      // that link, without the page for Discord
+    bool m_works = false; // it was looked at in this window
+    bool m_wantPlain = false;
     QString m_uncopied; // a link the clipboard may have refused
     bool m_sharing = false, m_busy = false, m_silent = false;
 

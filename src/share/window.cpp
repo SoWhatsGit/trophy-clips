@@ -157,7 +157,10 @@ ShareWindow::ShareWindow()
         if (m_player)
             m_player->seek(t);
     });
-    connect(m_share, &QPushButton::clicked, this, &ShareWindow::share);
+    connect(m_share, &QPushButton::clicked, this, [this]
+    {
+        share(false);
+    });
     connect(m_save, &QPushButton::clicked, this, &ShareWindow::saveAs);
     connect(m_stop, &QPushButton::clicked, this, [this]
     {
@@ -168,11 +171,11 @@ ShareWindow::ShareWindow()
     });
     connect(m_copy, &QPushButton::clicked, this, [this]
     {
-        copy(m_link->text());
+        take(false);
     });
     connect(m_copyPlain, &QPushButton::clicked, this, [this]
     {
-        copy(m_plain);
+        take(true);
     });
     connect(this, &ShareWindow::cutProgress, m_progress, &QProgressBar::setValue,
             Qt::QueuedConnection);
@@ -212,8 +215,9 @@ ShareWindow::ShareWindow()
         setBusy(false);
         m_now.link = link;
         m_history.remember(m_now);
-        copy(forDiscord(link));
-        showLink(m_now, tr("The link for Discord is on your clipboard."));
+        copy(m_wantPlain ? link : forDiscord(link));
+        showLink(m_now, m_wantPlain ? tr("The link is on your clipboard.") : tr("The link for Discord is on your clipboard."));
+        m_works = true;
         updateButton();
     });
     connect(&m_upload, &Upload::checked, this, [this](bool gone)
@@ -225,8 +229,10 @@ ShareWindow::ShareWindow()
             return;
         }
         setBusy(false);
-        copy(forDiscord(old->link));
-        showLink(*old, tr("Already shared, so the same link for Discord is on your clipboard."));
+        copy(m_wantPlain ? old->link : forDiscord(old->link));
+        showLink(*old, m_wantPlain ? tr("Already shared, so the same link is on your clipboard.")
+                                   : tr("Already shared, so the same link for Discord is on your clipboard."));
+        m_works = true;
     });
 
     auto key = [this](QKeySequence k, auto what)
@@ -390,7 +396,7 @@ bool ShareWindow::open(const QString &path)
             }
             showVolume(k);
             m_player->setVolume(k, now);
-            updateButton();
+            partChanged();
         });
         m_tracks << b;
         m_volumes << v;
@@ -444,7 +450,7 @@ void ShareWindow::trackClicked(int i)
     for (int k = 0; k < m_tracks.size(); k++)
         showVolume(k);
     m_player->setTracks(tracks());
-    updateButton();
+    partChanged();
 }
 
 void ShareWindow::showVolume(int i)
@@ -475,7 +481,7 @@ void ShareWindow::updateTimes()
             text += tr(". Too long to look good as a link; try a shorter part.");
     }
     m_times->setText(text);
-    updateButton();
+    partChanged();
 }
 
 void ShareWindow::playOrPause()
@@ -586,8 +592,32 @@ void ShareWindow::updateButton()
     m_share->setText(s && s->online() ? tr("Copy the link") : tr("Get a link"));
 }
 
+void ShareWindow::partChanged()
+{
+    updateButton();
+    if (!m_player || m_busy)
+        return;
+    const Shared now = selection();
+    if (!m_link->isHidden() && !m_shown.samePart(now))
+        say(QString()); // or somebody takes the link of another part for this one's
+    const Shared *s = m_history.find(now);
+    if (s && s->online() && m_link->isHidden())
+        showLink(*s, tr("You shared this part."));
+}
+
+// The host may have lost what a link from before leads to, so look first.
+void ShareWindow::take(bool plain)
+{
+    if (m_works)
+        copy(plain ? m_plain : m_link->text());
+    else
+        share(plain);
+}
+
 void ShareWindow::showLink(const Shared &s, const QString &text)
 {
+    m_shown = s;
+    m_works = false;
     say(s.expires ? tr("%1 It works until %2.").arg(text, QLocale().toString(QDateTime::fromSecsSinceEpoch(s.expires), QLocale::ShortFormat))
                   : text);
     m_plain = s.link;
@@ -621,10 +651,11 @@ void ShareWindow::changeEvent(QEvent *e)
     QWidget::changeEvent(e);
 }
 
-void ShareWindow::share()
+void ShareWindow::share(bool plain)
 {
     if (m_busy || !m_player)
         return;
+    m_wantPlain = plain;
     m_now = selection();
     m_sharing = true;
     m_cancel = false;
