@@ -74,7 +74,8 @@ static const struct pw_stream_events events = {
     .drained = on_drained,
 };
 
-/* A connection of its own, as the capture's may be busy, or gone by the time a clip fails. */
+/* It says nothing of being a notification: desktops have one volume for all of those, and people mute it.
+ * A connection of its own, as the capture's may be busy, or gone by the time a clip fails. */
 bool cb_sound_wav(const uint8_t *wav, size_t n, char *err, size_t errn)
 {
     player p = { .data = wav + CB_WAV_HEADER, .left = n - CB_WAV_HEADER, .err = err, .errn = errn };
@@ -91,7 +92,7 @@ bool cb_sound_wav(const uint8_t *wav, size_t n, char *err, size_t errn)
     {
         struct spa_source *timer = pw_loop_add_timer(pw_main_loop_get_loop(p.loop), on_timeout, &p);
         p.stream = pw_stream_new_simple(pw_main_loop_get_loop(p.loop), "Trophy", /* pw_audio.c knows it by its name */
-                                        pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_MEDIA_ROLE, "Notification",
+                                        pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_APP_NAME, "Trophy",
                                                           PW_KEY_NODE_NAME, CB_SOUND_NODE, NULL),
                                         &events, &p);
         if (p.stream && timer && pw_stream_connect(p.stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS, &format, 1) >= 0)

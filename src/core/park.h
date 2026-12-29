@@ -17,6 +17,9 @@ typedef struct
 {
     char name[121], folder[65]; /* short enough for Windows, which counts whole paths */
     int64_t max_bytes;
+    /* What the settings said when it was saved; see config.h. No codec: a file of 0.1.6 before that was in there. */
+    char codec[8], quality[12], effort[8];
+    int passes;
     cb_mux_stream st[CB_MAX_TRACKS + 1];
     int n_st;
 } cb_clip_about;

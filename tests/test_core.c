@@ -80,7 +80,7 @@ static void free_context(void *opaque, uint8_t *data)
 static void test_park(void)
 {
     cb_snapshot s, back;
-    cb_clip_about a = { .name = "Some Game \xc3\xbc", .folder = "Some Game", .max_bytes = 25000000, .n_st = 2 }, b;
+    cb_clip_about a = { .name = "Some Game \xc3\xbc", .folder = "Some Game", .max_bytes = 25000000, .codec = "av1", .quality = "small", .effort = "slow", .passes = 3, .n_st = 2 }, b;
     atomic_bool stop = true;
     cb_park *park = NULL;
     char path[4][1200];
@@ -144,6 +144,7 @@ static void test_park(void)
     CHECK(cb_park_find("test_core.nowhere", path, 4) == 1);
     CHECK(cb_park_open(path[0], &back, &b, &park) == 0);
     CHECK(!strcmp(b.name, a.name) && !strcmp(b.folder, a.folder) && b.max_bytes == a.max_bytes && b.n_st == 2);
+    CHECK(!strcmp(b.codec, "av1") && !strcmp(b.quality, "small") && !strcmp(b.effort, "slow") && b.passes == 3);
     CHECK(!strcmp(b.st[1].title, "mix") && b.st[1].enc->sample_rate == 48000 && b.st[1].enc->ch_layout.nb_channels == 2);
     CHECK(back.n == s.n && back.start == s.start && back.end_us == s.end_us);
     const AVCodecContext *x = cb_snapshot_enc(&back);

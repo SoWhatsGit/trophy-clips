@@ -30,8 +30,9 @@ Take out what is done.
 4. For v0.2.0:
    * Frames stay on the graphics card all the way to the encoder, no copy to memory and back (`direct`, a `card.c` for each
      system). On Windows, for AMD, it has only run with a stand-in for AMD's library, never on a real card. On Linux
-     (VAAPI) it ran on the Radeon 610M in the 7950X3D with a made-up screen, H.264 and H.265: every frame right, and at
-     1440p60 1.3% of a core, not 4.1. Never on the RX 9070, on Intel, or with a real screen. See in the next diary:
+     (VAAPI) it ran on the Radeon 610M in the 7950X3D and on the RX 9070 XT with a made-up screen, H.264, H.265 and (9070)
+     AV1: every frame right, and at 1440p120 on the 9070 1.9% of a core, not 8.5. The user has recorded Apex Legends
+     that way, and it looked good. Never on Intel. See in the next diary, of Windows above all:
      "reads frames in the graphics card's memory", what the first frame was off by, and frames lost. Then measure
      again, also a game's average and worst 1% of frames with Trophy off and on. NVIDIA (with the device that
      captures, no upload) is left.
@@ -144,9 +145,10 @@ People may be using the computer meanwhile:
   `XDG_CONFIG_HOME`: without the last two, WirePlumber saves the test's devices
   as the user's defaults. That PipeWire still finds the real sound card and plays to it, unless
   WirePlumber's profile has `monitor.alsa = disabled` (and `v4l2`, `libcamera`, `bluez`).
-* No VAAPI encoding or decoding tests on a GPU that drives the screen: a small
-  clip hung an AMD encoder and reset the desktop. Tests set
-  `TROPHY_DECODER=cuda` for this reason; keep that.
+* VAAPI tests on the GPU that drives the screen can end the desktop: a small clip hung an AMD encoder and reset it once.
+  The user is fine with them on both GPUs, for more data (29 December 2026), but say so before, as a game or work may be
+  open. Nothing smaller than 1280x720, one short run first, and look at the kernel's log after each. What runs
+  by itself stays away from it: tests set `TROPHY_DECODER=cuda` for this reason; keep that, also in scripts of your own.
 * `test_pipeline` and `test_seam` take the first encoder that works, so by hand give them
   `encoder=software` too, as `ctest` does.
 * Never upload to the real hosts in tests. `TROPHY_UPLOAD_URL` points elsewhere.

@@ -247,6 +247,11 @@ static void put_about(text *t, const cb_snapshot *s, const cb_clip_about *a, con
             put_bytes(t, p->side_data[k].data, p->side_data[k].size);
         }
     }
+    /* Files without the rest are fine too, so new things go to the end. */
+    put_s(t, a->codec);
+    put_s(t, a->quality);
+    put_s(t, a->effort);
+    put_n(t, a->passes);
 }
 
 static void free_enc(void *opaque, uint8_t *data)
@@ -327,6 +332,13 @@ static int get_about(text *t, cb_snapshot *s, cb_clip_about *a, cb_park *p)
     }
     for (int i = 0; i < n; i++)
         av_buffer_unref(&encs[i]);
+    if (!t->bad && t->at < t->n)
+    {
+        get_s(t, a->codec, sizeof a->codec);
+        get_s(t, a->quality, sizeof a->quality);
+        get_s(t, a->effort, sizeof a->effort);
+        a->passes = (int)get_n(t);
+    }
     return t->bad ? AVERROR_INVALIDDATA : 0;
 }
 

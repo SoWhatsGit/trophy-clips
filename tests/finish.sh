@@ -89,8 +89,11 @@ sleep 1
 kill -9 $C
 until_ok 30 gone $C
 [ "$(tries)" = 1 ] || die "a try that ended by force does not count"
+sed -i "s/^save_codec.*/save_codec = copy/" "$D/config/trophy-clips/config" # that is for new clips
 "$T" finish || die "it could not be finished"
 [ "$(clips) $(waiting)" = "3 0" ] || die "clips, waiting: $(clips) $(waiting), not 3 0"
+grep "it is saved as was set then" "$D/state/trophy-clips/diary.log" | tail -n 1 | grep -q "h264, high, slow" || die "it was saved in another way"
+sed -i "s/^save_codec.*/save_codec = h264/" "$D/config/trophy-clips/config"
 find "$D/clips" -name '*.part' | grep -q . && die "something is left behind"
 grep -q "error\|crashed" "$D/state/trophy-clips/diary.log" && die "errors in the diary"
 

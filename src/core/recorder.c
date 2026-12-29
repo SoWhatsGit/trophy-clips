@@ -50,7 +50,7 @@ typedef struct
     cb_snapshot snap;
     int64_t bytes, asked; /* recorded; when it was asked for */
     int64_t max_bytes;
-    cb_clip_about about; /* its name and tracks */
+    cb_clip_about about; /* its name and tracks, and how to save it */
     char text[1024];
     cb_snapshot copy; /* to be written to the drive; shares its memory with snap */
     cb_park *park;    /* there it is */
@@ -573,9 +573,17 @@ static int write_clip_somehow(cb_recorder *r, save_job *j, const cb_mux_stream *
     return e;
 }
 
+static void as_set_now(const cb_config *c, cb_clip_about *a)
+{
+    snprintf(a->codec, sizeof a->codec, "%s", c->save_codec);
+    snprintf(a->quality, sizeof a->quality, "%s", c->save_quality);
+    snprintf(a->effort, sizeof a->effort, "%s", c->save_effort);
+    a->passes = c->save_passes;
+}
+
 static int write_part(cb_recorder *r, save_job *j)
 {
-    const cb_config *c = r->cfg;
+    const cb_clip_about *a = &j->about;
     int64_t t = cb_now_ns();
     int n_st = j->about.n_st, e;
     cb_mux_stream st[CB_MAX_TRACKS + 1];
@@ -584,7 +592,7 @@ static int write_part(cb_recorder *r, save_job *j)
     cb_mux_stream orig[CB_MAX_TRACKS + 1];
     memcpy(orig, st, sizeof st);
 
-    bool copy = !strcmp(c->save_codec, "copy");
+    bool copy = !strcmp(a->codec, "copy");
     int64_t before = cb_snapshot_size(&j->snap);
     /* Video editors want a constant frame rate, which compressing sees to. */
     bool holes = copy && cb_snapshot_has_holes(&j->snap);
@@ -594,11 +602,11 @@ static int write_part(cb_recorder *r, save_job *j)
         LOGW("saving this clip as it was recorded, as Trophy ended twice while compressing it");
     else if (!copy || holes || (j->about.max_bytes && before > j->about.max_bytes))
     {
-        const char *codec = !copy                                   ? c->save_codec
+        const char *codec = !copy                                   ? a->codec
                           : st[0].enc->codec_id == AV_CODEC_ID_AV1  ? "av1"
                           : st[0].enc->codec_id == AV_CODEC_ID_HEVC ? "hevc"
                                                                     : "h264";
-        cb_compress_opts o = { codec, c->save_quality, c->save_effort, c->save_passes, j->about.max_bytes };
+        cb_compress_opts o = { codec, a->quality, a->effort, a->passes, a->max_bytes };
         e = cb_compress(&j->snap, st, n_st, &o, &r->progress, j->text, sizeof j->text);
         /* The footage has left the buffer: a large clip beats none at all. */
         if (e < 0)
@@ -800,8 +808,9 @@ static void *save_thread(void *arg)
             continue;
         }
         /* One at a time, also if another program still finishes clips of a recording before this one. */
+        const bool instant = !strcmp(r->jobs[next % JOBS].about.codec, "copy");
         cb_unlock(&r->job_lock);
-        intptr_t turn = strcmp(r->cfg->save_codec, "copy") ? take_turn() : -1;
+        intptr_t turn = instant ? -1 : take_turn();
         cb_lock(&r->job_lock);
         if (r->leaving || turn == BUSY)
         {
@@ -937,6 +946,8 @@ int cb_recorder_recover(cb_recorder *r)
                 LOGW("a clip from before could not be read: %s", av_err2str(e));
             continue;
         }
+        if (!*j->about.codec)
+            as_set_now(r->cfg, &j->about);
         j->bytes = cb_snapshot_size(&j->snap);
         j->asked = cb_now_ns();
         j->let_go = j->before = true;
@@ -945,6 +956,7 @@ int cb_recorder_recover(cb_recorder *r)
         n++;
         LOGN("clip %d: is from before, %.1f s, %.0f MB on the drive; called '%s' in '%s'", j->id,
              (double)cb_snapshot_us(&j->snap) / 1e6, (double)j->bytes / 1e6, j->about.name, j->about.folder);
+        LOGN("it is saved as was set then: %s, %s, %s", j->about.codec, j->about.quality, j->about.effort);
     }
     if (n)
     {
@@ -1020,6 +1032,7 @@ static int save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
         cb_name_clean(!strcmp(r->cfg->game_folders, "app") ? o->focus.app : o->focus.game,
                       j->about.folder, sizeof j->about.folder);
     j->about.max_bytes = mb > 0 ? mb * 1000000LL : 0;
+    as_set_now(r->cfg, &j->about);
     j->bytes = cb_snapshot_size(&j->snap);
     j->asked = asked;
     j->about.n_st = r->cfg->n_tracks + 1;

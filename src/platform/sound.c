@@ -38,8 +38,9 @@ static void *play_thread(void *arg)
             p.next[i - 1] = p.next[i];
         p.n--;
         cb_unlock(&p.lock);
-        if (!cb_sound_wav(sounds[s].wav, sounds[s].n, err, sizeof err))
-            LOGN("the sound for a clip that %s could not be played: %s", s == CB_SOUND_SAVED ? "was saved" : "failed", err);
+        const bool played = cb_sound_wav(sounds[s].wav, sounds[s].n, err, sizeof err);
+        LOGN("the sound for a clip that %s %s%s", s == CB_SOUND_SAVED ? "was saved" : "failed", played ? "was played" : "could not be played: ",
+             played ? "" : err);
         cb_lock(&p.lock);
     }
     cb_unlock(&p.lock);
