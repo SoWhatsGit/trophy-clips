@@ -4,6 +4,11 @@
 #include "gui/core.h"
 #include "gui/settings.h"
 #include "gui/window.h"
+#ifdef Q_OS_WIN
+#include "gui/update.h"
+#include <QTcpServer>
+#include <QTcpSocket>
+#endif
 
 #include <QApplication>
 #include <QCheckBox>
@@ -20,6 +25,7 @@
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QTabWidget>
+#include <QLayout>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -289,6 +295,47 @@ private slots:
         QVERIFY(!read().light);
     }
 
+    // Only shown where there is such a card, and off again where it did not work.
+    void withoutCuda()
+    {
+        char path[600], why[256];
+        cb_trial_path(path, sizeof path);
+        QDir().mkpath(QFileInfo(QString::fromUtf8(path)).path());
+#ifndef Q_OS_WIN
+        QVERIFY(!SettingsDialog().findChild<QCheckBox *>("noCuda"));
+#endif
+        qputenv("TROPHY_SHOW_NVIDIA", "1");
+        {
+            SettingsDialog d;
+            d.show();
+            auto *box = d.findChild<QCheckBox *>("noCuda");
+            QVERIFY(box && !box->isChecked());
+            box->setChecked(true);
+            shot(&d, "nvidia");
+            d.accept();
+            QCOMPARE(read().nvidia, "d3d11");
+        }
+        cb_trial_start(path, true);
+        cb_trial_broken(path, "the video was damaged");
+        {
+            SettingsDialog d;
+            auto *box = d.findChild<QCheckBox *>("noCuda");
+            QVERIFY(!box->isChecked());
+            box->setChecked(true);
+            d.accept();
+            QVERIFY(!cb_trial_is_broken(path, why, sizeof why)); // once more, as asked
+        }
+        {
+            SettingsDialog d;
+            QVERIFY(d.findChild<QCheckBox *>("noCuda")->isChecked());
+            d.findChild<QCheckBox *>("noCuda")->setChecked(false);
+            d.accept();
+            QCOMPARE(read().nvidia, "cuda");
+        }
+        QFile::remove(QString::fromUtf8(path));
+        qunsetenv("TROPHY_SHOW_NVIDIA");
+    }
+
     void keepsWhatItDoesNotShow()
     {
         cb_config c = read();
@@ -356,7 +403,7 @@ private slots:
         auto *name = d.findChild<QLineEdit *>("name");
         auto *example = d.findChild<QLabel *>("example");
         QCOMPARE(name->text(), "{title} {date}_{time}");
-        QVERIFY(example->text().startsWith("Team Fortress 2/Team Fortress 2 20"));
+        QVERIFY(example->text().startsWith("Counter-Strike/Counter-Strike 20"));
         QVERIFY(example->text().contains("\nTrophy Clip 20"));
         shot(&d, "names");
         name->setText("{titel}");
@@ -368,7 +415,11 @@ private slots:
         QCOMPARE(name->text(), "Clip {year}");
         auto *folders = d.findChild<QComboBox *>("folders");
         folders->setCurrentIndex(folders->findData("app"));
-        QVERIFY(example->text().startsWith("hl2/Clip 20"));
+#ifdef Q_OS_WIN
+        QVERIFY(example->text().startsWith("hl/Clip 20"));
+#else
+        QVERIFY(example->text().startsWith("hl_linux/Clip 20"));
+#endif
         folders->setCurrentIndex(folders->findData("off"));
         QCOMPARE(example->text(), QDate::currentDate().toString("'Clip 'yyyy'.mp4'"));
         d.accept();
@@ -571,6 +622,25 @@ private slots:
 #endif
     }
 
+    // As the installer asks for it: also with the window open, which only hides if somebody closes it.
+    void quits()
+    {
+        Window w;
+        w.show();
+        QFile f(quitPath());
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        QTimer late;
+        late.setSingleShot(true);
+        connect(&late, &QTimer::timeout, qApp, []
+        {
+            QCoreApplication::exit(7);
+        });
+        late.start(5000);
+        QCOMPARE(qApp->exec(), 0);
+        QVERIFY(!QFile::exists(quitPath()));
+    }
+
     // A clip saved with the shortcut cannot be written, and later it can.
     void windowTellsOfTrouble()
     {
@@ -605,6 +675,137 @@ private slots:
         cb_ipc_close(fd);
     }
 
+#ifdef Q_OS_WIN
+    // From a server of its own, signed with a key that is only for this: packaging/windows/sign.sh made the line.
+    void updates()
+    {
+        QVERIFY(newerVersion("0.2.1", "0.2.0") && newerVersion("0.10.0", "0.9.9") && !newerVersion("0.2.0", "0.2.0") && !newerVersion("0.1.9", "0.2.0"));
+        QVERIFY(!newerVersion("9.9", "0.2.0") && !newerVersion("9.9.9/..", "0.2.0") && !newerVersion("09.9.9", "0.2.0") && !newerVersion("", "0.2.0"));
+        const QByteArray key = QByteArray::fromHex("b0511b8107c053e5d6a9a4ad4d77c78ce613aee6a5559cdcad6dda62e0a90af66130baa9738b5cdbfb4db6fa401d239c4a75c5c26505db272cc6084e61b6c061");
+        const QByteArray note = "trophy-clips 99.0.0 20 81c04cfc93a28936fbead8f7173f901b109f4311f98659e9372bd785f6e10e37\n"
+                                "yIP6H2axZloiezhh3wTonkjszXBHLi6xcHDg8BRClVSTRv0w/nTpYgVZOtc47q1lCnqgIKy6JXPzGvLe41+oVw==\n";
+        QCOMPARE(noteFrom(note, key).version, "99.0.0");
+        QCOMPARE(noteFrom(QByteArray(note).replace("99.0.0", "99.0.1"), key).version, "");
+        QCOMPARE(noteFrom(note, updateKey()).version, ""); // somebody else's
+        QCOMPARE(noteFrom("", key).version, "");
+        QCOMPARE(noteFrom(note.left(note.indexOf('\n') + 1), key).version, "");
+
+        QMap<QByteArray, QByteArray> files{ { "/setup", "not a real installer" }, { "/note",
+                                                                                    note } };
+        QByteArray asked;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QByteArray at = "http://127.0.0.1:" + QByteArray::number(server.serverPort());
+        files["/latest"] = "{\"tag_name\":\"v99.0.0\",\"draft\":false,\"prerelease\":false,\"assets\":["
+                           "{\"name\":\"trophy-clips-setup-99.0.0.exe\",\"browser_download_url\":\"" +
+                           at + "/setup\"},"
+                                "{\"name\":\"trophy-clips-setup-99.0.0.exe.sig\",\"browser_download_url\":\"" +
+                           at + "/note\"}]}";
+        QCOMPARE(releaseFrom(files["/latest"]).version, "99.0.0");
+        QCOMPARE(releaseFrom(QByteArray(files["/latest"]).replace("\"prerelease\":false", "\"prerelease\":true")).version, "");
+        QCOMPARE(releaseFrom(QByteArray(files["/latest"]).replace(".sig", ".txt")).version, ""); // as long as it is not signed
+        QCOMPARE(releaseFrom("nonsense").version, "");
+        connect(&server, &QTcpServer::newConnection, this, [&]
+        {
+            QTcpSocket *s = server.nextPendingConnection();
+            connect(s, &QTcpSocket::readyRead, s, [&, s]
+            {
+                const QByteArray path = s->readAll().split(' ').value(1);
+                asked += path;
+                s->write(files.contains(path) ? "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(files[path].size()) + "\r\n\r\n" + files[path]
+                                              : QByteArray("HTTP/1.1 404 No\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"));
+                s->disconnectFromHost();
+            });
+        });
+        qputenv("TROPHY_UPDATE_URL", at + "/latest");
+        const QString folder = QFileInfo(recorderLogPath()).path() + "/update", setup = folder + "/trophy-clips-setup-99.0.0.exe";
+
+        { // not from us
+            Updater u;
+            u.look();
+            QTRY_VERIFY(u.said().contains("is not signed by"));
+            QVERIFY(u.ready().isEmpty() && !asked.contains("/setup"));
+        }
+        files["/setup"] = "a changed installer!"; // just as long
+        {
+            Updater u(nullptr, key);
+            u.look();
+            QTRY_VERIFY(u.said().contains("arrived damaged"));
+            QVERIFY(u.ready().isEmpty() && !QFile::exists(setup) && !QFile::exists(setup + ".part"));
+        }
+        files["/setup"] = "not a real installer, but a longer one";
+        {
+            Updater u(nullptr, key);
+            u.look();
+            QTRY_VERIFY(u.said().contains("could not be downloaded"));
+            QVERIFY(!QFile::exists(setup) && !QFile::exists(setup + ".part"));
+        }
+        files["/setup"] = "not a real installer";
+        QString why;
+        {
+            Updater u(nullptr, key);
+            u.look();
+            QTRY_COMPARE(u.ready(), "99.0.0");
+            QVERIFY(QFile::exists(setup) && QFile::exists(setup + ".sig"));
+            // while something is recorded it does not install
+            char err[256];
+            const intptr_t fd = cb_ipc_listen(err, sizeof err);
+            QVERIFY2(fd >= 0, err);
+            std::atomic_bool stop = false;
+            std::thread recorder([&]
+            {
+                cb_events_init();
+                while (!stop)
+                    if (cb_events_wait(fd, 50) & CB_EV_CLIENT)
+                        cb_ipc_serve(fd, [](void *, const char *, char *reply, size_t n)
+                        {
+                            snprintf(reply, n, "ok\nbuffered_seconds=3.0\nbuffer_seconds=60\nencoder=x\nsize=640x360\n");
+                        }, nullptr);
+            });
+            const bool installed = u.install(false, &why), started = u.installAtStart(true);
+            stop = true;
+            recorder.join();
+            cb_ipc_close(fd);
+            QVERIFY(!installed && !started && why.contains("is recording"));
+            QVERIFY(!QFile::exists(folder + "/tried"));
+        }
+        { // it is still there the next time, and does not have to be fetched again
+            asked.clear();
+            Updater u(nullptr, key);
+            QCOMPARE(u.ready(), "99.0.0");
+            u.look();
+            QTRY_VERIFY(u.said().contains("is ready"));
+            QCOMPARE(asked, "/latest");
+            // this one is no program, so it does not start; and it is not tried by itself twice
+            QVERIFY(!u.installAtStart(true) && QFile::exists(folder + "/tried"));
+            QVERIFY(Updater::updated().isEmpty());
+        }
+        { // somebody changed it on the drive
+            QFile f(setup);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write("a changed installer!") == 20);
+            f.close();
+            Updater u(nullptr, key);
+            QVERIFY(u.ready().isEmpty() && !QFile::exists(setup) && !QFile::exists(setup + ".sig"));
+            QVERIFY(!u.install(false, &why) && why.contains("gone or damaged"));
+        }
+        files.remove("/latest");
+        {
+            Updater u(nullptr, key);
+            u.look();
+            QTRY_VERIFY(u.said().contains("could not be asked"));
+        }
+        { // the first time after an update
+            QDir().mkpath(folder);
+            QFile f(folder + "/tried");
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(TROPHY_VERSION) > 0);
+            f.close();
+            QCOMPARE(Updater::updated(), TROPHY_VERSION);
+            QVERIFY(Updater::updated().isEmpty() && !QFile::exists(folder));
+        }
+        qunsetenv("TROPHY_UPDATE_URL");
+    }
+#endif
+
     void startsAgain()
     {
         qputenv("TROPHY_RECORDER", QCoreApplication::applicationFilePath().toUtf8());
@@ -633,6 +834,8 @@ private slots:
         QTRY_COMPARE(badge(), QColor(255, 190, 40));
         w.show();
         w.activateWindow();
+        auto *all = w.centralWidget(); // no text is cut off, although there are two
+        QTRY_VERIFY(old->isVisible() && all->layout()->totalHeightForWidth(all->width()) <= all->height());
         shot(&w, "again");
         QTRY_VERIFY(w.notice().isEmpty());
         QTRY_VERIFY(badge() != QColor(255, 190, 40));

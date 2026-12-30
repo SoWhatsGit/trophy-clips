@@ -3,7 +3,10 @@
 ; administrator, or for everyone. A newer one finds what is installed and replaces
 ; it. Never ends Trophy by force: it may be writing a clip.
 ;
-;   trophy-clips-setup-X.exe [/S] [/allusers] [/D=C:\folder]      /S: no questions
+;   trophy-clips-setup-X.exe [/S] [/allusers] [/start=tray|window] [/D=C:\folder]      /S: no questions
+;
+; /start is how Trophy updates itself (src/gui/update.cpp), with /S: it has ended by then, and is started afterwards, also if
+; that did not work. While something is recorded, or clips are being finished, such an update gives up.
 ;
 ; Defined by build.sh: VERSION, FROM (the folder with the programs), OUT, ICON,
 ; SIDE (the picture on the last page) and LISTS, where remove.nsh has a line for each file, so that nothing else goes.
@@ -38,6 +41,7 @@ Var Everyone ; 1: for all users
 Var Old      ; the version that is there; empty: none
 Var Busy
 Var Radio
+Var Start    ; tray, window or empty
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
@@ -85,10 +89,19 @@ Page custom ForWhom ForWhomLeave
 !macro LeaveTrophy un
 Function ${un}LeaveTrophy
   !insertmacro CheckBusy
+  ${If} $Start != "" ; nobody is asked to stop
+    ExecWait '"$INSTDIR\trophy-clips-gui.exe" --idle' $0
+    ${If} $0 != 0
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+  ${EndIf}
   ${If} $Busy = 0
     Return
   ${EndIf}
-  ExecWait '"$INSTDIR\trophy-clips-gui.exe" --quit'
+  ${If} $Start == ""
+    ExecWait '"$INSTDIR\trophy-clips-gui.exe" --quit'
+  ${EndIf}
 again:
   StrCpy $1 0
 wait:
@@ -98,6 +111,8 @@ wait:
   ${EndIf}
   IntOp $1 $1 + 1
   ${If} $1 < 20
+  ${OrIf} $Start != ""
+  ${AndIf} $1 < 80
     Sleep 250
     Goto wait
   ${EndIf}
@@ -129,6 +144,7 @@ Function Elevate
   ${EndIf}
   ; Now, as the administrator may be somebody else, whose Trophy is another one
   ${If} $Old != ""
+  ${AndIf} $Start == ""
   ${AndIf} ${FileExists} "$INSTDIR\trophy-clips-gui.exe"
     ExecWait '"$INSTDIR\trophy-clips-gui.exe" --quit'
   ${EndIf}
@@ -137,6 +153,7 @@ Function Elevate
   ExecShell "runas" "$EXEPATH" "/allusers $R8"
   ${If} ${Errors}
     MessageBox MB_OK|MB_ICONEXCLAMATION "Installing for everyone needs an administrator's permission." /SD IDOK
+    Call StartAgain
     SetErrorLevel 2
     Abort
   ${EndIf}
@@ -163,6 +180,8 @@ Function .onInit
   ReadRegStr $R0 HKLM "${KEY}" "InstallLocation"
   ReadRegStr $R1 HKCU "${KEY}" "InstallLocation"
   ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/start=" $Start
   ClearErrors
   ${GetOptions} $0 "/allusers" $1
   ${IfNot} ${Errors}
@@ -270,6 +289,37 @@ FunctionEnd
 ; be reached by the user's other programs then, nor save where they expect.
 Function StartTrophy
   Exec '"$WINDIR\explorer.exe" "$INSTDIR\trophy-clips-gui.exe"'
+FunctionEnd
+
+; After an update, whether it worked or not
+Function StartAgain
+  ${If} $Start == ""
+    Return
+  ${EndIf}
+  ClearErrors
+  InitPluginsDir
+  ${If} $Start == "tray"
+    CreateShortcut "$PLUGINSDIR\start.lnk" "$INSTDIR\trophy-clips-gui.exe" "--background"
+  ${Else}
+    CreateShortcut "$PLUGINSDIR\start.lnk" "$INSTDIR\trophy-clips-gui.exe"
+  ${EndIf}
+  !insertmacro IsAdmin
+  ${If} $R9 = 1 ; through the desktop, as above, which takes a moment to read that file
+    Exec '"$WINDIR\explorer.exe" "$PLUGINSDIR\start.lnk"'
+    Sleep 5000
+  ${ElseIf} $Start == "tray"
+    Exec '"$INSTDIR\trophy-clips-gui.exe" --background'
+  ${Else}
+    Exec '"$INSTDIR\trophy-clips-gui.exe"'
+  ${EndIf}
+FunctionEnd
+
+Function .onInstSuccess
+  Call StartAgain
+FunctionEnd
+
+Function .onInstFailed
+  Call StartAgain
 FunctionEnd
 
 ; ---- installing

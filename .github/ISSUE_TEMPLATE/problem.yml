@@ -1,0 +1,26 @@
+name: Something is wrong
+description: Trophy crashed, a clip is broken or missing, a game runs worse, or anything else
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: In your own words. Which game was it, and what did you do right before?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: The log
+      description: |
+        Press "Share log" in Trophy's window. It puts a file into your Documents folder: drag it into this box.
+        Your name and the folder for clips are left out, but the names of your games and clips are in it. Everybody can read it here, so have a look first.
+    validations:
+      required: false
+  - type: input
+    id: when
+    attributes:
+      label: When was that?
+      description: About is enough. It helps to find it in the log.
+      placeholder: yesterday, around 9 pm

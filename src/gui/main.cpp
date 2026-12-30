@@ -4,6 +4,9 @@
 #include "gui/copies.h"
 #include "gui/core.h"
 #include "gui/window.h"
+#ifdef Q_OS_WIN
+#include "gui/update.h"
+#endif
 
 #include <QApplication>
 #include <QDir>
@@ -22,6 +25,11 @@ int main(int argc, char **argv)
     QDir().mkpath(dir);
     QLockFile lock(dir + "/gui.lock");
     lock.setStaleLockTime(0);
+    if (app.arguments().contains("--idle"))
+    { // for the installer of an update: whether Trophy neither records nor finishes clips
+        char reply[2048];
+        return cb_ipc_request("status", reply, sizeof reply) >= 0 || cb_ipc_request_finisher("status", reply, sizeof reply) >= 0;
+    }
     if (app.arguments().contains("--quit"))
     { // for the installer
         char reply[64];
@@ -54,9 +62,15 @@ int main(int argc, char **argv)
     QFile::remove(quitPath());
     cb_diary_open("window", false);
     LOGN("Trophy " TROPHY_VERSION " opens%s", app.arguments().contains("--background") ? " in the tray" : "");
+    const bool background = app.arguments().contains("--background");
+#ifdef Q_OS_WIN
+    // The best moment there is: nothing is recorded yet.
+    if (Updater().installAtStart(background))
+        return 0; // the installer starts the new version
+#endif
     Copies copies; // keeps them until Trophy quits
     Window w;
-    if (app.arguments().contains("--background"))
+    if (background)
         w.startOrStop();
     else
         w.show();

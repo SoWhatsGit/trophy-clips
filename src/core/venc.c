@@ -354,7 +354,7 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     x->bit_rate = kbps * 1000LL;
     if (strcmp(c->name, "libsvtav1"))
     { /* which only takes a maximum in CRF mode */
-        x->rc_max_rate = x->bit_rate * 3 / 2;
+        x->rc_max_rate = cb_config_peak_kbps(cfg, kbps) * 1000LL;
         x->rc_buffer_size = (int)FFMIN(x->bit_rate * 2, INT32_MAX);
     }
     /* Left alone it cuts each picture into as many slices as there are processors, and

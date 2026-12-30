@@ -59,6 +59,7 @@ void Link::poll()
         s.shortcut = f["shortcut"];
         s.trouble = f["trouble"];
         s.recording = s.width > 0;
+        s.playing = f["playing"] == "1";
     }
     char finishing[1024];
     if (!cb_ipc_request_finisher("status", finishing, sizeof finishing))

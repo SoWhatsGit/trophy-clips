@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gui/settings.h"
+#ifdef Q_OS_WIN
+#include "gui/update.h"
+#endif
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -459,7 +462,7 @@ static QSpinBox *number(const char *name, int lo, int hi, int step, int value, c
     return s;
 }
 
-SettingsDialog::SettingsDialog(QWidget *parent, const QString &encoder) : QDialog(parent)
+SettingsDialog::SettingsDialog(QWidget *parent, const QString &encoder, Updater *updater) : QDialog(parent)
 {
     char err[768] = "";
     setWindowTitle(tr("Trophy settings"));
@@ -471,7 +474,7 @@ SettingsDialog::SettingsDialog(QWidget *parent, const QString &encoder) : QDialo
     tabs->setObjectName("tabs");
     tabs->addTab(videoPage(encoder), tr("Video"));
     tabs->addTab(audioPage(), tr("Audio tracks"));
-    tabs->addTab(filesPage(), tr("Files and shortcut"));
+    tabs->addTab(filesPage(updater), tr("Files and shortcut"));
     m_error = new QLabel(QString::fromUtf8(err));
     m_error->setObjectName("error");
     m_error->setWordWrap(true);
@@ -526,11 +529,11 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     m_codec = choice("codec", { { tr("H.265 (small, for editing)"), "hevc" }, { tr("AV1 (smallest)"), "av1" }, { tr("H.264 (opens everywhere)"), "h264" } }, instant ? m_cfg.efficient_codec : m_cfg.save_codec);
     m_codec->setToolTip(tr("Some video editors cannot open AV1, Premiere Pro among them. H.264 opens "
                            "everywhere, but its files are larger."));
-    m_quality = choice("quality", { { tr("High: looks best, takes longest"), "high" }, { tr("Medium"), "balanced" }, { tr("Low: done soonest"), "small" } }, m_cfg.save_quality);
-    m_quality->setToolTip(tr("How much work goes into a clip after you save it. High may take about 6 times as "
-                             "long as the clip, Medium 2.5 times, and Low 1.5 times. A slow "
-                             "computer may need more.\n"
-                             "It looks less good if it would not fit the size limit."));
+    m_quality = choice("quality", { { tr("High: the most work, looks best"), "high" }, { tr("Medium"), "balanced" }, { tr("Low: the least work, done soonest"), "small" } }, m_cfg.save_quality);
+    m_quality->setToolTip(tr("How hard Trophy works on a clip after you save it: more work looks better in a file of the same size. "
+                             "How large that is, only \"Keep files under\" decides.\n"
+                             "High may take about 6 times as long as the clip, Medium 2.5 times, and Low 1.5 times. A slow "
+                             "computer may need more."));
     m_limit = number("limit", 0, 100000, 25, m_cfg.save_mb, tr(" MB"));
     m_limit->setSpecialValueText(tr("No limit"));
     m_plenty = new QLabel;
@@ -548,6 +551,25 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     f->addRow(tr("Keep files under:"), m_limit);
     f->addRow(tr("Memory limit:"), m_memory);
     f->addRow(QString(), m_plenty);
+    if (cb_has_nvidia() || qEnvironmentVariableIsSet("TROPHY_SHOW_NVIDIA"))
+    {
+        char path[600], why[256];
+        cb_trial_path(path, sizeof path);
+        const bool broken = cb_trial_is_broken(path, why, sizeof why);
+        m_noCuda = new QCheckBox(tr("Record without CUDA (experimental)"));
+        m_noCuda->setObjectName("noCuda");
+        m_noCuda->setChecked(!strcmp(m_cfg.nvidia, "d3d11") && !broken);
+        m_noCuda->setToolTip(tr("A new way to hand frames to your NVIDIA card, which may cost games less. Trophy checks its own video "
+                                "after ten seconds, and goes back to the usual way if something is wrong with it.\n"
+                                "If you try it, \"Share log\" tells how your games ran either way."));
+        f->addRow(tr("NVIDIA:"), m_noCuda);
+        if (broken)
+        {
+            auto *note = new QLabel(tr("It did not work on this computer: %1.").arg(QString::fromUtf8(why)));
+            note->setWordWrap(true);
+            f->addRow(QString(), note);
+        }
+    }
     f->setRowVisible(m_light, m_cfg.light || encoder == "libx264"); // the only one it is for
 
     // Each way to save has its own options, and shows no others.
@@ -637,7 +659,7 @@ void SettingsDialog::explain()
     m_plenty->setText(text);
 }
 
-QWidget *SettingsDialog::filesPage()
+QWidget *SettingsDialog::filesPage(Updater *updater)
 {
     auto *w = new QWidget;
     auto *f = new QFormLayout(w);
@@ -724,6 +746,31 @@ QWidget *SettingsDialog::filesPage()
     m_login->setObjectName("login");
     m_login->setChecked(startsAtLogin());
     f->addRow(QString(), m_login);
+#ifdef Q_OS_WIN
+    if (updater)
+    {
+        m_updates = new QCheckBox(tr("Update Trophy automatically"));
+        m_updates->setObjectName("updates");
+        m_updates->setChecked(m_cfg.updates);
+        m_updates->setToolTip(tr("Asks GitHub once a day for a new version, downloads it while you are not playing, and installs it the "
+                                 "next time Trophy opens. Never while you record."));
+        auto *look = new QPushButton(tr("Look now"));
+        look->setAutoDefault(false);
+        auto *line = new QHBoxLayout;
+        line->addWidget(m_updates, 1);
+        line->addWidget(look);
+        f->addRow(tr("Version %1:").arg(TROPHY_VERSION), line);
+        auto *said = new QLabel(updater->said());
+        said->setObjectName("updateSaid");
+        said->setWordWrap(true);
+        f->addRow(QString(), said);
+        connect(look, &QPushButton::clicked, updater, &Updater::look);
+        connect(updater, &Updater::changed, said, [updater, said]
+        {
+            said->setText(updater->said());
+        });
+    }
+#endif
     return w;
 }
 
@@ -736,14 +783,19 @@ void SettingsDialog::showExample()
         m_example->setText(QString::fromUtf8(err));
         return;
     }
-    cb_focus f = { "hl2", "Team Fortress 2" }, none = {};
+#ifdef Q_OS_WIN
+    cb_focus f = { "hl", "Counter-Strike" }, none = {};
+#else
+    cb_focus f = { "hl_linux", "Counter-Strike" }, none = {};
+#endif
     tm now;
     cb_local_time(&now);
     cb_name_expand(pattern, &now, &f, game, sizeof game);
     cb_name_expand(pattern, &now, &none, other, sizeof other);
     const QString folder = m_folders->currentData().toString();
-    QString text = folder == "title" ? "Team Fortress 2/" : folder == "app" ? "hl2/"
-                                                                            : "";
+    QString text;
+    if (folder != "off")
+        text = QString::fromUtf8(folder == "app" ? f.app : f.game) + "/";
     text += QString::fromUtf8(game) + ".mp4";
     if (strcmp(game, other) || folder != "off")
         text += "\n" + tr("%1.mp4 if no game is in front").arg(QString::fromUtf8(other));
@@ -833,6 +885,11 @@ void SettingsDialog::accept()
     c.fps = m_fps->value();
     c.light = m_light->isChecked();
     c.sounds = m_sounds->isChecked();
+    if (m_updates)
+        c.updates = m_updates->isChecked();
+    const bool tryNvidia = m_noCuda && m_noCuda->isChecked();
+    if (m_noCuda)
+        setText(c.nvidia, tryNvidia ? "d3d11" : "cuda");
     const bool instant = m_how->currentData() == "copy";
     setText(c.save_codec, (instant ? m_how : m_codec)->currentData().toString());
     setText(c.efficient_codec, m_codec->currentData().toString());
@@ -870,6 +927,10 @@ void SettingsDialog::accept()
         return;
     }
     LOGN("the settings were changed");
+    char broken[600], why[256];
+    cb_trial_path(broken, sizeof broken);
+    if (tryNvidia && cb_trial_is_broken(broken, why, sizeof why)) // it was off then, and somebody wants it on
+        cb_trial_again(broken);
     if (m_login->isChecked() != startsAtLogin() && !setStartsAtLogin(m_login->isChecked()))
     {
         m_error->setText(tr("Saved, but starting at login could not be changed."));

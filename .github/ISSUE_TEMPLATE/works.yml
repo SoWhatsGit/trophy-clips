@@ -1,0 +1,19 @@
+name: How it runs on my computer
+description: It works, or it does not, on hardware that nobody has tried yet, or with the NVIDIA experiment
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: How did it go?
+      description: Which games did you play? Did they run as usual? Did the clips look and sound right?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: The log
+      description: |
+        Press "Share log" in Trophy's window. It puts a file into your Documents folder: drag it into this box. It says which computer it is and what Trophy measured.
+        Your name and the folder for clips are left out, but the names of your games and clips are in it. Everybody can read it here, so have a look first.
+    validations:
+      required: true

@@ -8,6 +8,7 @@ struct Status
 {
     bool running = false;   // a recorder exists
     bool recording = false; // and has a picture
+    bool playing = false;   // a game is in front
     double buffered = 0, megabytes = 0;
     int seconds = 0, width = 0, height = 0;
     QString encoder, shortcut;

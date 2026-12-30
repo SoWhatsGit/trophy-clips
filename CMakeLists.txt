@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
-project(trophy-clips VERSION 0.1.6 LANGUAGES C)
+project(trophy-clips VERSION 0.2.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -15,11 +15,6 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initi
 if(TROPHY_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)
-endif()
-
-option(TROPHY_NVIDIA_TEST "Windows: take turns in how NVENC gets its pictures, and measure games" OFF)
-if(TROPHY_NVIDIA_TEST)
-  add_compile_definitions(TROPHY_NVIDIA_TEST)
 endif()
 
 find_package(PkgConfig REQUIRED)
@@ -150,7 +145,9 @@ if(TROPHY_GUI)
     target_compile_definitions(clipgui PUBLIC ${OS_DEFS} TROPHY_VERSION="${PROJECT_VERSION}")
     target_link_libraries(clipgui PUBLIC Qt6::Widgets ${OS_LIBS})
     if(WIN32)
-      target_link_libraries(clipgui PRIVATE shell32 ole32)
+      find_package(Qt6 REQUIRED COMPONENTS Network) # for updates, which other systems get from their packages
+      target_sources(clipgui PRIVATE src/gui/update.cpp src/gui/update.h)
+      target_link_libraries(clipgui PUBLIC Qt6::Network PRIVATE shell32 ole32 bcrypt)
     else()
       target_link_libraries(clipgui PRIVATE PkgConfig::SDBUS)
       target_compile_definitions(clipgui PRIVATE ${SDBUS_DEF})

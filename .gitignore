@@ -1,4 +1,5 @@
 /build*/
+/*.tmp/
 *.part
 /.win/
 /trophy-clips-windows/

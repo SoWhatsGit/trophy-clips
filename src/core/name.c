@@ -162,9 +162,11 @@ static void without_exe(char *out, size_t n, const char *name)
         out[k - 4] = 0;
 }
 
-/* Programs that fill the screen without being games. The pool overrules this. */
-static bool no_game(const char *app)
+/* The pool overrules this. */
+bool cb_name_no_game(const char *program)
 {
+    char app[CB_APP_NAME];
+    without_exe(app, sizeof app, program ? program : "");
     /* clang-format off */
     static const char *const others[] = {
         "firefox", "chrome", "chromium", "brave", "msedge", "opera", "vivaldi", "librewolf",
@@ -177,7 +179,11 @@ static bool no_game(const char *app)
         "kitty", "alacritty", "foot", "ghostty", "wezterm-gui", "gnome-terminal-server",
         "windowsterminal", "explorer", "plasmashell", "gnome-shell", "lockapp", "searchhost",
         "applicationframehost", "mstsc", "virt-manager", "steam", "steamwebhelper", "krita",
-        "gimp", "blender", "photoshop",
+        "gimp", "blender", "photoshop", "video.ui", "microsoft.media.player", "vencorddesktop", "webcord",
+        "legcord", "discordcanary", "discordptb", "webrtc voiceengine", "mumble", "teamspeak", "teamspeak3",
+        "ts3client_win64", "ts3client_linux_amd64", "ts3client_linux", "signal", "element", "skype", "whatsapp",
+        "tidal", "tidal-hifi", "deezer", "itunes", "applemusic", "foobar2000", "musicbee", "aimp", "winamp",
+        "audacious", "rhythmbox", "elisa", "strawberry", "amberol", "youtube music", "cider", "svchost",
     };
     /* clang-format on */
     for (size_t i = 0; i < sizeof others / sizeof *others; i++)
@@ -243,7 +249,7 @@ void cb_focus_set(cb_focus *f, const cb_pool *games, const char *const *names, i
             without_exe(f->app, sizeof f->app, names[i]);
         game |= cb_pool_has(games, names[i]);
     }
-    if (!game && !(fullscreen && *f->app && !no_game(f->app)))
+    if (!game && !(fullscreen && *f->app && !cb_name_no_game(f->app)))
     {
         f->app[0] = 0;
         return;

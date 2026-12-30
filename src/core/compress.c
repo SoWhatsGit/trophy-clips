@@ -83,6 +83,7 @@ typedef struct
     int64_t sampled; /* how many so far */
     plist *out;
     int64_t limit; /* give up once the output is larger; 0: never */
+    int64_t until; /* or at this time; 0: never */
     pace *pace;    /* NULL: one quality for all of it */
     atomic_int *progress;
 } job;
@@ -139,7 +140,8 @@ static int drain_filter(job *j)
         j->f->pict_type = AV_PICTURE_TYPE_NONE;
         if (j->sample)
             j->f->pts = j->sampled++;
-        r = j->pace ? next_leg(j, j->f->pts) : 0;
+        r = j->until && cb_now_ns() > j->until ? AVERROR(ETIMEDOUT) : j->pace ? next_leg(j, j->f->pts)
+                                                                              : 0;
         if (r >= 0)
             r = avcodec_send_frame(j->enc, j->f);
         av_frame_unref(j->f);
@@ -281,7 +283,8 @@ typedef struct
     const char *preset[PRESETS]; /* slow to fast */
     double speed[PRESETS];       /* roughly, next to each other */
     int effort[3];               /* which of them are the efforts */
-    int crf[3];                  /* per quality */
+    int level[3];                /* so many presets faster with High, Medium and Low */
+    int crf;                     /* what every level aims for; the size limit may ask for more */
     int crf_max;                 /* worst the search may use */
     double halving;              /* a CRF step that roughly halves the size */
 } vcodec;
@@ -291,9 +294,9 @@ typedef struct
  * (the worst 1% of the frames: 87.7, 86.8, 85.7, 84.5, 82.8, 81.0). In its two hardest stretches, at 9 Mbit/s, 4, 6, 7, 8 and 9: 83.4, 81.2, 80.2,
  * 78.5, 75.5, and the AV1 of an RX 9070 67.7. 10 bits, tune=0 and variance boost gained nothing. */
 static const vcodec vcodecs[] = {
-    { "av1", "libsvtav1", 7, { "4", "5", "6", "7", "8", "9", "10" }, { .43, .65, 1, 1.35, 1.7, 2.7, 3.7 }, { 0, 2, 4 }, { 24, 32, 40 }, 63, 10 },
-    { "hevc", "libx265", 5, { "slow", "medium", "fast", "veryfast", "ultrafast" }, { .4, 1, 1.5, 1.9, 3.1 }, { 0, 1, 2 }, { 19, 23, 28 }, 51, 6 },
-    { "h264", "libx264", 5, { "veryslow", "slow", "medium", "veryfast", "ultrafast" }, { .5, 1, 1.5, 4, 8 }, { 0, 1, 2 }, { 18, 21, 26 }, 51, 6 },
+    { "av1", "libsvtav1", 7, { "4", "5", "6", "7", "8", "9", "10" }, { .43, .65, 1, 1.35, 1.7, 2.7, 3.7 }, { 0, 2, 4 }, { 0, 1, 3 }, 24, 63, 10 },
+    { "hevc", "libx265", 5, { "slow", "medium", "fast", "veryfast", "ultrafast" }, { .4, 1, 1.5, 1.9, 3.1 }, { 0, 1, 2 }, { 0, 1, 2 }, 19, 51, 6 },
+    { "h264", "libx264", 5, { "veryslow", "slow", "medium", "veryfast", "ultrafast" }, { .5, 1, 1.5, 4, 8 }, { 0, 1, 2 }, { 0, 1, 2 }, 18, 51, 6 },
 };
 
 /* Some distributions leave x264 and x265 out of their FFmpeg. Another format beats
@@ -507,12 +510,12 @@ static int next_leg(job *j, int64_t pts)
     return r;
 }
 
-/* Without `enc` it is a sample. */
+/* Without `enc` it is a sample, which may give up with ETIMEDOUT. */
 static int try_video(const cb_snapshot *in, const AVCodecContext *from, const vcodec *vc,
-                     int crf, int preset, int64_t limit, pace *pace, atomic_int *progress, plist *out,
+                     int crf, int preset, int64_t limit, int64_t until, pace *pace, atomic_int *progress, plist *out,
                      AVCodecContext **enc, bool *gpu)
 {
-    job j = { .out = out, .limit = limit, .pace = pace, .progress = progress, .gpu = *gpu, .sample = !enc };
+    job j = { .out = out, .limit = limit, .until = until, .pace = pace, .progress = progress, .gpu = *gpu, .sample = !enc };
     char args[256], desc[160];
     cb_background_workers(true);
     int r = open_decoder(&j, from);
@@ -549,19 +552,19 @@ done:
 
 /* *gpu: whether to decode with one; false afterwards if that did not work. */
 static int compress_video(const cb_snapshot *in, const AVCodecContext *from, const vcodec *vc,
-                          int crf, int preset, int64_t limit, pace *pace, atomic_int *progress, plist *out,
+                          int crf, int preset, int64_t limit, int64_t until, pace *pace, atomic_int *progress, plist *out,
                           AVCodecContext **enc, bool *gpu)
 {
     const struct pace fresh = pace ? *pace : (struct pace){ 0 };
-    int r = try_video(in, from, vc, crf, preset, limit, pace, progress, out, enc, gpu);
-    if (r < 0 && r != AVERROR(EFBIG) && *gpu)
+    int r = try_video(in, from, vc, crf, preset, limit, until, pace, progress, out, enc, gpu);
+    if (r < 0 && r != AVERROR(EFBIG) && r != AVERROR(ETIMEDOUT) && *gpu)
     {
         LOGI("could not decode with the GPU (%s); using the processor", av_err2str(r));
         plist_free(out);
         *gpu = false;
         if (pace)
             *pace = fresh;
-        r = try_video(in, from, vc, crf, preset, limit, pace, progress, out, enc, gpu);
+        r = try_video(in, from, vc, crf, preset, limit, until, pace, progress, out, enc, gpu);
     }
     return r;
 }
@@ -576,9 +579,10 @@ typedef struct
     double bytes, secs; /* what the whole video would take */
 } guess;
 
-/* 1 if there is a guess, 0 if the video is too short to be worth it. */
+/* 1 if there is a guess, 0 if the video is too short to be worth it. ETIMEDOUT if it took more than `most_secs` (0: whatever it
+ * takes); then g->secs is about right, and there is no size. */
 static int sample(const cb_snapshot *in, const AVCodecContext *from, const vcodec *vc, int crf,
-                  int preset, int64_t pictures, bool *gpu, guess *g)
+                  int preset, int64_t pictures, double most_secs, bool *gpu, guess *g)
 {
     int n = 0, k = 0, pieces = 0, r = 0;
     int64_t all = 0, taken = 0;
@@ -615,7 +619,14 @@ static int sample(const cb_snapshot *in, const AVCodecContext *from, const vcode
         goto done;
     const cb_snapshot s = { .pkts = sub, .n = k };
     int64_t t = cb_now_ns();
-    if ((r = compress_video(&s, from, vc, crf, preset, 0, NULL, NULL, &l, NULL, gpu)) < 0)
+    r = compress_video(&s, from, vc, crf, preset, 0, most_secs > 0 ? t + (int64_t)(most_secs * 1e9) : 0, NULL, NULL, &l, NULL, gpu);
+    if (r == AVERROR(ETIMEDOUT))
+    {
+        /* Encoders hold on to frames at first, which makes them look slower than they are. */
+        g->secs = (double)pictures / FFMAX(l.n + 32, 32) * (double)(cb_now_ns() - t) / 1e9;
+        LOGN("a sample with crf %d, preset %s: too slow, after %d of %d frames in %.0f s", crf, vc->preset[preset], l.n, k, (double)(cb_now_ns() - t) / 1e9);
+    }
+    if (r < 0)
         goto done;
     /* Each piece starts with a whole picture, but in the clip there is one in five seconds. */
     double whole = 0, rest = 0, wholes = (double)pictures / (av_q2d(from->framerate) * 5) + 1;
@@ -652,12 +663,13 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compres
                 atomic_int *progress, char *err, size_t errn)
 {
     const int64_t max_bytes = o->max_bytes;
-    const int quality = pick((const char *[]){ "high", "balanced", "small" }, o->quality);
+    const int level = pick((const char *[]){ "high", "balanced", "small" }, o->quality);
     /* Close enough to the limit: another try can take minutes, and a fifth more data is
      * hardly seen. Whoever asks for passes wants to get closer, whatever it takes. */
     const double full = o->passes ? 0.98 : 0.8;
     const vcodec *vc = choose(o->codec);
-    int preset = vc->effort[pick((const char *[]){ "slow", "normal", "fast" }, o->effort)];
+    /* The level is about the work alone: all aim for the same quality, and for the same size if there is a limit. */
+    int preset = FFMIN(vc->effort[pick((const char *[]){ "slow", "normal", "fast" }, o->effort)] + vc->level[level], vc->presets - 1);
     AVCodecContext *enc[MAX_STREAMS] = { 0 }, *best = NULL;
     plist audio = { 0 }, video = { 0 };
     int64_t abytes = 0, vbytes = 0, last = snap->start;
@@ -706,18 +718,34 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compres
     /* Constant quality spends bits where the picture needs them. To meet a
      * size, look for the lowest CRF (best quality) that fits. The resolution
      * and frame rate are never touched. */
-    int crf = vc->crf[quality], too_big = crf - 1, fits = vc->crf_max + 1;
+    int crf = vc->crf, too_big = crf - 1, fits = vc->crf_max + 1;
     /* How long it may take, in lengths of the clip: enough for presets 5, 7 and 9 of AV1 at 1440p120 on 8 threads of a 7950X3D. */
-    const double budget = o->passes ? 1e9 : secs * (double[]){ 6, 2.5, 1.5 }[quality];
+    const double budget = o->passes ? 1e9 : secs * (double[]){ 6, 2.5, 1.5 }[level];
 #define LEFT (budget - (cb_now_ns() - begun) / 1e9)
     const int64_t pictures = (int64_t)(secs * av_q2d(st[0].enc->framerate) + .5);
     guess g = { 0 };
     double step = vc->halving, was = 0; /* what halves this video, and the last sample's size */
     int at = 0, guess_crf = -1;
-    bool slowed = quality || strcmp(o->effort, "normal"); /* only "High" takes its time */
+    bool slowed = level || strcmp(o->effort, "normal"); /* only "High" takes its time */
     for (int i = 0; i < 6; i++)
     {
-        if ((r = sample(snap, st[0].enc, vc, crf, preset, pictures, &gpu, &g)) <= 0)
+        const bool fastest = preset + 1 == vc->presets;
+        if (fastest && !room) /* nothing left to choose */
+            break;
+        /* A sample is a sixth of the clip at most. If it takes a fifth of the time that is left, all of it takes too long. */
+        r = sample(snap, st[0].enc, vc, crf, preset, pictures, fastest || o->passes ? 0 : FFMAX(LEFT * .2, 1), &gpu, &g);
+        if (r == AVERROR(ETIMEDOUT))
+        {
+            r = 0;
+            double takes = g.secs;
+            do
+                takes *= vc->speed[preset] / vc->speed[preset + 1];
+            while (++preset + 1 < vc->presets && takes > LEFT);
+            slowed = true;
+            was = 0;
+            continue;
+        }
+        if (r <= 0)
             break;
         const int before = crf, slower = preset;
         const double size = log2(g.bytes);
@@ -727,14 +755,14 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compres
         at = guess_crf = crf;
         /* The rest is made up for on the way, see `pace`. */
         const double off = room ? size - log2(room * FILL) : 0;
-        if (off > .08 || (off < -.12 && crf > vc->crf[quality]))
-            crf = av_clip(crf + (int)ceil(step * off), vc->crf[quality], vc->crf_max);
+        if (off > .08 || (off < -.12 && crf > vc->crf))
+            crf = av_clip(crf + (int)ceil(step * off), vc->crf, vc->crf_max);
         /* A higher CRF is faster too, but on a slow computer every sample takes long. */
         double takes = g.secs / (crf - before < 3 ? 1 : 1.3);
         for (; preset + 1 < vc->presets && takes > LEFT; preset++)
             takes *= vc->speed[preset] / vc->speed[preset + 1];
         /* The limit costs quality, so whatever time there is goes into getting some back. */
-        while (!slowed && preset <= slower && preset && room && crf > vc->crf[quality] &&
+        while (!slowed && preset <= slower && preset && room && crf > vc->crf &&
                takes * vc->speed[preset] / vc->speed[preset - 1] < LEFT * .8)
         {
             takes *= vc->speed[preset] / vc->speed[preset - 1];
@@ -763,11 +791,11 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compres
         int64_t limit = room && !last_resort ? FFMIN(room, vbytes) : vbytes;
         LOGN("try %d: %s, crf %d, preset %s, at most %.1f MB, decoding on the %s; %.0f s left of %.0f", i + 1, vc->name, crf, vc->preset[preset],
              (double)limit / 1e6, gpu ? "graphics card if it can" : "processor", o->passes ? 0. : LEFT, o->passes ? 0. : budget);
-        struct pace p = { .vc = vc, .preset = preset, .crf = crf, .best = vc->crf[quality], .step = step, .target = room * FILL, .most_bytes = room * .985 };
+        struct pace p = { .vc = vc, .preset = preset, .crf = crf, .best = vc->crf, .step = step, .target = room * FILL, .most_bytes = room * .985 };
         if (guess_crf >= 0)
             p.guessed = g.bytes * exp2((guess_crf - crf) / step);
         pace_set(&p, snap, st[0].enc, secs);
-        r = compress_video(snap, st[0].enc, vc, crf, preset, limit, room && p.legs > 1 ? &p : NULL, progress, &l, &x, &gpu);
+        r = compress_video(snap, st[0].enc, vc, crf, preset, limit, 0, room && p.legs > 1 ? &p : NULL, progress, &l, &x, &gpu);
         double took = (cb_now_ns() - t) / 1e9;
         if (r == AVERROR(EFBIG))
         {

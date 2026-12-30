@@ -12,19 +12,13 @@
 
 #define FAIL(...) return snprintf(err, errn, __VA_ARGS__), -1
 
-#ifdef TROPHY_NVIDIA_TEST
-static const char usual_nvidia[] = "try";
-#else
-static const char usual_nvidia[] = "cuda";
-#endif
-
 void cb_config_defaults(cb_config *c)
 {
     memset(c, 0, sizeof *c);
     c->seconds = 60;
     strcpy(c->codec, "auto");
     strcpy(c->encoder, "auto");
-    strcpy(c->nvidia, usual_nvidia);
+    strcpy(c->nvidia, "cuda");
     strcpy(c->capture, "auto");
     c->fps = 60;
     c->bitrate_kbps = 40000;
@@ -39,6 +33,7 @@ void cb_config_defaults(cb_config *c)
     strcpy(c->save_effort, "normal");
     c->discard = 1;
     c->sounds = 1;
+    c->updates = 1;
     strcpy(c->container, "mp4");
     strcpy(c->shortcut, "Alt+F10"); /* as in ShadowPlay */
     cb_default_clip_dir(c->dir, sizeof c->dir);
@@ -97,7 +92,7 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
     static const char *const efforts[] = { "fast", "normal", "slow", 0 };
     static const char *const captures[] = { "auto", "driver", "portal", 0 };
     static const char *const containers[] = { "mp4", "mkv", 0 };
-    static const char *const nvidia[] = { "cuda", "d3d11", "try", 0 };
+    static const char *const nvidia[] = { "cuda", "d3d11", 0 };
 
     if (!strcmp(key, "seconds"))
         return set_int(&c->seconds, key, v, 1, 3600, err, errn);
@@ -131,8 +126,10 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
         return set_str(c->encoder, sizeof c->encoder, key, v, err, errn);
     if (!strcmp(key, "nvidia"))
     {
+        if (!strcmp(v, "try")) /* the test versions up to 0.1.5 */
+            v = "cuda";
         if (!one_of(v, nvidia))
-            FAIL("nvidia must be cuda, d3d11 or try, not '%s'", v);
+            FAIL("nvidia must be cuda or d3d11, not '%s'", v);
         return set_str(c->nvidia, sizeof c->nvidia, key, v, err, errn);
     }
     if (!strcmp(key, "pw_target"))
@@ -163,6 +160,8 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
         return set_int(&c->save_mb, key, v, 0, 1 << 20, err, errn);
     if (!strcmp(key, "sounds"))
         return set_int(&c->sounds, key, v, 0, 1, err, errn);
+    if (!strcmp(key, "updates"))
+        return set_int(&c->updates, key, v, 0, 1, err, errn);
     if (!strcmp(key, "discard"))
         return set_int(&c->discard, key, v, 0, 1, err, errn);
     if (!strcmp(key, "shortcut"))
@@ -367,8 +366,10 @@ size_t cb_config_text(const cb_config *c, char *out, size_t n)
     ADD("capture = %s\n", c->capture);
     if (!c->direct) /* likewise */
         ADD("direct = 0\n");
-    if (strcmp(c->nvidia, usual_nvidia)) /* so that the next version decides */
+    if (strcmp(c->nvidia, "cuda")) /* so that the next version decides */
         ADD("nvidia = %s\n", c->nvidia);
+    if (!c->updates) /* likewise, and only Windows has them */
+        ADD("updates = 0\n");
     if (*c->monitor)
         ADD("monitor = %s\n", c->monitor);
     if (*c->pw_target)
@@ -506,6 +507,22 @@ int cb_config_video_kbps(const cb_config *c)
     return kbps < most ? (int)kbps : most;
 }
 
+int cb_config_peak_kbps(const cb_config *c, int kbps)
+{
+    double most = kbps * 1.5;
+    if (cb_config_ring_mb(c))
+    {
+        const double fits = cb_config_ring_mb(c) * (double)(1 << 20) / 125 / (c->seconds + c->keyint + 1) - audio_kbps(c);
+        most = fits < most ? fits : most;
+    }
+    if (!strcmp(c->save_codec, "copy") && c->save_mb)
+    {
+        const double fits = c->save_mb * 8000. / (c->seconds + c->keyint) - audio_kbps(c);
+        most = fits < most ? fits : most;
+    }
+    return most > kbps ? (int)most : kbps;
+}
+
 int64_t cb_config_card_queue(int64_t total)
 {
     if (total < 1LL << 30) /* not known, or a chip in the processor, which uses the computer's memory */
@@ -556,12 +573,13 @@ void cb_config_load_pools(const cb_config *c, cb_pool *pools)
 int cb_config_route(const cb_config *c, const cb_pool *pools, const char *app, const char *bin,
                     const char *node)
 {
+    const bool other = cb_name_no_game(app) || cb_name_no_game(bin);
     int rest = -1;
     for (int i = 0; i < c->n_tracks; i++)
     {
         const cb_track_cfg *t = &c->tracks[i];
         if (t->source == CB_SRC_ALL || t->source == CB_SRC_REST ||
-            (i == 1 && t->source == CB_SRC_POOL && !pools[i].n))
+            (i == 1 && t->source == CB_SRC_POOL && !pools[i].n && !other))
             rest = i;
         if (t->source == CB_SRC_APP &&
             (matches(t->match, app) || matches(t->match, bin) || matches(t->match, node)))

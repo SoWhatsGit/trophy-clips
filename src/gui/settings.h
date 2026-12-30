@@ -126,19 +126,21 @@ private:
     QPushButton *m_edit;
 };
 
+class Updater;
+
 class SettingsDialog : public QDialog
 {
     Q_OBJECT
 public:
     // encoder: what the recorder uses now, if it runs
-    explicit SettingsDialog(QWidget *parent = nullptr, const QString &encoder = QString());
+    explicit SettingsDialog(QWidget *parent = nullptr, const QString &encoder = QString(), Updater *updater = nullptr);
     void accept() override;
 signals:
     void poolChanged();
 
 private:
     QWidget *videoPage(const QString &encoder);
-    QWidget *filesPage();
+    QWidget *filesPage(Updater *updater);
     void explain();
     QWidget *audioPage();
     void addTrack(const cb_track_cfg &t);
@@ -154,6 +156,7 @@ private:
     QLabel *m_example, *m_plenty;
     ShortcutEdit *m_keys;
     QCheckBox *m_login, *m_light, *m_sounds;
+    QCheckBox *m_noCuda = nullptr, *m_updates = nullptr; // only on Windows, where they mean something
     QSpinBox *m_seconds, *m_fps, *m_limit, *m_memory;
     bool m_software;
     QRadioButton *m_multi, *m_single;

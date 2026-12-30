@@ -40,7 +40,7 @@ typedef struct
 
     char codec[16];   /* auto | h264 | hevc | av1 */
     char encoder[32]; /* auto | nvenc | vaapi | software | FFmpeg encoder name */
-    char nvidia[8];   /* Windows: cuda | d3d11 | try (see trial.h), how pictures get to NVENC */
+    char nvidia[8];   /* Windows: cuda | d3d11, how frames get to NVENC; see trial.h */
     int direct;       /* the encoder reads frames in the graphics card's memory, if it can: AMD, and Intel on Linux */
     int fps;
     int bitrate_kbps;
@@ -65,11 +65,12 @@ typedef struct
     /* How a clip is stored. Recording favours speed; saving can take its time. */
     char save_codec[8];      /* hevc | av1 | h264 | copy: keep what was recorded */
     char efficient_codec[8]; /* while that is copy: what the window goes back to */
-    char save_quality[12];   /* high | balanced | small */
+    char save_quality[12];   /* high | balanced | small: how much work goes into it */
     char save_effort[8];     /* fast | normal | slow: smaller for the same quality */
     int save_passes;         /* tries at meeting save_mb, more only if none fits; 0: automatic */
     int sounds;              /* tell by a sound that a clip was saved, or was not */
     int save_mb;             /* upper limit on the file size; 0: none */
+    int updates;             /* Windows: the window looks for new versions and installs them */
     int discard;             /* forget what was saved, so clips do not overlap */
 
     char shortcut[48]; /* keys that save a clip, see hotkey.h; empty: none */
@@ -99,6 +100,9 @@ int cb_config_resolve(cb_config *c, char *err, size_t errn);
  * recording is the clip, so it is no higher than what keeps a full one under
  * save_mb. All need a resolved configuration. */
 int cb_config_video_kbps(const cb_config *c);
+/* What an encoder that aims for so much may take at its peaks: half more, but no more than what lets a whole clip still fit
+ * into the memory, and under save_mb, if it stays there all the time. NVENC has done that. */
+int cb_config_peak_kbps(const cb_config *c, int kbps);
 /* Bytes that frames may take in a graphics card with so much memory while they wait for the encoder: games need it. */
 int64_t cb_config_card_queue(int64_t total);
 /* The memory for a recording with this bitrate. */
@@ -120,7 +124,7 @@ size_t cb_config_max_bytes(const cb_config *c);
 
 /* Index of the track an application's audio belongs to, or -1. The first
  * matching track wins. While the game pool is empty, the game track takes
- * whatever no other track claims. What is left is only in the mix, and gets
+ * whatever no other track claims, but no chats, browsers or players. What is left is only in the mix, and gets
  * that track's index. pools[i] is the loaded pool of track i. */
 int cb_config_route(const cb_config *c, const cb_pool *pools, const char *app_name,
                     const char *binary, const char *node_name);

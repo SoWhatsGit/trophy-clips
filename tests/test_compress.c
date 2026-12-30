@@ -201,6 +201,28 @@ int main(void)
         cb_venc_free(&v);
     }
 
+    /* The level is only about the work: it does not say how large a clip gets. */
+    {
+        static const char *const level[] = { "high", "balanced", "small" };
+        int64_t bytes[3] = { 0 };
+        for (int i = 0; i < 3; i++)
+        {
+            cb_venc *v = NULL;
+            cb_snapshot s = { 0 };
+            CHECK(record(&c, 0, &v, &s) >= 0);
+            cb_mux_stream st = { cb_venc_ctx(v), "video" };
+            cb_compress_opts o = { "av1", level[i], "normal", 0, 0 };
+            CHECK(cb_compress(&s, &st, 1, &o, NULL, err, sizeof err) >= 0);
+            bytes[i] = cb_snapshot_size(&s);
+            if (st.enc != cb_venc_ctx(v))
+                avcodec_free_context((AVCodecContext **)&st.enc);
+            cb_snapshot_free(&s);
+            cb_venc_free(&v);
+        }
+        printf("high, medium and low: %lld, %lld and %lld bytes\n", (long long)bytes[0], (long long)bytes[1], (long long)bytes[2]);
+        CHECK(bytes[1] > bytes[0] * 3 / 4 && bytes[1] < bytes[0] * 3 / 2 && bytes[2] > bytes[0] * 3 / 4 && bytes[2] < bytes[0] * 3 / 2);
+    }
+
     /* Some AMD cards make AV1 frames larger, at the bottom and on the right: that is cut off, not squeezed in. */
     {
         cb_venc *v = NULL;

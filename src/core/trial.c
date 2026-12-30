@@ -29,7 +29,7 @@ typedef struct
 
 typedef struct
 {
-    int starts, minutes[2], unfinished;
+    int starts, fresh, minutes[2], unfinished;
     char broken[200];
     int n_games;
     game *games;
@@ -90,11 +90,15 @@ static bool read_all(const char *path, trial *t)
         double fps, worst;
         line[strcspn(line, "\r\n")] = 0;
         if (!strcmp(line, "start new"))
-            t->starts++, t->unfinished++;
+            t->starts++, t->fresh++, t->unfinished++;
         else if (!strcmp(line, "start usual"))
             t->starts++;
         else if (!strcmp(line, "works"))
             t->unfinished = 0;
+        else if (!strcmp(line, "stopped"))
+            t->unfinished -= t->unfinished > 0;
+        else if (!strcmp(line, "again"))
+            t->unfinished = 0, t->broken[0] = 0;
         else if (!strncmp(line, "broken ", 7))
             snprintf(t->broken, sizeof t->broken, "%.*s", (int)sizeof t->broken - 1, line + 7);
         else if (sscanf(line, "minute %d %dx%d %d %lf %lf %n", &fresh, &w, &h, &hz, &fps, &worst, &at) == 6 &&
@@ -117,14 +121,28 @@ static bool read_all(const char *path, trial *t)
     return true;
 }
 
-bool cb_trial_turn(const char *path)
+bool cb_trial_is_broken(const char *path, char *why, size_t n)
 {
     trial t;
-    bool known = read_all(path, &t);
-    bool fresh = !known || (!*t.broken && t.minutes[1] <= t.minutes[0]);
+    read_all(path, &t);
+    snprintf(why, n, "%s", t.broken);
     free(t.games);
+    return *why;
+}
+
+void cb_trial_start(const char *path, bool fresh)
+{
     add(path, "start %s\n", fresh ? "new" : "usual");
-    return fresh;
+}
+
+void cb_trial_stopped(const char *path)
+{
+    add(path, "stopped\n");
+}
+
+void cb_trial_again(const char *path)
+{
+    add(path, "again\n");
 }
 
 void cb_trial_works(const char *path)
@@ -161,8 +179,11 @@ void cb_trial_report(const char *path, char *out, size_t n)
 {
     trial t;
     *out = 0;
-    if (!read_all(path, &t))
+    if (!read_all(path, &t) || !t.fresh)
+    {
+        free(t.games);
         return;
+    }
     char list[4096] = "";
     size_t k = 0;
     double gain = 0, weight = 0;
@@ -199,7 +220,7 @@ void cb_trial_report(const char *path, char *out, size_t n)
     else if (counted)
     {
         gain = gain / weight * 100;
-        snprintf(verdict, sizeof verdict, "With the new way games show %.1f%% %s pictures (%d game%s)%s.",
+        snprintf(verdict, sizeof verdict, "With the new way games show %.1f%% %s frames (%d game%s)%s.",
                  gain < 0 ? -gain : gain, gain < 0 ? "fewer" : "more", counted, counted == 1 ? "" : "s",
                  gain < 3 && gain > -3 ? ", which may be chance" : "");
     }
@@ -208,7 +229,7 @@ void cb_trial_report(const char *path, char *out, size_t n)
     else
         snprintf(verdict, sizeof verdict, "Too early to tell. It needs %d minutes of the same game in each way, on %d occasions each.",
                  ENOUGH_MINUTES, ENOUGH_STARTS);
-    snprintf(out, n, "NVIDIA test: %s\n%d starts, %d min in games the usual way, %d min the new way\n%s",
+    snprintf(out, n, "NVIDIA without CUDA: %s\n%d starts, %d min in games the usual way, %d min the new way\n%s",
              verdict, t.starts, t.minutes[0], t.minutes[1], list);
     free(t.games);
 }

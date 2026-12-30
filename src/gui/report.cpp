@@ -361,7 +361,7 @@ QString problemReport(const QString &window, const QString &recorder)
     section(out, "MEMORY AND WORK over time", readings(diary, 200));
     section(out, "SETTINGS", settings());
     if (*trial)
-        section(out, "NVIDIA TEST", { QString::fromUtf8(trial).trimmed() });
+        section(out, "NVIDIA WITHOUT CUDA", { QString::fromUtf8(trial).trimmed() });
     section(out, "WHAT HAPPENED, the latest last", diary.isEmpty() ? QStringList("nothing yet") : diary.mid(qMax(0, int(diary.size()) - 6000)));
 
     // Libraries write there on their own.

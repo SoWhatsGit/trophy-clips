@@ -396,6 +396,8 @@ static void test_config(void)
     c.n_extra = 2;
     CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 5);
     CHECK(cb_config_route(&c, pools, "SomeGame", "game.exe", "") == 1);
+    CHECK(cb_config_route(&c, pools, "Media Player", "Microsoft.Media.Player.exe", "") == 0); /* no games, so only in the mix */
+    CHECK(cb_config_route(&c, pools, "Firefox", "firefox-bin", "") == 0);
     CHECK(cb_config_route(&c, pools, "Discord", "", "") == 4);
     c.single = 1;
     CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 1);
@@ -410,6 +412,7 @@ static void test_config(void)
     c.light = 1;
     strcpy(c.nvidia, "d3d11");
     c.direct = 0;
+    c.updates = 0;
     strcpy(c.save_effort, "slow");
     strcpy(c.name, "{app} {day}");
     strcpy(c.game_folders, "app");
@@ -417,7 +420,7 @@ static void test_config(void)
     cb_config_defaults(&d);
     CHECK(cb_config_load(&d, "test_config.tmp", 0, err, sizeof err) == 0);
     CHECK(d.seconds == c.seconds && d.save_mb == 25 && d.save_passes == 3 && d.light == 1 && !d.sounds && !strcmp(d.save_effort, "slow") && !strcmp(d.dir, c.dir) && d.n_extra == 3 && d.single);
-    CHECK(!strcmp(d.nvidia, "d3d11") && !d.direct);
+    CHECK(!strcmp(d.nvidia, "d3d11") && !d.direct && !d.updates);
     CHECK(!strcmp(d.name, "{app} {day}") && !strcmp(d.game_folders, "app"));
     CHECK(!memcmp(&d.extra[1], &c.extra[1], sizeof d.extra[1]));
     remove("test_config.tmp");
@@ -427,7 +430,7 @@ static void test_config(void)
         "seconds=0", "seconds=abc", "seconds", "nonsense=1", "codec=vp8", "track=x",
         "track=x=app", "track=x=foo", "track==rest", "track=a=rest\ntrack=a=desktop", "track=mic=mic", "track=mix=desktop",
         "audio=stereo",
-        "container=avi", "name=", "name=a/b", "name={foo}", "game_folders=1", "save_effort=huge", "save_passes=10", "light=2", "nvidia=opencl", "direct=2", "fps=99999999999999999999",
+        "container=avi", "name=", "name=a/b", "name={foo}", "game_folders=1", "save_effort=huge", "save_passes=10", "light=2", "nvidia=opencl", "updates=2", "direct=2", "fps=99999999999999999999",
     };
     /* clang-format on */
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
@@ -506,6 +509,25 @@ static void test_bitrate(void)
     CHECK(cb_config_set(&c, "efficient_codec", "copy", err, sizeof err) != 0);
     c.save_mb = 100;
     CHECK(cb_config_video_kbps(&c) < 9000);
+
+    /* A peak that lasts leaves room for the whole clip, and never is below the aim. */
+    cb_config_defaults(&c);
+    cb_config_resolve(&c, err, sizeof err);
+    CHECK(cb_config_peak_kbps(&c, 10000) == 15000);
+    cb_config_auto_memory(&c, 34000000000);
+    c.seconds = 30;
+    kbps = cb_config_video_kbps(&c);
+    const int peak = cb_config_peak_kbps(&c, kbps);
+    CHECK(peak > kbps && peak < kbps * 5 / 4 && cb_config_peak_kbps(&c, kbps / 2) == kbps / 2 * 3 / 2);
+    CHECK((peak + 480) * 125. * (c.seconds + c.keyint + 1) <= (double)cb_config_max_bytes(&c));
+    strcpy(c.save_codec, "copy");
+    c.save_mb = 50;
+    kbps = cb_config_video_kbps(&c);
+    CHECK(cb_config_peak_kbps(&c, kbps) >= kbps && (cb_config_peak_kbps(&c, kbps) + 480) / 8000. * (c.seconds + c.keyint) <= 50);
+
+    /* An eighth of the threads, but all the small cores up to a quarter. */
+    CHECK(cb_saving_threads(4, 0) == 1 && cb_saving_threads(8, 0) == 2 && cb_saving_threads(16, 0) == 2 && cb_saving_threads(32, 0) == 4);
+    CHECK(cb_saving_threads(20, 4) == 4 && cb_saving_threads(32, 16) == 8 && cb_saving_threads(16, 8) == 4 && cb_saving_threads(12, 8) == 3);
 }
 
 static void test_hotkey(void)
@@ -603,6 +625,7 @@ static void test_name(void)
     check_game("hl2.exe", "Counter-Strike Source", true, "Counter-Strike Source");
     check_game("hl2.exe", "", true, "hl2");
     check_game("hl.exe", "Counter-Strike", true, "Counter-Strike");
+    check_game("hl_linux", "Counter-Strike", true, "Counter-Strike"); /* from Steam */
     check_game("hl.exe", "Half-Life", true, "Half-Life");
     check_game("hl.exe", "Counter-Strike 1.6", true, "Counter-Strike 1.6");
     check_game("hl.exe", "Half-Life", false, ""); /* neither in the pool nor full screen */
@@ -764,55 +787,66 @@ static void test_headers(void)
     avcodec_parameters_free(&par);
 }
 
-static void play(const char *path, int minutes, int hz, double usual, double fresh)
+static void play(const char *path, bool n, int minutes, int hz, double fps)
 {
-    bool n = cb_trial_turn(path);
+    cb_trial_start(path, n);
     if (n)
         cb_trial_works(path);
     for (int i = 0; i < minutes; i++)
-        cb_trial_minute(path, n, "Some Game: Part 2", 2560, 1440, hz, (n ? fresh : usual) + i % 3, 50);
+        cb_trial_minute(path, n, "Some Game: Part 2", 2560, 1440, hz, fps + i % 3, 50);
 }
 
 static void test_trial(void)
 {
     const char *path = "test_trial.tmp";
-    char text[4096];
+    char text[4096], why[256];
     remove(path);
+    cb_trial_report(path, text, sizeof text);
+    CHECK(!*text && !cb_trial_is_broken(path, why, sizeof why));
+    /* nobody who never turned it on hears of it */
+    play(path, false, 12, 144, 100);
     cb_trial_report(path, text, sizeof text);
     CHECK(!*text);
-    /* the new way first, then always the one with less */
-    CHECK(cb_trial_turn(path));
-    cb_trial_works(path);
-    CHECK(cb_trial_turn(path));
-    cb_trial_works(path);
-    cb_trial_minute(path, true, "Some Game: Part 2", 2560, 1440, 144, 107, 50);
-    CHECK(!cb_trial_turn(path));
+    play(path, true, 1, 144, 107);
     cb_trial_report(path, text, sizeof text);
     CHECK(strstr(text, "Too early to tell"));
-    for (int i = 0; i < 6; i++)
-        play(path, 12, 144, 100, 107);
+    play(path, false, 24, 144, 100);
+    play(path, true, 12, 144, 107);
+    play(path, true, 12, 144, 107);
     cb_trial_report(path, text, sizeof text);
-    CHECK(strstr(text, "games show 6.9% more pictures (1 game)."));
-    CHECK(strstr(text, "Some Game: Part 2 (144 Hz): usual 101 fps in 36 min, new 108 fps in"));
+    CHECK(strstr(text, "games show 6.9% more frames (1 game)."));
+    CHECK(strstr(text, "Some Game: Part 2 (144 Hz): usual 101 fps in 36 min, new 108 fps in 25 min"));
     /* a frame rate that the screen limits says nothing */
     remove(path);
-    for (int i = 0; i < 6; i++)
-        play(path, 12, 60, 59, 59);
+    for (int i = 0; i < 4; i++)
+        play(path, i & 1, 12, 60, 59);
     cb_trial_report(path, text, sizeof text);
     CHECK(strstr(text, "Nothing to see"));
-    /* what does not work here is not tried again */
+    /* what does not work here is not tried again, unless somebody wants that */
     cb_trial_broken(path, "the video was damaged");
-    CHECK(!cb_trial_turn(path) && !cb_trial_turn(path));
+    CHECK(cb_trial_is_broken(path, why, sizeof why) && !strcmp(why, "the video was damaged"));
     cb_trial_report(path, text, sizeof text);
     CHECK(strstr(text, "does not work here (the video was damaged)"));
-    /* nor what takes the recorder down */
+    cb_trial_again(path);
+    CHECK(!cb_trial_is_broken(path, why, sizeof why));
+    /* nor what takes the recorder down; stopping it early is no sign of that */
     remove(path);
-    CHECK(cb_trial_turn(path) && cb_trial_turn(path) && cb_trial_turn(path) && !cb_trial_turn(path));
+    for (int i = 0; i < 5; i++)
+    {
+        cb_trial_start(path, true);
+        cb_trial_stopped(path);
+    }
+    for (int i = 0; i < 3; i++)
+    {
+        CHECK(!cb_trial_is_broken(path, why, sizeof why));
+        cb_trial_start(path, true);
+    }
+    CHECK(cb_trial_is_broken(path, why, sizeof why) && strstr(why, "3 times"));
     /* and nonsense in the file does no harm */
     FILE *f = fopen(path, "wb");
-    fputs("minute 7 1x1 1 1 1 x\nminute 1 1x1 1 nan 1 x\nminute\nminute 1 1x1 60 30 1 \n\nstart\n", f);
+    fputs("minute 7 1x1 1 1 1 x\nminute 1 1x1 1 nan 1 x\nminute\nminute 1 1x1 60 30 1 \n\nstart\nstopped\nstart new\n", f);
     fclose(f);
-    CHECK(cb_trial_turn(path));
+    CHECK(!cb_trial_is_broken(path, why, sizeof why));
     cb_trial_report(path, text, sizeof text);
     CHECK(strstr(text, "Too early to tell"));
     remove(path);

@@ -54,6 +54,9 @@ void cb_thread_urgent(void);
  * of parts with a cache each, it stays on the part with the smallest; on others on an
  * eighth of the cores, unless in a hurry. May be called again. */
 void cb_thread_background(bool hurry);
+/* That eighth, in threads: of `all`, `small` are on small cores. Those a game needs least, so it takes all of them, up to a
+ * quarter of all threads. */
+int cb_saving_threads(int all, int small);
 /* How many threads should work there. */
 int cb_background_threads(void);
 /* Between on and off, new threads get only time that nobody else wants; for libraries
@@ -107,6 +110,8 @@ typedef struct
 void cb_load_now(cb_load *l);
 int64_t cb_disk_free(const char *path);  /* or -1 */
 bool cb_dir_in_memory(const char *path); /* as /tmp often is on Linux */
+/* Whether Windows has a driver for an NVIDIA card. Elsewhere false. */
+bool cb_has_nvidia(void);
 /* A line each: system, processor, memory, mainboard, graphics cards, monitors. No serial numbers. */
 void cb_computer(char *out, size_t n);
 /* What the system itself noted in the last days that may matter: blue screens, graphics drivers that hung, memory

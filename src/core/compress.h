@@ -11,7 +11,7 @@
 typedef struct
 {
     const char *codec;   /* av1 | hevc | h264 */
-    const char *quality; /* high | balanced | small */
+    const char *quality; /* high | balanced | small: how much work, not how large; the names are from when it was */
     const char *effort;  /* fast | normal | slow */
     int passes;          /* see save_passes in config.h */
     int64_t max_bytes;   /* 0: no limit */
@@ -21,7 +21,7 @@ typedef struct
 int64_t cb_snapshot_size(const cb_snapshot *s);
 
 /* Replaces snap's packets, and the streams' encoders, with smaller versions.
- * If max_bytes is not 0, uses the best quality that fits, up to `quality`. The
+ * If max_bytes is not 0, uses the best quality that fits. The
  * resolution and frame rate always stay, so a limit that even the worst quality
  * cannot meet is exceeded, by as little as possible. The new contexts in streams[] belong to the caller
  * (free them with avcodec_free_context). `progress` is updated from 0 to 100.

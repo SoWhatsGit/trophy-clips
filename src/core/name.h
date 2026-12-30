@@ -27,6 +27,8 @@ void cb_name_expand(const char *pattern, const struct tm *t, const cb_focus *f, 
 /* Makes one name for a file or folder out of any text, in at most n - 1 bytes.
  * Empty if nothing is left. */
 void cb_name_clean(const char *text, char *out, size_t n);
+/* Whether a program is known to be something else than a game: a browser, a chat, a player. With or without .exe. */
+bool cb_name_no_game(const char *program);
 /* names: what the program in front is called, best first; title: its window's,
  * or empty. It is a game if one of the names is in the pool, or if it fills the
  * screen and is not known to be something else. */

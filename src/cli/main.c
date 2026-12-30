@@ -56,9 +56,8 @@ static const char usage[] =
     "                            For clips kept as they are, all of it is for recording\n"
     "  --codec auto|h264|hevc|av1  video codec in memory (auto)\n"
     "  --encoder NAME            auto, nvenc, vaapi, software or an FFmpeg name (auto)\n"
-    "  --nvidia cuda|d3d11|try   Windows, with an NVIDIA card: how it gets the frames. The\n"
-    "                            second is new and may cost games less. The third\n"
-    "                            takes turns and measures games (cuda)\n"
+    "  --nvidia cuda|d3d11       Windows, with an NVIDIA card: how it gets the frames. The\n"
+    "                            second is an experiment and may cost games less (cuda)\n"
     "  --direct 0|1              with an AMD card, or Intel's on Linux: frames stay in its\n"
     "                            memory on the way to the encoder, if that works (1)\n"
     "  --fps N                   frame rate (60)\n"
@@ -86,7 +85,9 @@ static const char usage[] =
     "                            uses the GPU's hevc if it has that, at a bitrate that\n"
     "                            suits save_mb. Some video editors cannot open av1\n"
     "  --efficient_codec hevc|av1|h264   while that is copy: what the window goes back to\n"
-    "  --save_quality high|balanced|small   (balanced)\n"
+    "  --save_quality high|balanced|small   how much work goes into a clip, which decides\n"
+    "                            how good it looks at its size. It does not decide the\n"
+    "                            size: that is save_mb (balanced)\n"
     "  --save_effort fast|normal|slow   slower makes smaller files (normal)\n"
     "  --save_passes N           tries at getting close to save_mb, 1 to 9; more only if\n"
     "                            nothing fits yet (0: automatic)\n"
@@ -95,6 +96,8 @@ static const char usage[] =
     "  --sounds 0|1              play a short sound when a clip has been saved, and another if\n"
     "                            that failed. It can be heard in the clip after it, in the\n"
     "                            mix (1)\n"
+    "  --updates 0|1             Windows: the window looks for new versions once a day and\n"
+    "                            installs them when Trophy is opened (1)\n"
     "  --discard 0|1             empty the buffer after saving it (1); the next clip then\n"
     "                            goes on with the very next frame\n"
     "  --dir PATH                where clips go (~/Videos/Clips)\n"
@@ -139,6 +142,7 @@ static const struct option options[] = {
     { "save_mb", 1, 0, 's' },
     { "discard", 1, 0, 's' },
     { "sounds", 1, 0, 's' },
+    { "updates", 1, 0, 's' },
     { "name", 1, 0, 's' },
     { "game_folders", 1, 0, 's' },
     { "pw_target", 1, 0, 's' },
@@ -321,6 +325,10 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
         }
         cb_load l;
         cb_load_now(&l);
+        cb_focus game;
+        int64_t ago;
+        if (k < (int)n) /* so that updates are not fetched meanwhile */
+            k += snprintf(reply + k, n - k, "\nplaying=%d", cb_capture_last_game(a->cap, &game, &ago) && ago < 5 * CB_NS);
         if (k < (int)n)
             snprintf(reply + k, n - k, "\nmemory_mb=%.0f\nswapped_mb=%.0f\n", (double)l.mine / 1048576, (double)l.mine_swapped / 1048576);
     }
@@ -343,7 +351,7 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
 }
 
 #ifdef _WIN32
-/* ---- NVENC with and without CUDA in turns, see trial.h ---- */
+/* ---- NVENC without CUDA, see trial.h ---- */
 
 #define CHECK_AFTER (10 * CB_NS) /* long enough for footage to look at */
 #define LOOK_EVERY (10 * CB_NS)  /* which game is in front */
@@ -452,7 +460,7 @@ static void trial_step(trial *t)
         cb_recorder_fail(t->a->rec, "a new way of recording does not work on this computer; the usual one is used from now on");
         return;
     }
-    if (s.d3d11 && !t->bad)
+    if (s.d3d11 && t->fresh && !t->bad)
     {
         cb_trial_works(t->path);
         t->bad = -1; /* noted */
@@ -604,17 +612,21 @@ static int cmd_run(int argc, char **argv)
     note_settings(&cfg);
 #ifdef _WIN32
     trial t = { .a = &a };
-    bool trying = !strcmp(cfg.nvidia, "try");
+    const bool trying = cb_has_nvidia();
     if (trying)
     {
+        char why[256];
         cb_trial_path(t.path, sizeof t.path);
-        t.fresh = cb_trial_turn(t.path);
-        strcpy(cfg.nvidia, t.fresh ? "d3d11" : "cuda");
-        LOGN("NVENC gets its frames through %s this time", cfg.nvidia);
+        t.fresh = !strcmp(cfg.nvidia, "d3d11");
+        if (t.fresh && cb_trial_is_broken(t.path, why, sizeof why))
+        {
+            LOGW("NVENC without CUDA did not work here before (%s), so it is not used", why);
+            strcpy(cfg.nvidia, "cuda");
+            t.fresh = false;
+        }
+        cb_trial_start(t.path, t.fresh);
+        LOGN("NVENC gets its frames through %s", cfg.nvidia);
     }
-#else
-    if (!strcmp(cfg.nvidia, "try"))
-        strcpy(cfg.nvidia, "cuda");
 #endif
     a.rec = cb_recorder_new(&cfg);
     cb_capture *cap = a.rec ? cb_capture_start(&cfg, a.rec, err, sizeof err) : NULL;
@@ -656,6 +668,10 @@ static int cmd_run(int argc, char **argv)
         cb_thread_join(t.checker);
 #endif
     bool failed = cb_recorder_failed(a.rec);
+#ifdef _WIN32
+    if (t.fresh && !failed && t.bad != -1)
+        cb_trial_stopped(t.path); /* too soon to know */
+#endif
     cb_shortcut_stop(&a.keys);
     cb_sound_stop();
     cb_capture_stop(&cap);

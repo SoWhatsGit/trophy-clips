@@ -1,7 +1,7 @@
 # Trophy
 
 Replay buffer for Windows and Linux: keeps the screen in memory, saves a clip on
-demand. README.md explains use and design; this is what else to know.
+demand. README.md is for everybody, docs/ has the details, HOW-IT-WORKS.md the design; this is what else to know.
 
 The philosophy comes from years of making videos: a clip must be good material in
 an editor later. A song or a call in the background must not ruin it, and clips
@@ -21,8 +21,7 @@ Take out what is done.
    second for 12 seconds. None of them in a clip that was saved. While behind, frames that only repeat one were encoded
    too (`in_a_hurry` in `recorder.c` ends that: an encoder at 75 a second, with 60 new ones, lost 581 before and 0 now).
    Why it stalls is not known: perhaps the game has the card (hence `ask_priority` in `video.c`, never tried on a real
-   card), perhaps its memory is full (the diary says so next to lost frames now). The user
-   does not remember what went on. By the diary it was hardly a match: minutes after the last clip, the screen's mode had
+   card), perhaps its memory is full (the diary says so next to lost frames now). By the diary it was hardly a match: minutes after the last clip, the screen's mode had
    changed twice, new frames and the processor's load were down, and Steam's browser had just made a sound. The diary
    tells now when a game is in front.
    The evening of 29 December with `07071e4` (AV1 at 40 Mbit/s kept as it is, 4 hours, mostly Apex Legends): 336 lost, none in a clip, and all of them
@@ -32,19 +31,21 @@ Take out what is done.
 2. The mouse felt off in Quake Champions with 7 or 8 clips waiting, not with 2 or 3. Clips that wait no longer fill
    the memory (`park.c`; it was 34 GB, and 21.5 on that evening), and `spare_part` came with 0.1.4. Not tried
    with a game yet: measure the worst 1% of a thread like a game's main one, as averages do not show it.
-3. The NVIDIA test version, `trophy-clips-setup-VERSION-nvidia-test.exe`: it hands frames to NVENC
-   through Direct3D 11 every other time it starts, not CUDA (see "On a busy NVIDIA GPU" below), and
-   measures games meanwhile. The people who get it are not technical and cannot be asked to test
-   anything: they play, and once send the file that "Share log" makes (up to 0.1.5 "Save report", only in the tray icon's menu). Wait for those. Decided: if nobody
-   complains, it is the normal way on Windows from 0.2.0 on, with CUDA to fall back on, even if games gain little. But
-   it falls back without telling anybody, so first see in a report or two (section "NVIDIA TEST") that it did run and
-   its video was sound. Keep that check of its own video. Linux stays with CUDA: Vulkan would be another encoder,
-   with a quality of its own, and was never tried.
+3. NVIDIA cards on Windows without CUDA (`nvidia = d3d11`): a checkbox in the settings, marked experimental, instead of the test version
+   there was up to 0.1.5. `trial.h` keeps the check of its own video after 10 seconds, notes whether it works, and measures games with either
+   way for the report (section "NVIDIA WITHOUT CUDA"). First report, 0.1.5 on an RTX 5070 Ti at 3440x1440 and 120 fps, 30 December 2026: 4 of 4 starts
+   worked, H.264 and H.265, 0 frames lost, the slowest 24 ms; 3 minutes of games, so nothing about their frame rate yet. If more reports say
+   the same and nobody complains, it becomes the normal way, with CUDA to fall back on. Linux stays with CUDA: Vulkan would be another
+   encoder, with a quality of its own, and was never tried. Frames still go through memory with it: see 4.
+   The same report: an i7-12700K (4 small cores) needed about 40 times the length of a clip for AV1 with preset 6 and 2 threads, the first sample
+   alone took the whole time limit, and five clips were lost as Trophy was ended (0.1.5 did not keep them). Hence `ETIMEDOUT` in `sample`
+   (`compress.c`) and `cb_saving_threads`. What 4 threads on small cores cost a game was not measured. And NVENC's H.265 took 61 Mbit/s where 40 were
+   asked for, over a whole clip, hence `cb_config_peak_kbps`.
    A smaller queue, built on 29 December 2026 and not tried on Windows yet: the recording is 200 Mbit/s at 1440p120, scaled by pixels
    and frame rate (`PLENTY` in `config.c`), at most what fits into half of the memory limit (`cb_config_ring_mb`), and leaner while the line of clips
    takes too much room (`right_percent` in `recorder.c`), for which a second encoder takes over at the cut (`standby`). See in the
    next diary: "an encoder for 70% of the bitrate was ready after N ms", with AMF above all, which has two of them open for a moment then.
-4. For v0.2.0:
+4. Frames on the graphics card:
    * Frames stay on the graphics card all the way to the encoder, no copy to memory and back (`direct`, a `card.c` for each
      system). On Linux
      (VAAPI) it ran on the Radeon 610M in the 7950X3D and on the RX 9070 XT with a made-up screen, H.264, H.265 and (9070)
@@ -56,9 +57,6 @@ Take out what is done.
 5. Later, wished for by the user:
    * macOS, perhaps v0.3.0, rather sooner than later: ScreenCaptureKit for the screen and the sound of
      programs, VideoToolbox to encode. Building it needs a Mac or a cloud one.
-   * Trophy on Windows updates itself, once the repository is public: GitHub tells the newest release
-     without an account, and the installer already asks a running Trophy to quit. Never during a game or with
-     clips waiting; check a signature with a key of ours that is not on GitHub.
 6. Never seen on real hardware: a real desktop's shared screen (`capture = portal`), HDR, and the
    Windows code since 0.1.3. On other computers than the 7950X3D: how long saving takes.
 
@@ -114,13 +112,18 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   memory and may be as large. Waiting clips have no share of their own: they leave the memory when the whole program, compressing
   included, takes more than the limit (`let_go` in `recorder.c`). The clip at work and its 1 to 3 GB may exceed it, and the window
   says so. `max_mb` and `queue_mb` of older versions are read, never written.
-* The window has one choice for how clips look, the processing level: High, Medium, Low (`balanced` and `small` in the
-  file), with nothing about size, which the limit decides. `save_effort` and `save_passes`
+* The processing level (High, Medium, Low; `balanced` and `small` in the file) is how hard Trophy tries, and nothing else: all three aim for the same
+  CRF, and the size limit alone decides the size (the user's goal from the start; until 0.2.0 each had a CRF of its own, wrongly). They begin with AV1
+  presets 6, 7 and 9 (`level` in `compress.c`). `save_effort` and `save_passes`
   are only in the file and the CLI.
 * Saving with "Efficient" may take 6 times as long as the clip with High, 2.5 times with Medium, 1.5 times
   with Low, so that AV1 at 1440p120 gets presets 5, 7 and 9 on the 7950X3D. These are limits, not goals. If it would
   take longer, a faster preset, chosen before it starts, never fewer pictures or pixels. The
   size limit wins over the time. If the fastest preset is too slow, it takes what it takes.
+* Updates (Windows, `gui/update.cpp`) are automatic, but **never installed while something is recorded** or clips are being finished: only when Trophy
+  opens, before it records, or with "Update now", which is off meanwhile. The installer looks once more (`--idle`) and gives up rather than stop
+  anything. Nothing is downloaded while a game is in front. Linux has packages.
+* While the pool `games` is empty, the game track takes everything but chats, browsers and players (`cb_name_no_game`): a call must not end up in it.
 * Clips are compressed right when they are saved, never put off until the game ends.
 * The recording never takes more than an eighth of the computer's memory (a quarter for Instant with a number), and a 32nd without a number. The bitrate for almost
   lossless is the other limit, on every computer.
@@ -180,7 +183,7 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
 * With the sanitizer set `LSAN_OPTIONS=exitcode=0`: drivers and Qt leak.
 * `share` needs the `ffmpeg` program. `SHOTS=DIR` makes `share` and `gui` keep
   pictures of the windows. Look at them after changing a window.
-* Windows is cross-built, see README.md. In Wine, `test_gui` needs a display (a
+* Windows is cross-built, see docs/BUILDING.md. In Wine, `test_gui` needs a display (a
   virtual one will do), or closed dialogs count as visible.
 
 People may be using the computer meanwhile:
@@ -260,10 +263,11 @@ it would tear apart are between `clang-format off` and `on`.
   game 6 to 10% of its frames (RTX 3060 Laptop at its power limit), whatever the preset,
   AQ, picture size or frame rate, and even without encoding. So cheaper encoder settings
   gain nothing there; a way to NVENC without CUDA might.
-* The setting `nvidia` says how NVENC gets its pictures. `d3d11` starts no CUDA (FFmpeg only
-  loads its library), but never ran on a real NVIDIA card yet. `packaging/windows/build.sh
-  --nvidia-test` makes the version that takes turns (`trial.h`): one way for each start of the
-  recorder, as CUDA might leave something behind in a program that has used it.
+* The setting `nvidia` says how NVENC gets its frames. `d3d11` starts no CUDA (FFmpeg only loads its library).
+* `QCoreApplication::quit()` asks every window to close, and ours only hides: `exit()` ends the program.
+* Updates are signed with a key outside the repository (`packaging/windows/sign.sh`). Without it, nobody who has Trophy ever gets an update again.
+  To rehearse one: `TROPHY_UPDATE_URL` leads to a file like GitHub's answer, on a server of one's own; `TROPHY_HOME`, `TROPHY_SOCKET`, a new
+  `WINEPREFIX`, `QT_QPA_PLATFORM=offscreen` with Qt's plugins, and `drawn.exe` as `TROPHY_RECORDER`. An installer for a higher version comes from a copy of the tree.
 * With several GPUs take the graphics card, not the processor's (`gpu.c`).
 * The GUI does not link FFmpeg or PipeWire. Sharing is a separate program.
 * No signals that must be blocked, such as with `signalfd`: PipeWire and NVIDIA start
@@ -308,7 +312,8 @@ it would tear apart are between `clang-format off` and `on`.
 It shows what happens from the screen to a shared link, for people who know nothing about it and for
 those who do. Mostly flowcharts, and two drawings (`data/how`), but any kind of visual is welcome: take what shows the idea best
 (timelines, bars, drawings), as long as GitHub shows it: Mermaid, or an SVG in the repository. A change to a step, a number or an order
-in there belongs into the same commit. What the operating systems do differently stays out.
+in there belongs into the same commit. The same goes for `docs/SETTINGS.md` and `docs/ADVANCED.md`. The README stays short: what somebody needs who never
+heard of Trophy. What the operating systems do differently stays out.
 
 ## Releases
 
@@ -319,6 +324,8 @@ in there belongs into the same commit. What the operating systems do differently
 * For a release: give that section the version and date, raise the version in
   `CMakeLists.txt`, which the packages take it from, commit, tag `vX.Y.Z`, and use the
   section as the release's text.
+* For Windows it needs both `trophy-clips-setup-X.Y.Z.exe` and what `sign.sh` makes of it, `….exe.sig`, or nobody gets the update. Publish it as a draft
+  first, with all files, as Trophys look once a day. A test version is a "pre-release": no Trophy takes it.
 
 ## Git
 

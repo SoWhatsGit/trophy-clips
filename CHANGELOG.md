@@ -4,7 +4,7 @@ What changed for people who use Trophy, newest first. Versions are numbered
 major.minor.patch; the ones here are tags in the repository and
 [releases](https://github.com/SoWhatsGit/trophy-clips/releases).
 
-## Unreleased
+## 0.2.0 (not released yet)
 
 ### Added
 
@@ -21,12 +21,16 @@ major.minor.patch; the ones here are tags in the repository and
   without leaving the game. The settings turn it off.
 * **A third sound**, the rising notes out of tune: the clip is saved, but was recorded with a little less quality, because
   so many are waiting that room gets tight. Before, Trophy would only refuse the next clip.
+* **Trophy updates itself on Windows.** Once a day it asks GitHub for a new version, downloads it while you are not playing, and
+  installs it the next time you open Trophy, or when you press "Update now". Never while you record. The settings turn it off. Only
+  installers that are signed by Trophy's makers are accepted.
+* **"Record without CUDA"**, an experiment for NVIDIA cards on Windows, in the settings. It may cost games less. If the video is
+  not sound, Trophy goes back to the usual way by itself. The test version of Trophy that did this is no longer needed.
 * A button **"Share log"** in the window, for when something is wrong. It puts one file into your Documents folder and
   shows it there, ready to be sent to somebody who helps you. It was "Save report", only in the tray icon's menu.
 * "Open folder" marks the clip in your file manager.
 * Drag a video from your files onto "Trim and share" to open it.
-* The README begins with an explanation for everybody: what Trophy does, why it takes memory, what to choose, whether
-  to save with "Instant" or "Efficient", and every setting.
+* The README is short and for everybody now, and the details have pages of their own.
 
 ### Changed
 
@@ -38,6 +42,11 @@ major.minor.patch; the ones here are tags in the repository and
   half, and clips that wait make room when it all takes more, also because one is being compressed. Normally the limit is a sixteenth
   of your computer's memory; a number may be up to a quarter. If you had set "Memory" before, which was for the recording alone, the
   number is twice as large now.
+* **The processing level no longer changes how large a clip gets.** High, Medium and Low aim for the same quality and use the
+  same size limit; the level says only how hard Trophy works to make it look good at that size, and how long that takes. Before, Medium
+  and Low made smaller files that looked worse, also when there was room. So clips with Medium or Low and without a limit are larger
+  now: set "Keep files under" if you want them small.
+* While your list of games is empty, chats, browsers and media players are no longer on the game's sound track. They are still in the mix.
 * **The settings are tidier.** How clips are saved comes first, and only the options that go with it are shown: for Instant the
   codec, the size limit and the memory limit, for Efficient also the codec it is saved in and the processing level ("Quality" before).
   The window says how large an Instant clip gets. Folder, names and shortcut have a page of their own.
@@ -58,6 +67,10 @@ major.minor.patch; the ones here are tags in the repository and
 
 ### Fixed
 
+* **Saving with Efficient takes much less time on slower computers.** Trophy could spend the whole time limit on finding out that
+  it is too slow. Processors with small cores use all of them for it now, up to a quarter of the processor.
+* With an NVIDIA card, clips could be shorter than asked for in busy games, as the recording took more memory than planned.
+* Closing Trophy, or installing a new version, could need a second try if its window was open.
 * Frames were lost when the graphics card was busy for a moment, 50 ms at 120 fps. Now it may take up to half a
   second at 1080p, and about 0.4 at 1440p, or less if your card has under 8 GB of memory.
 * When the graphics card stayed busy for longer, Trophy made it worse: it also encoded frames in which nothing had

@@ -28,7 +28,7 @@ flowchart LR
 ```
 
 Nothing is written to your drive until you save. For how much memory that takes, see
-[the README](README.md#why-is-it-using-so-much-memory). How long the memory reaches back is up to you
+[the settings](docs/SETTINGS.md#memory). How long the memory reaches back is up to you
 ("Clip length").
 
 ## 1. Recording
@@ -78,6 +78,10 @@ of its own for encoding video.
 * **Which encoder.** The first that works: NVIDIA's, AMD's or Intel's, else the processor (x264).
   For "Efficient" it is AV1 where the card has it, else H.265, else H.264: nobody sees that format, so the one that looks best
   at its size wins. For "Instant" it is H.265 first, because then the recording is the clip, and some editors cannot open AV1.
+* **Peaks.** The encoder may take half more than its aim for a while, but only as much as the memory can hold for a whole clip.
+* **With an NVIDIA card on Windows**, frames reach the encoder through CUDA. An experiment in the settings uses Direct3D 11, which starts no
+  CUDA, and may cost games less. Trophy decodes some of its own video after 10 seconds, and goes back if that is damaged.
+* **The game track** takes the programs on your list. While that is empty, it is everything but chats, browsers and players.
 * **The mix** is track 1, since most players only play the first one. It is everything you hear
   and the microphone.
 * **When the graphics card is busy**, frames wait for the encoder: half a second of them, and at most 256 MB, or less
@@ -219,11 +223,14 @@ flowchart TD
     class A,B test
 ```
 
-| Processing level | Looks | May take, for a clip of 2 minutes |
+The processing level is about the work, not about the size: all three aim for the same quality, and stop at the same size limit. With more work,
+the same number of megabytes shows more.
+
+| Processing level | Looks, at the same size | May take, for a clip of 2 minutes |
 |---|---|---|
-| High | as good as it gets | 6 times its length: 12 minutes |
+| High | best | 6 times its length: 12 minutes |
 | Medium | very good | 2.5 times: 5 minutes |
-| Low | fine to show somebody | 1.5 times: 3 minutes |
+| Low | good | 1.5 times: 3 minutes |
 
 These are limits, not goals: a clip that is done sooner is done. The size limit is stronger than the
 time, and a slow computer may need longer even in the fastest way. The resolution is never
@@ -233,18 +240,19 @@ lowered, and no frame is left out.
 <summary><b>For the curious</b></summary>
 
 * **Quality is a number**, the CRF: lower looks better and takes more space. Each format has its own
-  scale. High begins at 19 for H.265, 18 for H.264 and 24 for AV1, and only goes up from there if
+  scale. Every level begins at 19 for H.265, 18 for H.264 and 24 for AV1, and only goes up from there if
   the clip would not fit.
 * **The guess.** The recording already shows which parts of the clip are hard, by how much data they
   took. So 8 pieces of 96 frames say a lot about the rest. Clips that are too short for this
-  go straight to the first try.
+  go straight to the first try. On a slow computer a look stops as soon as it is clear that this way takes too long.
 * **Using the room.** A guess is never exact, so the clip is compressed in parts of 5 or 10 seconds. After each one,
   the next gets a little more or less quality, one step of the CRF at a time, so that the file comes out just under the limit.
 * **A faster way** is the encoder's preset: it tries fewer ideas for each frame. On a recording of
-  Apex Legends, one step faster cost AV1 about 1 of 100 points of quality (VMAF) at the same size. With High, AV1 also takes
+  Apex Legends, one step faster cost AV1 about 1 of 100 points of quality (VMAF) at the same size. High, Medium and Low begin with
+  presets 6, 7 and 9 of AV1, and take faster ones where the time would not do. With High, AV1 also takes
   a slower one if there is time and the limit costs quality.
 * **A game comes first.** This runs at the lowest priority, on a small part of the processor: one core of
-  eight, or the half that games do not use where there are two with a cache each.
+  eight, or the half that games do not use where there are two with a cache each, or the small cores where there are some.
 * **Gaps** from recording are filled here, by repeating frames, so the frame rate is constant.
 * **Sound** stays as it was recorded, unless it would take more than a fifth of the size limit.
 * If compressing fails altogether, the clip is saved as it was recorded.
@@ -314,6 +322,30 @@ notes when it was last heard of, and how much memory it had then.
 
 </details>
 
+## 7. A new version
+
+On Windows, Trophy updates itself. What matters most: never while it records.
+
+```mermaid
+flowchart LR
+    A["Once a day, while<br/>nobody plays: ask GitHub"] --> B{"Newer?"}
+    B -->|"no"| Z["Nothing to do"]
+    B -->|"yes"| C["Download the<br/>installer"]
+    C --> D{"Signed<br/>by us?"}
+    D -->|"no"| X["Throw it away"]
+    D -->|"yes"| E["Keep it until Trophy<br/>is opened again, or you<br/>press Update now"]
+    E --> F{"Recording, or<br/>clips not done?"}
+    F -->|"yes"| E
+    F -->|"no"| G["Install, and start<br/>the new version"]
+
+    classDef bad fill:#ff9d8a,stroke:#a33a24,color:#1b1b1b
+    classDef done fill:#8fdc9a,stroke:#2b7a38,color:#1b1b1b
+    class X bad
+    class G done
+```
+
+If it does not work once, Trophy does not try that version again by itself. Your settings, your clips, and those that wait on the drive stay as they are.
+
 ## Where this is in the code
 
 | Step | Files in `src/` |
@@ -326,4 +358,5 @@ notes when it was last heard of, and how much memory it had then.
 | Writing files | `core/mux.c` |
 | Names | `core/name.c` |
 | Sharing | `share/` |
+| Updates | `gui/update.cpp` |
 | The diary and the report | `core/diary.c`, `core/health.c`, `gui/report.cpp` |

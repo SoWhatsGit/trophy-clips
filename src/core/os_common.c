@@ -52,6 +52,14 @@ int cb_stamp(char *out, size_t n)
     return (int)(ts.tv_nsec / 1000000);
 }
 
+int cb_saving_threads(int all, int small)
+{
+    const int usual = all < 5 ? 1 : all < 16 ? 2
+                                             : all / 8,
+              most = all / 4 < 8 ? all / 4 : 8;
+    return small > usual && most > usual ? small < most ? small : most : usual;
+}
+
 const char *cb_strcasestr(const char *hay, const char *needle)
 {
     size_t n = strlen(needle);

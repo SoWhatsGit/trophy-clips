@@ -159,11 +159,12 @@ static void find_spare_part(void)
 }
 
 /* The last cores, whole ones, until there are n threads. Where some cores are small, the
- * last are. */
-static GROUP_AFFINITY last_cores(int n)
+ * last are, and there are more of them, see cb_saving_threads. */
+static GROUP_AFFINITY last_cores(int threads)
 {
     GROUP_AFFINITY part = { 0 };
     DWORD size = 0;
+    int large = 0, small = 0, n = cb_saving_threads(threads, 0);
     GetLogicalProcessorInformationEx(RelationProcessorCore, NULL, &size);
     char *all = size ? malloc(size) : NULL;
     if (all && GetLogicalProcessorInformationEx(RelationProcessorCore, (void *)all, &size))
@@ -176,7 +177,16 @@ static GROUP_AFFINITY last_cores(int n)
             SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *x = (void *)(all + at);
             at += x->Size;
             core[cores++ % 64] = x->Processor.GroupMask[0];
+            large = x->Processor.EfficiencyClass > large ? x->Processor.EfficiencyClass : large;
         }
+        for (DWORD at = 0; at < size;)
+        {
+            SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *x = (void *)(all + at);
+            at += x->Size;
+            if (x->Processor.EfficiencyClass < large)
+                small += __builtin_popcountll(x->Processor.GroupMask[0].Mask);
+        }
+        n = cb_saving_threads(threads, small);
         for (int i = cores - 1; i >= 0 && i > cores - 64 && __builtin_popcountll(part.Mask) < n; i--)
         {
             if (part.Mask && core[i % 64].Group != part.Group)
@@ -206,8 +216,7 @@ void cb_thread_background(bool hurry)
         GetThreadGroupAffinity(GetCurrentThread(), &all);
     find_spare_part();
     mine = spare.Mask ? spare : hurry ? all
-                                      : last_cores(n > 4 && n < 16 ? 2 : n < 16 ? 1
-                                                                                : n / 8);
+                                      : last_cores(n);
     int there = __builtin_popcountll(mine.Mask);
     background_threads = !spare.Mask && !hurry && there ? there : there && there < many ? there
                                                                                         : many;
@@ -691,6 +700,18 @@ static int64_t registry_number(const char *key, const char *name)
     if (RegGetValueA(HKEY_LOCAL_MACHINE, key, name, RRF_RT_ANY, &type, &v, &n))
         return -1;
     return n == 4 ? (int64_t)v.small : v.large;
+}
+
+bool cb_has_nvidia(void)
+{
+    for (int i = 0; i < 16; i++)
+    {
+        char key[128], name[128];
+        snprintf(key, sizeof key, "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\%04d", i);
+        if (!strncasecmp(registry(key, "DriverDesc", name, sizeof name), "NVIDIA", 6))
+            return true;
+    }
+    return false;
 }
 
 static void graphics_cards(lines *l)

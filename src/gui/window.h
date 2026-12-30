@@ -15,6 +15,7 @@ class QLabel;
 class QProgressBar;
 class QPushButton;
 class QSpinBox;
+class Updater;
 
 class Window : public QMainWindow
 {
@@ -51,7 +52,10 @@ private:
     void reveal();
     void report();
     void readDefaults();
+    void showUpdate();
+    void updateNow();
     void say(const QString &text, bool file = false);
+    void fit();
     QString lastError() const;
 
     QThread m_thread;
@@ -74,6 +78,10 @@ private:
     QSpinBox *m_seconds, *m_mb;
     QCheckBox *m_limit;
     QPushButton *m_save, *m_toggle, *m_show, *m_share;
+    Updater *m_updater = nullptr; // only on Windows, if Trophy was installed
+    QWidget *m_updateRow;
+    QLabel *m_updateText;
+    QPushButton *m_updateNow;
     QSystemTrayIcon m_tray;
     QAction *m_traySave, *m_trayToggle;
 };

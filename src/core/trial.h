@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Finds out whether games run faster if pictures reach NVENC without CUDA, on the computers
- * of people who only play: each start of the recorder uses one of the two ways, and what
- * games manage meanwhile goes into a file, a line for each minute. */
+/* NVIDIA cards on Windows: frames can reach NVENC through CUDA, the usual way, or through Direct3D 11, which is new and an
+ * experiment that people turn on (`nvidia = d3d11`). A file remembers whether that works here, and what games manage either
+ * way, a line for each minute, for the log that people share. */
 #ifndef CB_TRIAL_H
 #define CB_TRIAL_H
 
@@ -9,15 +9,19 @@
 #include <stddef.h>
 
 void cb_trial_path(char *out, size_t n);
-/* Whether it is the new way's turn: that with less time in games so far, but never one that
- * does not work here. Notes the start; `cb_trial_works` has to follow. */
-bool cb_trial_turn(const char *path);
+/* Notes that a recorder starts. fresh: the new way. One of the three below follows then: */
+void cb_trial_start(const char *path, bool fresh);
 void cb_trial_works(const char *path);
 void cb_trial_broken(const char *path, const char *why);
-/* A minute with the same game in front. fps: pictures it showed a second; worst: in the
+void cb_trial_stopped(const char *path); /* as somebody wanted, before it was known to work */
+/* Why the new way is not to be used here; or false. Three starts with nothing after them count too. */
+bool cb_trial_is_broken(const char *path, char *why, size_t n);
+/* Somebody wants to try once more. */
+void cb_trial_again(const char *path);
+/* A minute with the same game in front. fps: frames it showed a second; worst: in the
  * worst second; hz: the screen's, more of them cannot be seen here. */
 void cb_trial_minute(const char *path, bool fresh, const char *game, int w, int h, int hz, double fps, double worst);
-/* What came of it, in words for a person. Empty without a file. */
+/* What came of it, in words for a person. Empty unless the new way was ever used. */
 void cb_trial_report(const char *path, char *out, size_t n);
 
 #endif

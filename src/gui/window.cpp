@@ -2,6 +2,9 @@
 #include "gui/window.h"
 #include "gui/core.h"
 #include "gui/settings.h"
+#ifdef Q_OS_WIN
+#include "gui/update.h"
+#endif
 
 #include <QApplication>
 #include <QCheckBox>
@@ -209,6 +212,21 @@ Window::Window()
     last->addWidget(m_share);
     box->addLayout(last);
     box->addStretch(1);
+    m_updateRow = new QWidget;
+    m_updateRow->setObjectName("update");
+    m_updateText = new QLabel;
+    m_updateText->setObjectName("updateText");
+    m_updateText->setWordWrap(true);
+    m_updateText->setOpenExternalLinks(true);
+    m_updateNow = new QPushButton(tr("Update now"));
+    m_updateNow->setObjectName("updateNow");
+    auto *update = new QHBoxLayout(m_updateRow);
+    update->setContentsMargins(0, 0, 0, 0);
+    update->addWidget(m_updateText, 1);
+    update->addWidget(m_updateNow);
+    m_updateRow->hide();
+    box->addWidget(m_updateRow);
+    connect(m_updateNow, &QPushButton::clicked, this, &Window::updateNow);
     auto *log = new QPushButton(tr("Share log"));
     log->setObjectName("shareLog");
     log->setToolTip(tr("Something is wrong? This makes a file for whoever helps you, in your Documents folder. Nothing is sent."));
@@ -261,8 +279,8 @@ Window::Window()
         if (QFile::remove(revealPath()))
             reveal();
         if (QFile::remove(quitPath()))
-        { // --quit has asked already
-            QCoreApplication::quit();
+        {                             // --quit has asked already
+            QCoreApplication::exit(); // not quit(), which the open window would refuse
         }
     });
     connect(this, &Window::requestSave, m_link, &Link::save);
@@ -306,6 +324,49 @@ Window::Window()
     m_known = false;
     m_tray.show();
     finishOld();
+#ifdef Q_OS_WIN
+    const QString now = Updater::updated();
+    if (!now.isEmpty())
+    {
+        LOGN("this version was installed as an update");
+        m_updateText->setText(tr("Trophy was updated to %1. <a href=\"https://github.com/SoWhatsGit/trophy-clips/releases/tag/v%1\">What is new?</a>").arg(now));
+        m_updateNow->hide();
+        m_updateRow->show();
+    }
+    if (Updater::possible())
+    {
+        m_updater = new Updater(this);
+        connect(m_updater, &Updater::changed, this, &Window::showUpdate);
+        showUpdate();
+    }
+#endif
+}
+
+// A new version that is ready. While something is recorded it can only wait.
+void Window::showUpdate()
+{
+#ifdef Q_OS_WIN
+    if (!m_updater || m_updater->ready().isEmpty())
+        return;
+    const bool idle = !m_status.running && !m_started && !m_retry.isActive() && !m_status.left;
+    m_updateText->setText(idle ? tr("Trophy %1 is ready.").arg(m_updater->ready())
+                               : tr("Trophy %1 is ready. It is never installed while you record: stop recording first, or just open Trophy again later.").arg(m_updater->ready()));
+    m_updateNow->setEnabled(idle);
+    m_updateNow->show();
+    m_updateRow->show();
+#endif
+}
+
+void Window::updateNow()
+{
+#ifdef Q_OS_WIN
+    QString why;
+    if (m_updater->install(false, &why))
+        QCoreApplication::exit(); // the installer waits for that, and starts the new version
+    else
+        say(tr("Not updated: %1").arg(why));
+    showUpdate();
+#endif
 }
 
 Window::~Window()
@@ -333,7 +394,12 @@ void Window::say(const QString &text, bool file)
 {
     m_message->setText(text);
     m_show->setVisible(file);
-    // A long one would be cut off: the window grows for it.
+    fit();
+}
+
+// Long texts would be cut off: the window grows for them.
+void Window::fit()
+{
     QWidget *w = centralWidget();
     w->layout()->activate();
     const int more = w->layout()->totalHeightForWidth(w->width()) - w->height();
@@ -408,6 +474,12 @@ void Window::onStatus(const Status &s)
     bool same = m_known && s.running == was && s.recording == m_status.recording;
     m_status = s;
     m_known = true;
+#ifdef Q_OS_WIN
+    if (m_updater)
+        m_updater->setPlaying(s.playing);
+    showUpdate();
+#endif
+    fit();
 
     QString state = s.recording ? tr("Recording %1×%2 (%3)").arg(s.width).arg(s.height).arg(s.encoder)
 #ifndef Q_OS_WIN // which does not ask
@@ -571,7 +643,7 @@ void Window::openSettings()
         open->activateWindow();
         return;
     }
-    auto *d = new SettingsDialog(this, m_status.recording ? m_status.encoder : QString());
+    auto *d = new SettingsDialog(this, m_status.recording ? m_status.encoder : QString(), m_updater);
     d->setAttribute(Qt::WA_DeleteOnClose);
     connect(d, &SettingsDialog::poolChanged, this, &Window::requestReloadPools);
     connect(d, &QDialog::accepted, this, &Window::readDefaults);
@@ -641,7 +713,7 @@ void Window::quit()
             return;
         }
     }
-    QCoreApplication::quit();
+    QCoreApplication::exit(); // not quit(), which the open window would refuse
 }
 
 void Window::closeEvent(QCloseEvent *e)

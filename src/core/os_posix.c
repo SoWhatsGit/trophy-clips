@@ -272,6 +272,20 @@ static bool spare_part(const cpu_set_t *allowed, cpu_set_t *part)
     return parts > 1 && CPU_COUNT(part) >= 4;
 }
 
+/* Intel's, in threads. */
+static int small_cores(const cpu_set_t *allowed)
+{
+    char list[256] = "";
+    cpu_set_t these;
+    CPU_ZERO(&these);
+    FILE *f = fopen("/sys/devices/cpu_atom/cpus", "r");
+    if (f && fgets(list, sizeof list, f))
+        add_list(list, allowed, &these);
+    if (f)
+        fclose(f);
+    return CPU_COUNT(&these);
+}
+
 static int background_threads; /* 0: nothing is in the background */
 
 void cb_thread_background(bool hurry)
@@ -290,9 +304,7 @@ void cb_thread_background(bool hurry)
         }
         else
         {
-            last_cores(&all, n > 4 && n < 16 ? 2 : n < 16 ? 1
-                                                          : n / 8,
-                       &part);
+            last_cores(&all, cb_saving_threads(n, small_cores(&all)), &part);
             background_threads = CPU_COUNT(&part);
         }
         if (CPU_COUNT(&part))
@@ -571,6 +583,11 @@ int64_t cb_disk_free(const char *path)
 {
     struct statvfs s;
     return statvfs(path, &s) ? -1 : (int64_t)s.f_bavail * (int64_t)s.f_frsize;
+}
+
+bool cb_has_nvidia(void)
+{
+    return false;
 }
 
 bool cb_dir_in_memory(const char *path)
