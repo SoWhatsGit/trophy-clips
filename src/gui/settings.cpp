@@ -527,8 +527,8 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     m_codec->setToolTip(tr("Some video editors cannot open AV1, Premiere Pro among them. H.264 opens "
                            "everywhere, but its files are larger."));
     m_quality = choice("quality", { { tr("High: looks best, takes longest"), "high" }, { tr("Medium"), "balanced" }, { tr("Low: done soonest"), "small" } }, m_cfg.save_quality);
-    m_quality->setToolTip(tr("How much work goes into a clip after you save it. High may take about 5 times as "
-                             "long as the clip, Medium 3 times, and Low as long as the clip itself. A slow "
+    m_quality->setToolTip(tr("How much work goes into a clip after you save it. High may take about 6 times as "
+                             "long as the clip, Medium 2.5 times, and Low 1.5 times. A slow "
                              "computer may need more.\n"
                              "It looks less good if it would not fit the size limit."));
     m_limit = number("limit", 0, 100000, 25, m_cfg.save_mb, tr(" MB"));

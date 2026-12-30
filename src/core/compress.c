@@ -281,7 +281,8 @@ typedef struct
 
 /* Measured with Counter-Strike 2 at 1440p60: at the same size, a step faster costs H.265 less than one point of VMAF,
  * but 3 for the last. AV1 with Apex Legends at 1440p120, 8.3 Mbit/s, presets 4 to 9: 94.3, 93.9, 93.2, 92.5, 91.6, 89.9
- * (the worst 1% of the frames: 87.7, 86.8, 85.7, 84.5, 82.8, 81.0). 10 bits, tune=0 and variance boost gained nothing. */
+ * (the worst 1% of the frames: 87.7, 86.8, 85.7, 84.5, 82.8, 81.0). In its two hardest stretches, at 9 Mbit/s, 4, 6, 7, 8 and 9: 83.4, 81.2, 80.2,
+ * 78.5, 75.5, and the AV1 of an RX 9070 67.7. 10 bits, tune=0 and variance boost gained nothing. */
 static const vcodec vcodecs[] = {
     { "av1", "libsvtav1", 7, { "4", "5", "6", "7", "8", "9", "10" }, { .43, .65, 1, 1.35, 1.7, 2.7, 3.7 }, { 0, 2, 4 }, { 24, 32, 40 }, 63, 10 },
     { "hevc", "libx265", 5, { "slow", "medium", "fast", "veryfast", "ultrafast" }, { .4, 1, 1.5, 1.9, 3.1 }, { 0, 1, 2 }, { 19, 23, 28 }, 51, 6 },
@@ -699,8 +700,8 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compres
      * size, look for the lowest CRF (best quality) that fits. The resolution
      * and frame rate are never touched. */
     int crf = vc->crf[quality], too_big = crf - 1, fits = vc->crf_max + 1;
-    /* How long it may take, in lengths of the clip. */
-    const double budget = o->passes ? 1e9 : secs * (double[]){ 5, 3, 1 }[quality];
+    /* How long it may take, in lengths of the clip: enough for presets 5, 7 and 9 of AV1 at 1440p120 on 8 threads of a 7950X3D. */
+    const double budget = o->passes ? 1e9 : secs * (double[]){ 6, 2.5, 1.5 }[quality];
 #define LEFT (budget - (cb_now_ns() - begun) / 1e9)
     const int64_t pictures = (int64_t)(secs * av_q2d(st[0].enc->framerate) + .5);
     guess g = { 0 };

@@ -221,9 +221,9 @@ flowchart TD
 
 | Processing level | Looks | May take, for a clip of 2 minutes |
 |---|---|---|
-| High | as good as it gets | 5 times its length: 10 minutes |
-| Medium | very good | 3 times: 6 minutes |
-| Low | fine to show somebody | its own length: 2 minutes |
+| High | as good as it gets | 6 times its length: 12 minutes |
+| Medium | very good | 2.5 times: 5 minutes |
+| Low | fine to show somebody | 1.5 times: 3 minutes |
 
 These are limits, not goals: a clip that is done sooner is done. The size limit is stronger than the
 time, and a slow computer may need longer even in the fastest way. The resolution is never

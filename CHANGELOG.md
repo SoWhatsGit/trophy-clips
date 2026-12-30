@@ -93,8 +93,8 @@ major.minor.patch; the ones here are tags in the repository and
 * Saving takes much less time where the size limit matters: Trophy looks at a few short pieces of
   the clip first, instead of trying again and again with all of it. And a clip that fills 80%
   of the limit is done; more is hardly seen.
-* Saving has a time limit: about 5 times the length of the clip with High, 3 times with Medium, and
-  the clip's own length with Low. If it would take longer, Trophy compresses in a faster way, which
+* Saving has a time limit: about 6 times the length of the clip with High, 2.5 times with Medium, and
+  1.5 times with Low. If it would take longer, Trophy compresses in a faster way, which
   looks a little less good. Slow computers may still need more.
 * The settings have one choice for how clips look: High, Medium or Low. "Effort" and "Passes"
   are gone from there. If you changed them, that stays, and `save_effort`

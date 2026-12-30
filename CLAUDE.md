@@ -77,6 +77,9 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   line from 1440p120, is low for slower screens (1080p60 would take 80 to 90 Mbit/s, not 56) and high for faster ones (4K240 perhaps
   600, not 900). The user's decision: at most 200, and 400 from 3840x1080 pixels on (32:9 at 1080p, 21:9 at 1440p, 4K, where
   120 fps would take about 380), whatever is set (`cb_config_most_kbps`).
+* The encoder of the RX 9070 (VAAPI, on two busy stretches of 8 s of Apex Legends at 1440p120, shifted by some pixels, as the footage was AV1
+  of that card): AV1 takes about 30% less than H.264 for the same PSNR, H.265 hardly less. AV1 at 78 / 107 / 157 Mbit/s: 40.5, 42.7, 45.6 dB, H.264
+  at 82 / 114 / 165: 38.8, 40.8, 43.4. The user keeps the most at 200 for AV1, too.
 * Saving an AV1 clip of 121 s at 1440p120, under 100 MB: High 404 s, Medium 244 s, Low 104 s. The
   samples were off by 5 to 6%.
 
@@ -114,8 +117,8 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
 * The window has one choice for how clips look, the processing level: High, Medium, Low (`balanced` and `small` in the
   file), with nothing about size, which the limit decides. `save_effort` and `save_passes`
   are only in the file and the CLI.
-* Saving with "Efficient" may take 5 times as long as the clip with High, 3 times with Medium, as
-  long as the clip with Low. These are limits, not goals. If it would
+* Saving with "Efficient" may take 6 times as long as the clip with High, 2.5 times with Medium, 1.5 times
+  with Low, so that AV1 at 1440p120 gets presets 5, 7 and 9 on the 7950X3D. These are limits, not goals. If it would
   take longer, a faster preset, chosen before it starts, never fewer pictures or pixels. The
   size limit wins over the time. If the fastest preset is too slow, it takes what it takes.
 * Clips are compressed right when they are saved, never put off until the game ends.

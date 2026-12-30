@@ -333,8 +333,8 @@ one click in the GUI. That also works while recording:
 * "Efficient" saving re-encodes with a slow software encoder (H.265 by default) at
   constant quality, at the lowest priority and on a small part of the processor: one
   core of eight or, with two L3 caches, the part that games do not prefer. With a size
-  limit it searches for the best quality that fits. It may take 5 times as long as the
-  clip (High), 3 times (Medium) or once (Low); if it would take longer, the encoder gets
+  limit it searches for the best quality that fits. It may take 6 times as long as the
+  clip (High), 2.5 times (Medium) or 1.5 times (Low); if it would take longer, the encoder gets
   a faster preset. `save_effort` is the preset to begin with, and `save_passes` lifts
   the time limit. Clips always keep the monitor's resolution. If a game changes that, a
   clip from before and after becomes two files, one for each size.
