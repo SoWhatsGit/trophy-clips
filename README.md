@@ -24,21 +24,21 @@ your `Videos/Clips` folder. That is all there is to it.
 ### Why is it using so much memory?
 
 Because the last minute has to be somewhere, and Trophy keeps it in memory (RAM) instead of writing to your
-drive all day. **Normally that is about half a gigabyte**, and it does not grow while you play: the
-oldest second goes as a new one comes in.
+drive all day. **On a normal screen (1080p, 60 fps) that is about 0.6 GB**, and 1.8 GB at 1440p and 120 fps. The recording itself never takes
+more than an eighth of your computer's memory. It does not grow while you play: the oldest second goes as a new one comes in.
 
 ![Memory that Trophy takes while recording, on a computer with 16 GB](data/how/memory.svg)
 
-So if you see a screenshot of Trophy with 10 GB or more, that person asked for it. Three things make it take more:
+So if you see a screenshot of Trophy with 10 GB or more, that person asked for it. This decides how much it takes:
 
-* **A longer clip.** Each minute you want to go back takes about 300 MB.
+* **A longer clip.** Each minute you want to go back takes about 0.4 GB at 1080p and 60 fps.
 * **Saving.** After you press the button, Trophy makes the clip small, which takes 1 to 3 GB on top for a few
   minutes. If you save several clips in a row, the later ones wait for their turn, in memory while
   there is room and otherwise on your drive. When they are done, all of that is given back.
-* **"Recording memory" in the settings.** It is on "Automatic". Setting it to thousands of MB makes a nearly
-  perfect recording, for people who edit videos and have memory to spare. It does *not* make files smaller.
+* **"Recording memory" in the settings.** On "Automatic" the recording looks almost lossless, but never takes more than
+  an eighth of your computer's memory. A smaller number takes less of it, and fast scenes look a little less good.
 
-Want it to take less? Leave "Recording memory" on Automatic, choose a shorter clip, and "Instant" for saving.
+Want it to take less? Choose a shorter clip, a smaller "Recording memory", or "Instant" for saving.
 
 ### What if the power goes off?
 
@@ -89,7 +89,7 @@ a clip smaller afterwards, so everything has to be recorded in poor quality from
 | the smallest files | Codec: AV1, Quality: Low |
 | clips to be ready at once | Saving: Instant |
 | it to run well on an old computer | Clip length: 30 seconds, Frame rate: 30, Saving: Instant |
-| the very best, and I have 32 GB or more | Quality: High, Recording memory: 4096 MB |
+| the very best | Quality: High, Codec: AV1 if your editor opens it |
 
 ### Every setting, one by one
 
@@ -98,7 +98,7 @@ a clip smaller afterwards, so everything has to be recorded in poor quality from
 | **Clip length** | How far back a clip goes. Longer takes more memory. | 60 seconds |
 | **Frame rate** | How smooth the video is. 60 is what most videos have; 120 looks smooth in slow motion, and makes larger files. | 60 |
 | **Lighter** | Only there if your graphics card cannot record. Takes less of your processor, for a slightly softer image. | off |
-| **Recording memory** | How much memory the last minute may take. More is a better recording, not a smaller file. | Automatic |
+| **Recording memory** | How much memory the last minute may take. More is a better recording, not a smaller file. | Automatic: almost lossless, up to an eighth of your memory. A number can only make that less |
 | **Waiting clips** | How much memory clips may take that you saved and that are not done yet. The rest of them waits on your drive. Clips look the same either way. | Automatic: an eighth of your memory |
 | **Keep files under** | No clip gets larger than this. The longer the clip, the worse it looks at the same size. | No limit |
 | **Saving** | *Efficient*: takes a few minutes in the background, and gives small files that look good. *Instant*: done in a second, but the files are larger. [More about that](#instant-or-efficient) | Efficient |
@@ -108,7 +108,7 @@ a clip smaller afterwards, so everything has to be recorded in poor quality from
 | **File names** | What clips are called: the game, the date and the time. | game, date, time |
 | **Subfolders** | Puts the clips of each game in a folder of their own. | one per game |
 | **Save with** | The keys that save a clip. | Alt+F10 |
-| **Play a sound when a clip is saved** | Two rising notes: you have the clip. Two falling ones: that did not work, for example because the drive is full. So you know without leaving the game. | on |
+| **Play a sound when a clip is saved** | Two rising notes: you have the clip. The same, but out of tune: you have it, but so many clips are waiting that it was recorded with a little less quality, to save room. Two falling ones: that did not work, for example because the drive is full. So you know without leaving the game. | on |
 | **Start recording when I log in** | Trophy starts with your computer, so that you cannot forget it. | off |
 | **Audio tracks** | Keeps the game, your microphone and other programs apart, so that you can turn down a friend or a song later, in an editor. | mix, game, mic |
 
@@ -208,7 +208,7 @@ desktop cannot give programs shortcuts, bind a key to `trophy-clips save --no-wa
 separate program and keeps going without it. Should the recorder fail, it is started
 again, and the tray icon gets a yellow dot until you look at the window.
 
-If something is wrong, "Save report" in the tray icon's menu makes one `.log` file in your
+If something is wrong, the button "Share log" makes one `.log` file in your
 Documents folder, to be sent to whoever helps you. It has the computer and its drivers, what went
 wrong, every clip with its place in the queue, memory and load over time, the settings, and Trophy's
 diary: what all its programs did, over restarts and crashes. Nothing is sent by itself. Your
@@ -231,8 +231,9 @@ next frame, and the sound goes on without a break. Put them end to end in an
 editor and there is no seam. (Not with `discard = 0`, which keeps what was saved
 in the buffer, so that clips overlap.)
 
-Clips are saved one at a time, and up to 16 can wait for their turn, or 8 if your drive is almost full. Another one
-is refused until there is room. Until a clip is done, what was recorded of it is also in a file in `~/.cache/trophy-clips` or
+Clips are saved one at a time, and up to 16 can wait for their turn. If they take more than a quarter of your free space,
+the next ones are recorded with 70% or 50% of the bitrate until there is room again, and have a sound of their own. A clip is only refused
+if neither the drive nor the memory has room for it. Until a clip is done, what was recorded of it is also in a file in `~/.cache/trophy-clips` or
 `%LOCALAPPDATA%\trophy-clips` (or next to the clips, if there is more room), and `queue_mb` says how much of that stays in
 memory as well. If Trophy or the computer ends before, the clip is finished the next time.
 
@@ -320,8 +321,9 @@ one click in the GUI. That also works while recording:
 [HOW-IT-WORKS.md](HOW-IT-WORKS.md) shows every step in charts, for everybody. In short:
 
 * Recording uses a high bitrate and a cheap encoder, because it only costs RAM.
-  Give it more with `max_mb` ("Recording memory" in the settings): "Efficient" clips then
-  start from an almost lossless copy. The size of the files does not depend on it.
+  For "Efficient" clips it is almost lossless: 200 Mbit/s at 1440p and 120 fps, 56 at 1080p and 60, or
+  what fits into an eighth of the memory, or into less, if `max_mb` ("Recording memory" in the settings) says so.
+  Without a GPU that can record, it is `bitrate`. The size of the files does not depend on it.
 * Without a GPU that can record, the processor does (x264). `light = 1` ("Lighter" in the
   settings, which show it only then) takes less of it, for an image a little less sharp.
 * "Efficient" saving re-encodes with a slow software encoder (H.265 by default) at

@@ -2,7 +2,7 @@
 /* What Trophy did, with times, for whoever has to find out later why something went
  * wrong. Most people who use Trophy cannot tell, so it notes by itself what one would ask
  * them. All its programs write to the same file, `diary.log`, over restarts, and
- * "Save report" sends it along. Everything from cb_log goes there down to CB_NOTE, which
+ * "Share log" sends it along. Everything from cb_log goes there down to CB_NOTE, which
  * is only for the diary. Never put into it what a window that is no game is called. */
 #ifndef CB_DIARY_H
 #define CB_DIARY_H

@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QKeySequenceEdit>
 #include <QLabel>
@@ -17,6 +18,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -133,6 +135,12 @@ class TestGui : public QObject
 {
     Q_OBJECT
     QTemporaryDir m_dir;
+    QString m_opened;
+public slots:
+    void opened(const QUrl &url)
+    {
+        m_opened = url.toLocalFile();
+    }
 private slots:
     void initTestCase()
     {
@@ -144,6 +152,7 @@ private slots:
         qputenv("XDG_STATE_HOME", m_dir.path().toUtf8());
         qputenv("XDG_CACHE_HOME", m_dir.path().toUtf8()); // or the user's own clips would be finished
         qputenv("TROPHY_SOCKET", (m_dir.path() + "/none.sock").toUtf8());
+        qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/none"); // or somebody's file manager would open
 #endif
         qputenv("PIPEWIRE_REMOTE", "none"); // do not look at the real desktop
     }
@@ -157,7 +166,7 @@ private slots:
         auto *memory = d.findChild<QSpinBox *>("memory");
         auto *plenty = d.findChild<QLabel *>("plenty");
         QCOMPARE(memory->text(), "Automatic");
-        QVERIFY(plenty->text().startsWith("Recording takes up to about ") && !plenty->text().contains("lossless"));
+        QVERIFY(plenty->text().startsWith("Recording takes up to about ") && plenty->text().contains("almost lossless"));
         QVERIFY(!plenty->text().contains("a lot"));
         auto *queue = d.findChild<QSpinBox *>("queue");
         QCOMPARE(queue->text(), "Automatic");
@@ -522,6 +531,23 @@ private slots:
         QTest::keyClicks(seconds, "12");
         QTest::keyClick(seconds, Qt::Key_Return);
         QCOMPARE(seconds->value(), 12);
+
+        auto *log = w.findChild<QPushButton *>("shareLog");
+        QVERIFY(log->isVisible());
+#ifndef Q_OS_WIN // where the folder cannot be another one
+        QFile dirs(m_dir.path() + "/user-dirs.dirs");
+        QVERIFY(dirs.open(QIODevice::WriteOnly));
+        dirs.write(("XDG_DOCUMENTS_DIR=\"" + m_dir.path() + "/Papers\"\n").toUtf8());
+        dirs.close();
+        QCOMPARE(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation), m_dir.path() + "/Papers");
+        QDesktopServices::setUrlHandler("file", this, "opened");
+        click(log);
+        QTRY_COMPARE(m_opened, m_dir.path() + "/Papers");
+        QDesktopServices::unsetUrlHandler("file");
+        QCOMPARE(QDir(m_opened).entryList({ "*.log" }).size(), 1);
+        QVERIFY(w.findChild<QLabel *>("message")->text().contains("Nothing was sent"));
+        shot(&w, "log");
+#endif
     }
 
     // A clip saved with the shortcut cannot be written, and later it can.

@@ -8,7 +8,6 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QCoreApplication>
-#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -210,6 +209,13 @@ Window::Window()
     last->addWidget(m_share);
     box->addLayout(last);
     box->addStretch(1);
+    auto *log = new QPushButton(tr("Share log"));
+    log->setObjectName("shareLog");
+    log->setToolTip(tr("Something is wrong? This makes a file for whoever helps you, in your Documents folder. Nothing is sent."));
+    auto *bottom = new QHBoxLayout;
+    bottom->addWidget(log);
+    bottom->addStretch(1);
+    box->addLayout(bottom);
     setCentralWidget(w);
     resize(480, 230);
 
@@ -217,10 +223,11 @@ Window::Window()
     connect(m_save, &QPushButton::clicked, this, &Window::save);
     connect(m_toggle, &QPushButton::clicked, this, &Window::startOrStop);
     connect(settings, &QPushButton::clicked, this, &Window::openSettings);
+    connect(log, &QPushButton::clicked, this, &Window::report);
     connect(m_share, &QPushButton::clicked, this, &Window::openShare);
     connect(m_show, &QPushButton::clicked, this, [this]
     {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(m_clip).path()));
+        showInFolder(m_clip);
     });
 
     // The icon never shows pop-ups: nothing may cover the screen.
@@ -232,7 +239,7 @@ Window::Window()
     if (!shareProgram().isEmpty())
         menu->addAction(tr("Trim and share…"), this, &Window::openShare);
     menu->addAction(tr("Settings…"), this, &Window::openSettings);
-    menu->addAction(tr("Save report"), this, &Window::report)->setObjectName("report");
+    menu->addAction(tr("Share log"), this, &Window::report)->setObjectName("report");
     menu->addAction(tr("Quit"), this, &Window::quit);
     m_tray.setContextMenu(menu);
     connect(&m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r)
@@ -326,6 +333,12 @@ void Window::say(const QString &text, bool file)
 {
     m_message->setText(text);
     m_show->setVisible(file);
+    // A long one would be cut off: the window grows for it.
+    QWidget *w = centralWidget();
+    w->layout()->activate();
+    const int more = w->layout()->totalHeightForWidth(w->width()) - w->height();
+    if (more > 0 && !isMaximized() && !isFullScreen())
+        resize(width(), height() + more);
 }
 
 // The recorder's log ends with the reason if it gave up.
@@ -583,17 +596,17 @@ void Window::report()
     reveal();
     if (path.isEmpty())
     {
-        say(tr("The report could not be saved: %1").arg(why));
+        say(tr("The log could not be saved: %1").arg(why));
         return;
     }
     LOGN("a report was saved");
     auto *file = new QMimeData; // to be pasted into a chat
     file->setUrls({ QUrl::fromLocalFile(path) });
     QGuiApplication::clipboard()->setMimeData(file);
-    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).path()));
-    say(tr("The report is %1 in the folder that just opened. Send it to whoever helps you: drag it "
-           "into the chat, or paste it there. It tells about your computer, your settings and what "
-           "Trophy did, such as which clips it saved, but not your name.")
+    showInFolder(path);
+    say(tr("Your log is %1, in the folder that just opened. Nothing was sent: drag it into a chat with whoever helps you, "
+           "or paste it there. It tells about your computer, your settings and what Trophy did, with the names of games "
+           "and clips, but not yours.")
             .arg(QFileInfo(path).fileName()));
 }
 

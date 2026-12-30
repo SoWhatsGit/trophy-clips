@@ -31,6 +31,7 @@ QString recorderProgram(); // TROPHY_RECORDER, for tests, is another one
 // What somebody who helps needs to know, without names. window: what it shows; recorder: what
 // that tells of itself
 QString problemReport(const QString &window = QString(), const QString &recorder = QString());
+void showInFolder(const QString &file);
 QString saveReport(const QString &text, const QString &dir, QString *error); // the file's path, or empty
 QString withoutNames(QString text, const QString &home, const QString &user);
 QString shareProgram(); // empty: not installed

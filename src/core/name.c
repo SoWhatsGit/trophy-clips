@@ -256,6 +256,18 @@ void cb_focus_set(cb_focus *f, const cb_pool *games, const char *const *names, i
         cb_name_clean(f->app, f->game, sizeof f->game);
 }
 
+void cb_focus_tell(cb_focus *told, const cb_focus *f)
+{
+    if (!strcmp(told->app, f->app) && !*told->game == !*f->game)
+        return;
+    /* Not the title: what fills the screen may be a film. */
+    if (*f->game)
+        LOGN("in front now: a game, %s", f->app);
+    else
+        LOGN("in front now: no game any more");
+    *told = *f;
+}
+
 bool cb_focus_linger(cb_focus *f, const cb_focus *last, int64_t ago, int seconds)
 {
     if (*f->game || !*last->game || ago > LINGER * CB_NS || ago >= seconds * CB_NS)

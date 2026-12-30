@@ -35,5 +35,7 @@ void cb_focus_set(cb_focus *f, const cb_pool *games, const char *const *names, i
 /* Who tabs out right before saving still wants the game's name. If f is no game, takes the
  * last one, left `ago` ns ago, unless that is too long or not in a clip of so many seconds. */
 bool cb_focus_linger(cb_focus *f, const cb_focus *last, int64_t ago, int seconds);
+/* Writes into the diary that another game is in front than in `told`, or none any more. */
+void cb_focus_tell(cb_focus *told, const cb_focus *f);
 
 #endif

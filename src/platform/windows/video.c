@@ -39,6 +39,7 @@ struct cb_win_video
     char err[256];
     AVFrame *frame;
     int64_t due; /* do not take another picture before this */
+    int64_t lost, look_at, memory_told;
 
     ID3D11Device *dev;
     ID3D11DeviceContext *ctx;
@@ -219,6 +220,44 @@ static void tell_gpu(cb_win_video *v, IDXGIAdapter1 *a)
     v->told = true;
 }
 
+/* What the encoder gets is drawn on the graphics card, and a game that keeps it busy may let that wait for long. It is
+ * very little work, so it may go first. */
+static void ask_priority(cb_win_video *v)
+{
+    IDXGIDevice *d = NULL;
+    HRESULT r = ID3D11Device_QueryInterface(v->dev, &IID_IDXGIDevice, (void **)&d);
+    if (SUCCEEDED(r))
+        r = IDXGIDevice_SetGPUThreadPriority(d, 7); /* the highest that is relative to other programs */
+    LOGN("asked to go first on the graphics card: %s (0x%08lx)", SUCCEEDED(r) ? "granted" : "refused", r);
+    RELEASE(d);
+}
+
+/* For the log, when frames were lost: does Windows have to move things out of the graphics card's memory? */
+static void tell_card_memory(cb_win_video *v)
+{
+    if (!v->dev || cb_now_ns() < v->look_at)
+        return;
+    v->look_at = cb_now_ns() + CB_NS;
+    cb_status s;
+    cb_recorder_status(v->rec, &s);
+    if (s.dropped == v->lost || (v->memory_told && cb_now_ns() - v->memory_told < 10 * CB_NS))
+        return;
+    v->lost = s.dropped;
+    v->memory_told = cb_now_ns();
+    IDXGIDevice *d = NULL;
+    IDXGIAdapter *a = NULL;
+    IDXGIAdapter3 *a3 = NULL;
+    DXGI_QUERY_VIDEO_MEMORY_INFO m;
+    if (SUCCEEDED(ID3D11Device_QueryInterface(v->dev, &IID_IDXGIDevice, (void **)&d)) && SUCCEEDED(IDXGIDevice_GetAdapter(d, &a)) &&
+        SUCCEEDED(IDXGIAdapter_QueryInterface(a, &IID_IDXGIAdapter3, (void **)&a3)) &&
+        SUCCEEDED(IDXGIAdapter3_QueryVideoMemoryInfo(a3, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &m)))
+        LOGN("frames were lost; of the graphics card's memory Trophy uses %.2f GB, and Windows would give it %.2f",
+             (double)m.CurrentUsage / 1e9, (double)m.Budget / 1e9);
+    RELEASE(a3);
+    RELEASE(a);
+    RELEASE(d);
+}
+
 static HRESULT dup_open(cb_win_video *v)
 {
     IDXGIAdapter1 *adapter = NULL;
@@ -244,6 +283,8 @@ static HRESULT dup_open(cb_win_video *v)
                               video ? D3D11_CREATE_DEVICE_VIDEO_SUPPORT : 0, NULL, 0, D3D11_SDK_VERSION, &v->dev, NULL, &v->ctx);
         if (FAILED(r) && video)
             r = S_OK;
+        if (v->dev)
+            ask_priority(v);
     }
     if (SUCCEEDED(r) && !dup_open_hdr(v, output))
         r = IDXGIOutput1_DuplicateOutput(output, (IUnknown *)v->dev, &v->dup);
@@ -515,6 +556,7 @@ static void *video_thread(void *arg)
                 cb_recorder_fail(v->rec, "screen capture ended");
             continue;
         }
+        tell_card_memory(v);
         r = v->dup ? dup_next(v) : dup_open(v);
         if (SUCCEEDED(r))
             continue;

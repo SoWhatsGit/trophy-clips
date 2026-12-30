@@ -388,7 +388,7 @@ QString problemReport(const QString &window, const QString &recorder)
 QString saveReport(const QString &text, const QString &dir, QString *error)
 {
     QDir().mkpath(dir);
-    QFile f(dir + "/Trophy-report-" + QDateTime::currentDateTime().toString("yyyy-MM-dd-HHmmss") + ".log");
+    QFile f(dir + "/Trophy-log-" + QDateTime::currentDateTime().toString("yyyy-MM-dd-HHmmss") + ".log");
 #ifdef Q_OS_WIN
     const auto how = QIODevice::WriteOnly | QIODevice::Text; // for the simplest editor
 #else

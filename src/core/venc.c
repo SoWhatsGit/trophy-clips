@@ -345,8 +345,12 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     x->gop_size = cfg->fps * cfg->keyint;
     x->max_b_frames = 0;
     int kbps = cb_config_video_kbps(cfg);
-    if (cfg->max_mb) /* all that memory would be a waste */
-        kbps = FFMIN(kbps, FFMAX(cb_config_plenty_kbps(w, h, cfg->fps), 20000));
+    if (cb_config_ring_mb(cfg)) /* all that memory would be a waste */
+        kbps = FFMIN(kbps, cb_config_plenty_kbps(w, h, cfg->fps));
+    if (!cfg->max_mb && !strcmp(c->family, "software")) /* there every bit takes time from the game */
+        kbps = FFMIN(kbps, cfg->bitrate_kbps);
+    if (cfg->percent)
+        kbps = kbps * cfg->percent / 100;
     x->bit_rate = kbps * 1000LL;
     if (strcmp(c->name, "libsvtav1"))
     { /* which only takes a maximum in CRF mode */
@@ -439,9 +443,9 @@ static int try_with_less(cb_venc *v, const cb_config *cfg, const candidate *c, i
     LOGN("%s does not work here: %s", c->name, av_err2str(r));
     reset(v);
     cb_config less = *cfg;
-    less.max_mb = 0;
+    less.max_mb = less.auto_mb = 0;
     less.bitrate_kbps = 100000;
-    if (!cfg->max_mb || r == AVERROR_ENCODER_NOT_FOUND || cb_config_video_kbps(cfg) <= 100000)
+    if (!cb_config_ring_mb(cfg) || r == AVERROR_ENCODER_NOT_FOUND || cb_config_video_kbps(cfg) <= 100000)
         return r;
     if ((r = try_open(v, &less, c, w, h, dev)) < 0)
         reset(v);
@@ -493,13 +497,66 @@ static int compare(const AVFrame *want, const AVFrame *got)
 
 /* Encodes the first frame and looks at what came out. A driver may take a texture and record something else, and no
  * error would tell. The encoder is used up after this. */
+/* Whether there is nothing to see in it, as on a screen that is still black: nearly everything passes for that. */
+static bool plain(const AVFrame *f)
+{
+    int least = 255, most = 0;
+    for (int i = 0; i < GRID * GRID; i++)
+    {
+        int s = sample(f, 0, (int)((i % GRID + .5) * f->width / GRID) & ~1, (int)((i / GRID + .5) * f->height / GRID) & ~1);
+        least = FFMIN(least, s);
+        most = FFMAX(most, s);
+    }
+    return most - least < 32;
+}
+
+/* Brightness rises to the right, one colour downwards, the other the other way. */
+static AVFrame *test_card(const AVFrame *like)
+{
+    AVFrame *f = av_frame_alloc();
+    if (!f)
+        return NULL;
+    f->format = AV_PIX_FMT_NV12;
+    f->width = like->width;
+    f->height = like->height;
+    if (av_frame_get_buffer(f, 0) < 0 || av_frame_copy_props(f, like) < 0)
+    {
+        av_frame_free(&f);
+        return NULL;
+    }
+    for (int y = 0; y < f->height; y++)
+        for (int x = 0; x < f->width; x++)
+            f->data[0][y * f->linesize[0] + x] = (uint8_t)(16 + 219 * x / f->width);
+    for (int y = 0; y < f->height / 2; y++)
+        for (int x = 0; x < f->width / 2; x++)
+        {
+            uint8_t *c = f->data[1] + y * f->linesize[1] + 2 * x;
+            c[0] = (uint8_t)(64 + 256 * y / f->height);
+            c[1] = (uint8_t)(192 - 256 * y / f->height);
+        }
+    return f;
+}
+
 static int prove(cb_venc *v)
 {
     const AVCodec *codec = avcodec_find_decoder(v->ctx->codec_id);
     AVCodecContext *d = codec ? avcodec_alloc_context3(codec) : NULL;
     AVCodecParameters *par = avcodec_parameters_alloc();
-    AVFrame *want = NULL, *f = av_frame_clone(v->like), *got = av_frame_alloc();
+    AVFrame *want = NULL, *was = NULL, *f = av_frame_clone(v->like), *got = av_frame_alloc();
     int r = d && par && f && got ? download(v->like, &want) : AVERROR(ENOMEM);
+    if (r >= 0 && plain(want))
+    {
+        AVFrame *card = test_card(want);
+        int e = card ? av_hwframe_transfer_data(f, card, 0) : AVERROR(ENOMEM);
+        LOGN("the first frame has nothing to compare; %s", e < 0 ? av_err2str(e) : "taking a test card");
+        if (e >= 0)
+        {
+            was = want;
+            want = card;
+        }
+        else
+            av_frame_free(&card);
+    }
     if (r >= 0)
         r = avcodec_parameters_from_context(par, v->ctx);
     if (r >= 0)
@@ -533,6 +590,13 @@ static int prove(cb_venc *v)
         r = avcodec_receive_frame(d, got);
     if (r >= 0)
         r = compare(want, got);
+    if (was) /* it will be recorded */
+    {
+        int e = av_hwframe_transfer_data(f, was, 0);
+        if (e < 0)
+            LOGN("the first frame could not be put back: %s", av_err2str(e));
+    }
+    av_frame_free(&was);
     av_frame_free(&want);
     av_frame_free(&got);
     av_frame_free(&f);
@@ -703,6 +767,14 @@ const AVCodecContext *cb_venc_ctx(const cb_venc *v)
 bool cb_venc_direct(const cb_venc *v)
 {
     return v->direct;
+}
+
+int cb_venc_like(const cb_venc *v, AVFrame *out)
+{
+    out->width = v->opened_w;
+    out->height = v->opened_h;
+    out->format = v->direct ? v->ctx->pix_fmt : v->fed;
+    return !v->direct || (out->hw_frames_ctx = av_buffer_ref(v->ctx->hw_frames_ctx)) ? 0 : AVERROR(ENOMEM);
 }
 
 bool cb_venc_fits(const cb_venc *v, const AVFrame *in)

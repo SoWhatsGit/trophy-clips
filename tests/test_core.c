@@ -466,6 +466,23 @@ static void test_bitrate(void)
     c.max_mb = 2000;
     strcpy(c.save_codec, "copy");
     CHECK(cb_config_video_kbps(&c) == c.bitrate_kbps);
+
+    /* Nothing set: what looks almost lossless, or fits into an eighth of the memory. */
+    CHECK(abs(cb_config_plenty_kbps(2560, 1440, 120) - 200000) < 1000 && cb_config_plenty_kbps(3840, 2160, 60) > 220000);
+    CHECK(cb_config_plenty_kbps(1280, 720, 30) == 40000 && cb_config_plenty_kbps(7680, 4320, 120) == 400000);
+    c.max_mb = 0;
+    cb_config_auto_memory(&c, 8LL << 30);
+    CHECK(cb_config_ring_mb(&c) == 0 && cb_config_video_kbps(&c) == c.bitrate_kbps); /* not for instant clips */
+    strcpy(c.save_codec, "hevc");
+    CHECK(cb_config_ring_mb(&c) == 1024 && cb_config_max_bytes(&c) == (size_t)1 << 30);
+    CHECK(cb_config_video_kbps(&c) > 60000 && cb_config_video_kbps(&c) < 80000);
+    cb_config_auto_memory(&c, 64LL << 30);
+    CHECK(cb_config_ring_mb(&c) == 8192 && cb_config_video_kbps(&c) > 200000);
+    c.max_mb = 100000; /* a number only makes it less */
+    CHECK(cb_config_ring_mb(&c) == 8192);
+    c.max_mb = 2000;
+    CHECK(cb_config_ring_mb(&c) == 2000);
+    strcpy(c.save_codec, "copy");
     c.save_mb = 100;
     CHECK(cb_config_video_kbps(&c) < 9000);
 }

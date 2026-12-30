@@ -21,6 +21,8 @@ const AVCodecContext *cb_venc_ctx(const cb_venc *v);
 bool cb_venc_direct(const cb_venc *v); /* it reads frames in the graphics card's memory */
 /* Whether frames like this one are what it was opened for. */
 bool cb_venc_fits(const cb_venc *v, const AVFrame *in);
+/* Such a frame, but empty: for opening another. */
+int cb_venc_like(const cb_venc *v, AVFrame *out);
 
 /* Turns a captured frame into one the encoder takes. The result does not
  * refer to the input's memory, unless that is on the graphics card. Frames of another size are scaled to the one

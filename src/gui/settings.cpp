@@ -531,7 +531,8 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     m_memory = number("memory", 0, 1 << 17, 256, m_cfg.max_mb, tr(" MB"));
     m_memory->setSpecialValueText(tr("Automatic"));
     m_memory->setToolTip(tr("How much the recording may take in memory while it waits to be saved. "
-                            "Automatic is right for nearly everybody.\n"
+                            "Automatic is right for nearly everybody: almost lossless, but no more than "
+                            "an eighth of your computer's memory. A number can only make that less.\n"
                             "More does not make the files larger or smaller: \"Efficient\" clips are "
                             "made from a better recording then, which shows most in fast scenes."));
     m_queue = number("queue", 0, 1 << 17, 256, m_cfg.queue_mb, tr(" MB"));
@@ -551,22 +552,25 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
         c.max_mb = m_memory->value();
         qstrncpy(c.save_codec, "hevc", sizeof c.save_codec);
         cb_config_resolve(&c, err, sizeof err);
+        cb_load l;
+        cb_load_now(&l);
+        cb_config_auto_memory(&c, l.total);
         const QScreen *s = QGuiApplication::primaryScreen();
         const QSize px = s ? s->size() * s->devicePixelRatio() : QSize(1920, 1080);
         const int enough = cb_config_plenty_kbps(px.width(), px.height(), c.fps);
         // What it takes comes first: people see it in their system, and wonder.
-        const int most = cb_config_memory_mb(&c, c.max_mb ? qMin(cb_config_video_kbps(&c), qMax(enough, 20000)) : cb_config_video_kbps(&c));
-        cb_load l;
-        cb_load_now(&l);
+        const int most = cb_config_memory_mb(&c, qMin(cb_config_video_kbps(&c), enough));
         c.queue_mb = m_queue->value();
         const int queue = cb_config_queue_mb(&c, l.total);
         QString text = tr("Recording takes up to about %1. Clips that are being saved or wait take up to %2 more; the rest of them waits on your drive.")
                            .arg(amount(most), amount(queue));
         if (m_how->currentData() != "copy")
             text += " " + tr("Compressing a clip needs another 1 to 3 GB until it is done.");
+        if (m_how->currentData() != "copy" && c.max_mb > c.auto_mb)
+            text += " " + tr("It is never more than an eighth of this computer's memory, which is %1.").arg(amount(c.auto_mb));
         if (l.total > 0 && (double(most) + queue) * (1 << 20) > double(l.total) / 2)
             text += " " + tr("<b>That is a lot for this computer, which has %1.</b>").arg(tr("%1 GB").arg(qRound(double(l.total) / (1 << 30))));
-        if (m_how->currentData() != "copy" && m_memory->value())
+        if (m_how->currentData() != "copy")
             text += " " + (cb_config_video_kbps(&c) >= enough ? tr("The recording is almost lossless.")
                                                               : tr("The recording is almost lossless from %1 on, which few need.")
                                                                     .arg(amount((cb_config_memory_mb(&c, enough) + 99) / 100 * 100)));

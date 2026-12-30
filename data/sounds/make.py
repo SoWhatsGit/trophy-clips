@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Trophy's sounds: two notes on a marimba, up when a clip is saved, down when that failed.
+"""Trophy's sounds: two notes on a marimba, up when a clip is saved, down when that failed. Up, but out of tune,
+when a clip is saved that was recorded with less quality, as too many were waiting.
 
     python3 data/sounds/make.py [FluidR3_GM.sf2]
 
@@ -17,8 +18,9 @@ import wave
 FONT = sys.argv[1] if len(sys.argv) > 1 else "/usr/share/soundfonts/FluidR3_GM.sf2"
 RATE, SECONDS, FADE, PEAK_DB = 48000, 0.65, 0.2, -12
 MARIMBA = 12  # counted from 0
-SOUNDS = {  # for each note its start in ms, key and velocity
+SOUNDS = {  # for each note its start in ms, key and velocity, and how many hundredths of a semitone it is off
     "saved": [(0, 72, 95), (95, 79, 100)],  # C5, G5
+    "leaner": [(0, 72, 95), (95, 79, 80, -45), (95, 79, 80, 12)],  # the second one beats
     "failed": [(0, 67, 95), (130, 63, 95)],  # G4, E flat 4
 }
 
@@ -33,9 +35,12 @@ def number(n):
 def midi(notes):
     """One tick is a millisecond."""
     end = round(SECONDS * 1000)
-    events = [(0, bytes([0xB0, 91, 0])), (0, bytes([0xB0, 93, 0])), (0, bytes([0xC0, MARIMBA]))]
-    for at, key, velocity in notes:
-        events += [(at + 20, bytes([0x90, key, velocity])), (end - 60, bytes([0x80, key, 0]))]
+    events = []
+    for channel, (at, key, velocity, *off) in enumerate(notes):  # each has its own, for the bend
+        bend = 8192 + round((off[0] if off else 0) / 200 * 8192)
+        events += [(0, bytes([0xB0 | channel, 91, 0])), (0, bytes([0xB0 | channel, 93, 0])), (0, bytes([0xC0 | channel, MARIMBA])),
+                   (0, bytes([0xE0 | channel, bend & 127, bend >> 7]))]
+        events += [(at + 20, bytes([0x90 | channel, key, velocity])), (end - 60, bytes([0x80 | channel, key, 0]))]
     events.sort(key=lambda e: e[0])
     track, now = b"\0\xff\x51\x03" + (1000000).to_bytes(3, "big"), 0
     for at, message in events:

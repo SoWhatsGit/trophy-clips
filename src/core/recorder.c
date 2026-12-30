@@ -40,7 +40,6 @@ typedef struct
 #define JOBS 48             /* more than can be waiting, with those from before */
 #define MOST_FOUND 64       /* another program may be at work on some */
 #define MOST_WAITING 16     /* with the one being saved, but not counting those from before */
-#define MOST_IN_MEMORY 8    /* so many without asking whether there is room for them on the drive */
 #define SOON_NS (3 * CB_NS) /* a clip that is done by then is not written to the drive first */
 
 typedef struct
@@ -56,6 +55,7 @@ typedef struct
     cb_park *park;    /* there it is */
     bool let_go;      /* and only there */
     bool plain;       /* save it as it was recorded */
+    int percent;      /* of the usual bitrate */
     bool before;      /* from before Trophy ended, and did not finish it */
 } save_job;
 
@@ -99,17 +99,22 @@ struct cb_recorder
     int64_t unwaited_told;
     bool stop;
     cb_venc *next_venc; /* takes over with the first frame in the queue that is `fresh` */
+    cb_venc *standby;   /* is to be that with the next frame, and to begin with a cut */
     cb_cond taken_over;
     bool cut_wanted;  /* the next frame shall be one a clip can start with */
+    bool cut_waits;   /* or the first one of next_venc */
+    bool stood_in;    /* the standby has taken over */
     int64_t cut_slot; /* and this one was */
     cb_cond cut_made;
 
+    cb_mutex opening;   /* one encoder at a time */
+    atomic_int percent; /* of the bitrate, now; written by the thread that saves */
     atomic_bool failed;
     atomic_llong frames, repeated, dropped;
     atomic_int slowest; /* ms */
 };
 
-atomic_int cb_recorder_hold_ms;
+atomic_int cb_recorder_hold_ms, cb_recorder_percent;
 
 cb_recorder *cb_recorder_new(const cb_config *cfg)
 {
@@ -130,6 +135,8 @@ cb_recorder *cb_recorder_new(const cb_config *cfg)
     cb_load_now(&l);
     r->queue_bytes = (int64_t)cb_config_queue_mb(cfg, l.total) << 20;
     cb_mutex_init(&r->lock);
+    cb_mutex_init(&r->opening);
+    r->percent = 100;
     cb_cond_init(&r->wake);
     cb_cond_init(&r->cut_made);
     cb_cond_init(&r->taken_over);
@@ -176,6 +183,7 @@ void cb_recorder_close(cb_recorder *r)
     r->q_n = 0;
     cb_venc_free(&r->venc);
     cb_venc_free(&r->next_venc);
+    cb_venc_free(&r->standby);
     cb_ring_free(&r->ring);
     /* Waiting clips are on the drive, or soon will be. That is enough now. */
     cb_lock(&r->job_lock);
@@ -202,6 +210,7 @@ void cb_recorder_free(cb_recorder **pr)
     cb_cond_destroy(&r->job_wake);
     cb_cond_destroy(&r->park_wake);
     cb_mutex_destroy(&r->lock);
+    cb_mutex_destroy(&r->opening);
     cb_cond_destroy(&r->wake);
     cb_cond_destroy(&r->cut_made);
     cb_cond_destroy(&r->taken_over);
@@ -245,7 +254,17 @@ static int encode(cb_recorder *r, AVFrame *f, int64_t slot)
     return e;
 }
 
-/* The screen has another size now, and the encoder for that is ready. */
+static cb_venc *open_encoder(cb_recorder *r, const AVFrame *like, int percent)
+{
+    cb_config c = *r->cfg;
+    c.percent = percent;
+    cb_lock(&r->opening);
+    cb_venc *v = cb_venc_open(&c, like);
+    cb_unlock(&r->opening);
+    return v;
+}
+
+/* The screen has another size now, or the bitrate is to be another, and the encoder for that is ready. */
 static int take_over(cb_recorder *r)
 {
     int e = cb_venc_encode(r->venc, NULL, 0, false, r->ring);
@@ -253,23 +272,57 @@ static int take_over(cb_recorder *r)
     cb_venc *old = r->venc;
     r->venc = r->next_venc;
     r->next_venc = NULL;
+    if (r->cut_waits)
+    {
+        r->cut_waits = false;
+        r->cut_wanted = r->stood_in = true;
+    }
     cb_signal(&r->taken_over);
     cb_unlock(&r->lock);
     cb_venc_free(&old);
     return e;
 }
 
-/* Frames left out, and what took so long: the work before, or waking up from `waited` on.
- * Once in ten seconds is enough for the log of a computer that never keeps up. */
-static void fell_behind(cb_recorder *r, int n, int64_t work, int64_t waited, int64_t *told)
+/* What the encoding thread left out since the log told of it. */
+typedef struct
+{
+    int n, spared; /* moments that were left out, and frames that would only have repeated the one before */
+    int64_t work, asleep, told;
+    bool hurry;
+} behind;
+
+/* Frames left out, and what took so long: the work before, or waking up from `waited` on. */
+static void fell_behind(cb_recorder *r, behind *b, int n, int64_t work, int64_t waited)
+{
+    r->dropped += n;
+    b->n += n;
+    b->work = FFMAX(b->work, work);
+    b->asleep = FFMAX(b->asleep, cb_now_ns() - waited);
+}
+
+/* Once in ten seconds is enough for the log of a computer that never keeps up. */
+static void tell_behind(behind *b, bool at_once)
 {
     int64_t now = cb_now_ns();
-    r->dropped += n;
-    if (*told && now - *told < 10 * CB_NS)
+    if ((!b->n && !b->spared) || (b->told && !at_once && now - b->told < 10 * CB_NS))
         return;
-    *told = now;
-    LOGW("fell behind; skipped %d frames (the ones before took %d ms, then %d ms until it went on)",
-         n, (int)(work / 1000000), (int)((now - waited) / 1000000));
+    if (b->n)
+        LOGW("fell behind; skipped %d frames (the ones before took up to %d ms, and waking up %d ms)",
+             b->n, (int)(b->work / 1000000), (int)(b->asleep / 1000000));
+    if (b->spared)
+        LOGN("the encoder was behind, so %d frames that only repeat the one before were not encoded", b->spared);
+    *b = (behind){ .told = now, .hurry = b->hurry };
+}
+
+/* The frames waiting will soon not fit any more. Until most are gone, those in between that only repeat one are left
+ * out: a gap shows the frame before for longer, which is the same. Not sooner, as "Instant" has to compress a clip
+ * with gaps. */
+static bool in_a_hurry(cb_recorder *r, behind *b)
+{
+    cb_lock(&r->lock);
+    b->hurry = r->q_n >= (b->hurry ? r->q_most / 4 : FFMAX(r->q_most * 3 / 4, QUEUE_LEAST));
+    cb_unlock(&r->lock);
+    return b->hurry;
 }
 
 /* Puts frames on a constant frame rate grid and encodes them. */
@@ -278,7 +331,8 @@ static void *encode_thread(void *arg)
     cb_recorder *r = arg;
     AVFrame *cur = NULL; /* what the screen currently shows */
     int64_t last = -1;   /* last slot encoded */
-    int64_t began = cb_now_ns(), work = 0, told = 0;
+    int64_t began = cb_now_ns(), work = 0;
+    behind late = { 0 };
     cb_thread_urgent();
 
     for (;;)
@@ -311,19 +365,26 @@ static void *encode_thread(void *arg)
         int64_t oldest = av_rescale(cb_now_ns() - r->t0, r->cfg->fps, CB_NS) - r->cfg->fps;
         if (last + 1 < oldest && oldest <= upto)
         {
-            fell_behind(r, (int)(oldest - last - 1), work, waited, &told);
+            fell_behind(r, &late, (int)(oldest - last - 1), work, waited);
             last = oldest - 1;
         }
         else if (!it.f && upto < oldest)
         {
-            fell_behind(r, (int)(oldest - last - 1), work, waited, &told);
+            fell_behind(r, &late, (int)(oldest - last - 1), work, waited);
             last = oldest - 1;
             upto = oldest;
         }
+        tell_behind(&late, false);
 
         int e = 0;
         while (cur && e >= 0 && last + 1 < upto + !it.f)
         {
+            if (it.f && in_a_hurry(r, &late))
+            {
+                late.spared += (int)(upto - last - 1);
+                last = upto - 1;
+                break;
+            }
             e = encode(r, cur, ++last);
             r->repeated++;
         }
@@ -351,6 +412,7 @@ static void *encode_thread(void *arg)
         for (int i = 0; i < r->cfg->n_tracks; i++)
             cb_atrack_tick(r->tracks[i], now);
     }
+    tell_behind(&late, true);
     av_frame_free(&cur);
     return NULL;
 }
@@ -376,6 +438,7 @@ static int begin(cb_recorder *r, const AVFrame *f)
         r->q_most = av_clip(FFMIN(r->cfg->fps / 2, most / (x->width * x->height * 3 / 2)), QUEUE_LEAST, QUEUE);
     LOGN("up to %d frames may wait for the encoder%s", r->q_most,
          cb_venc_direct(r->venc) ? "; they stay on the graphics card" : "");
+    LOGN("asking the encoder for %d kbit/s, at its peaks for %d", (int)(x->bit_rate / 1000), (int)(x->rc_max_rate / 1000));
     LOGI("recording %dx%d at %d fps with %s, keeping the last %d s in memory",
          x->width, x->height, r->cfg->fps, cb_venc_name(r->venc), r->cfg->seconds);
     r->ready = true;
@@ -388,7 +451,7 @@ static cb_venc *other_size(cb_recorder *r, const AVFrame *in)
     if (cb_venc_fits(r->venc, in) ||
         (in->width == r->refused_w && in->height == r->refused_h))
         return NULL;
-    cb_venc *v = cb_venc_open(r->cfg, in);
+    cb_venc *v = open_encoder(r, in, r->percent);
     if (v)
     {
         if (in->width == cb_venc_ctx(r->venc)->width && in->height == cb_venc_ctx(r->venc)->height)
@@ -425,7 +488,20 @@ void cb_recorder_video(cb_recorder *r, const AVFrame *in, int64_t ts)
         return;
 
     ts = FFMAX(ts, r->t0);
-    cb_venc *next = other_size(r, in);
+    cb_venc *next = other_size(r, in), *unused = NULL;
+    cb_lock(&r->lock);
+    if (r->standby)
+    {
+        if (!next && cb_venc_fits(r->venc, in) && cb_venc_fits(r->standby, in))
+            next = r->standby;
+        else
+            unused = r->standby;
+        r->standby = NULL;
+        r->cut_waits = next && !unused;
+        r->cut_wanted = unused != NULL;
+    }
+    cb_unlock(&r->lock);
+    cb_venc_free(&unused);
     AVFrame *f = av_frame_alloc();
     int e = f ? cb_venc_convert(next ? next : r->venc, in, f) : AVERROR(ENOMEM);
     if (e < 0)
@@ -864,19 +940,94 @@ static void *save_thread(void *arg)
     return NULL;
 }
 
+/* An encoder for what the recorder gets now, with another bitrate. */
+static cb_venc *another(cb_recorder *r, int percent)
+{
+    int64_t t = cb_now_ns();
+    AVFrame *like = av_frame_alloc();
+    cb_lock(&r->lock);
+    int e = like ? cb_venc_like(r->venc, like) : AVERROR(ENOMEM);
+    cb_unlock(&r->lock);
+    cb_venc *v = e < 0 ? NULL : open_encoder(r, like, percent);
+    av_frame_free(&like);
+    LOGN("an encoder for %d%% of the bitrate %s after %.0f ms", percent, v ? "was ready" : "could not be opened", (double)(cb_now_ns() - t) / 1e6);
+    return v;
+}
+
+/* How much of the usual bitrate to record the next clip with, so that there is room for some more. */
+static int right_percent(cb_recorder *r)
+{
+    if (cb_recorder_percent)
+        return cb_recorder_percent;
+    if (!cb_config_ring_mb(r->cfg) || !strcmp(r->cfg->save_codec, "copy"))
+        return 100;
+    int64_t all = 0, parked = 0, unwritten = 0;
+    cb_lock(&r->job_lock);
+    for (int i = 0; i < JOBS; i++)
+    {
+        const save_job *j = &r->jobs[i];
+        if (!pending(j))
+            continue;
+        all += j->bytes;
+        *(j->park ? &parked : &unwritten) += j->bytes;
+    }
+    cb_unlock(&r->job_lock);
+    cb_ring_stats now;
+    cb_ring_get_stats(r->ring, &now);
+    cb_lock(&r->lock);
+    const int64_t clip = cb_venc_ctx(r->venc)->bit_rate / 8 * 100 / r->percent * r->cfg->seconds;
+    cb_unlock(&r->lock);
+    const int64_t drive = cb_park_budget(r->cfg->dir, parked) - unwritten;
+    const int64_t left = FFMAX(drive, r->queue_bytes - all) - (int64_t)now.bytes;
+    const int percent = left >= 3 * clip ? 100 : left >= clip * 3 / 2 ? 70
+                                                                      : 50;
+    if (percent < 100 || percent != r->percent)
+        LOGN("room for %.1f GB of clips more, on the drive or in memory; one may take %.1f GB, so the next is recorded at %d%%",
+             (double)left / 1e9, (double)clip / 1e9, percent);
+    return percent;
+}
+
 /* Ends the clip before the next frame, so that the one after it can start with
  * that very frame. Its time, or CB_RING_ALL if that does not
  * work out; clips overlap then. */
-static int64_t cut(cb_recorder *r)
+static int64_t cut(cb_recorder *r, int percent)
 {
-    int64_t deadline = cb_now_ns() + CUT_NS;
+    cb_venc *other = percent != r->percent ? another(r, percent) : NULL;
+    int64_t deadline = cb_now_ns() + CUT_NS, soon = cb_now_ns() + CUT_NS / 4;
     cb_lock(&r->lock);
     r->cut_slot = -1;
-    r->cut_wanted = true;
+    r->stood_in = false;
+    r->standby = other;
+    r->cut_wanted = !other;
     while (r->cut_slot < 0 && cb_now_ns() < deadline)
-        cb_wait_until(&r->cut_made, &r->lock, deadline);
+    {
+        other = NULL;
+        if (r->standby && cb_now_ns() >= soon) /* nothing moves on the screen */
+        {
+            other = r->standby;
+            r->standby = NULL;
+            r->cut_wanted = true;
+        }
+        if (other)
+        {
+            cb_unlock(&r->lock);
+            cb_venc_free(&other);
+            cb_lock(&r->lock);
+            continue;
+        }
+        cb_wait_until(&r->cut_made, &r->lock, r->standby ? soon : deadline);
+    }
     int64_t slot = r->cut_slot;
+    const bool changed = r->stood_in;
+    other = r->standby;
+    r->standby = NULL;
     cb_unlock(&r->lock);
+    cb_venc_free(&other);
+    if (changed)
+    {
+        LOGN("recording at %d%% of the usual bitrate from here on, not %d%%", percent, (int)r->percent);
+        r->percent = percent;
+    }
     int64_t us = slot < 0 ? CB_RING_ALL
                           : cb_ring_wait_key(r->ring, av_rescale(slot, AV_TIME_BASE, r->cfg->fps), r->cfg->n_tracks + 1, deadline);
     if (us == CB_RING_ALL)
@@ -986,16 +1137,18 @@ static int save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
         snprintf(err, errn, "cannot write to %s: %s", r->cfg->dir, strerror(e < 0 ? -e : EACCES));
         return -1;
     }
-    int64_t end = r->cfg->discard ? cut(r) : CB_RING_ALL;
+    const int percent = r->percent;
+    int64_t end = r->cfg->discard ? cut(r, right_percent(r)) : CB_RING_ALL;
     cb_lock(&r->job_lock);
     save_job *j = &r->jobs[(r->last_id + 1) % JOBS];
     int waiting = 0;
-    int64_t unwritten = 0; /* of what they need on the drive */
+    int64_t unwritten = 0, held = 0; /* of what they need on the drive; what they take in memory */
     for (int i = 0; i < JOBS; i++)
     {
         const save_job *k = &r->jobs[i];
         waiting += pending(k) && !k->before;
         unwritten += pending(k) && !k->park ? k->bytes : 0;
+        held += pending(k) && !k->let_go ? k->bytes : 0;
     }
     if (pending(j) || waiting >= MOST_WAITING)
     {
@@ -1017,11 +1170,19 @@ static int save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
         snprintf(err, errn, e == AVERROR(EAGAIN) ? "nothing recorded yet" : "out of memory");
         goto out;
     }
-    if (waiting >= MOST_IN_MEMORY && !cb_park_room(r->cfg->dir, unwritten + cb_snapshot_size(&j->snap)))
-    { /* they would all stay in memory, which may be more than there is */
-        cb_snapshot_free(&j->snap);
-        snprintf(err, errn, "%d saves are already waiting, and the drive has no room for more", waiting);
-        goto out;
+    const int64_t size = cb_snapshot_size(&j->snap);
+    if (waiting && !cb_park_room(r->cfg->dir, unwritten + size))
+    { /* it would stay in memory, and the recording fills as much again */
+        cb_load l;
+        cb_load_now(&l);
+        if (held + size > r->queue_bytes && size > l.free / 2)
+        {
+            cb_snapshot_free(&j->snap);
+            LOGN("no room: this clip has %.0f MB, those waiting take %.0f MB of memory, and %.0f MB of that are free", (double)size / 1e6,
+                 (double)held / 1e6, (double)l.free / 1e6);
+            snprintf(err, errn, "%d saves are already waiting, and neither the drive nor the memory has room for more", waiting);
+            goto out;
+        }
     }
     if (r->cfg->discard)
         cb_ring_discard(r->ring, &j->snap);
@@ -1041,8 +1202,11 @@ static int save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
         j->about.st[i + 1] = (cb_mux_stream){ cb_atrack_ctx(r->tracks[i]), r->cfg->tracks[i].name };
     if (cb_snapshot_clone(&j->snap, &j->copy) < 0)
         LOGW("out of memory; this clip is not put on the drive");
+    j->percent = percent;
     j->state = CB_SAVE_WAITING;
     id = j->id = ++r->last_id;
+    if (percent < 100)
+        LOGN("clip %d: was recorded at %d%% of the usual bitrate, to save room", id, percent);
     int before = 0;
     for (int i = 0; i < JOBS; i++)
         before += i != id % JOBS && pending(&r->jobs[i]);
@@ -1062,6 +1226,15 @@ int cb_recorder_save(cb_recorder *r, const cb_save_opts *o, char *err, size_t er
     if (id < 0)
         LOGW("a clip was not saved: %s", err);
     return id;
+}
+
+bool cb_recorder_leaner(cb_recorder *r, int id)
+{
+    cb_lock(&r->job_lock);
+    const save_job *j = &r->jobs[id % JOBS];
+    const bool leaner = j->id == id && j->percent && j->percent < 100;
+    cb_unlock(&r->job_lock);
+    return leaner;
 }
 
 cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char *text, size_t n)

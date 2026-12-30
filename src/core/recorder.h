@@ -70,6 +70,8 @@ typedef struct
 void cb_recorder_finishing(cb_recorder *r, cb_finishing *f);
 /* text: the clip's path once done, the longest one's if there are several, or what went wrong. While running: what keeps
  * it from being written, if anything does; it is tried again until it works. */
+/* Whether it was recorded with less quality, as many clips were waiting and there was not much room for more. */
+bool cb_recorder_leaner(cb_recorder *r, int id);
 cb_save_state cb_recorder_save_state(cb_recorder *r, int id, int *progress, char *text, size_t n);
 /* Saves not finished yet. cb_recorder_free waits for them. */
 int cb_recorder_saving(cb_recorder *r);
@@ -78,6 +80,7 @@ void cb_recorder_status(cb_recorder *r, cb_status *s);
 int cb_recorder_slowest(cb_recorder *r);
 /* For tests: the encoder stands still for so long, once. */
 extern atomic_int cb_recorder_hold_ms;
+extern atomic_int cb_recorder_percent; /* likewise: with how much of the bitrate to record from the next save on */
 /* Once capturing has stopped: waits until all clips are written. */
 void cb_recorder_finish(cb_recorder *r);
 /* Decodes the last two seconds in memory on the processor, which takes about as long. How
@@ -90,7 +93,7 @@ bool cb_recorder_failed(cb_recorder *r);
 /* For capture backends. Video calls must come from one thread. `frame` may
  * wrap memory that is only valid during the call, unless it is a texture: those are kept, see card.h. */
 void cb_recorder_card_memory(cb_recorder *r, int64_t bytes); /* what the graphics card has; from the same thread */
-bool cb_recorder_direct(cb_recorder *r); /* the encoder reads textures; if not, better do not send any */
+bool cb_recorder_direct(cb_recorder *r);                     /* the encoder reads textures; if not, better do not send any */
 void cb_recorder_video(cb_recorder *r, const AVFrame *frame, int64_t ts_ns);
 void cb_recorder_audio(cb_recorder *r, int track, const float *samples, int n, int64_t ts_ns);
 void cb_recorder_fail(cb_recorder *r, const char *why);

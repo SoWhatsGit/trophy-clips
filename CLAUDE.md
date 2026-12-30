@@ -16,23 +16,36 @@ Take out what is done.
    took 30 to 110 ms for a frame, a few times 770 to 930, and only 6 frames could wait for it. Since then half a
    second can (`q_most` in `recorder.c`), and it is logged. See with the next diary whether that is enough. It is still 6
    where VAAPI gets its frames through memory (`direct = 0`, or that did not work).
+   It was not enough: 0.1.6 on 29 December lost 235 frames in 26 minutes of Apex Legends and 3043 in 21 of Rainbow Six,
+   with frames on the card (`direct`), nearly all between 17:22 and 17:26, up to 998 ms for one frame, at 10 frames a
+   second for 12 seconds. None of them in a clip that was saved. While behind, frames that only repeat one were encoded
+   too (`in_a_hurry` in `recorder.c` ends that: an encoder at 75 a second, with 60 new ones, lost 581 before and 0 now).
+   Why it stalls is not known: perhaps the game has the card (hence `ask_priority` in `video.c`, never tried on a real
+   card), perhaps its memory is full (the diary says so next to lost frames now). The user
+   does not remember what went on. By the diary it was hardly a match: minutes after the last clip, the screen's mode had
+   changed twice, new frames and the processor's load were down, and Steam's browser had just made a sound. The diary
+   tells now when a game is in front.
 2. The mouse felt off in Quake Champions with 7 or 8 clips waiting, not with 2 or 3. Clips that wait no longer fill
    the memory (`park.c`; it was 34 GB, and 21.5 on that evening), and `spare_part` came with 0.1.4. Not tried
    with a game yet: measure the worst 1% of a thread like a game's main one, as averages do not show it.
 3. The NVIDIA test version, `trophy-clips-setup-VERSION-nvidia-test.exe`: it hands frames to NVENC
    through Direct3D 11 every other time it starts, not CUDA (see "On a busy NVIDIA GPU" below), and
    measures games meanwhile. The people who get it are not technical and cannot be asked to test
-   anything: they play, and once send the file that "Save report" makes. Wait for those. Decided: if nobody
+   anything: they play, and once send the file that "Share log" makes (up to 0.1.5 "Save report", only in the tray icon's menu). Wait for those. Decided: if nobody
    complains, it is the normal way on Windows from 0.2.0 on, with CUDA to fall back on, even if games gain little. But
    it falls back without telling anybody, so first see in a report or two (section "NVIDIA TEST") that it did run and
    its video was sound. Keep that check of its own video. Linux stays with CUDA: Vulkan would be another encoder,
    with a quality of its own, and was never tried.
+   A smaller queue, built on 29 December 2026 and not tried on Windows yet: the recording is 200 Mbit/s at 1440p120, scaled by pixels
+   and frame rate (`PLENTY` in `config.c`), at most what fits into an eighth of the memory (`cb_config_auto_memory`), and leaner while the line of clips
+   takes too much room (`right_percent` in `recorder.c`), for which a second encoder takes over at the cut (`standby`). See in the
+   next diary: "an encoder for 70% of the bitrate was ready after N ms", with AMF above all, which has two of them open for a moment then.
 4. For v0.2.0:
    * Frames stay on the graphics card all the way to the encoder, no copy to memory and back (`direct`, a `card.c` for each
-     system). On Windows, for AMD, it has only run with a stand-in for AMD's library, never on a real card. On Linux
+     system). On Linux
      (VAAPI) it ran on the Radeon 610M in the 7950X3D and on the RX 9070 XT with a made-up screen, H.264, H.265 and (9070)
      AV1: every frame right, and at 1440p120 on the 9070 1.9% of a core, not 8.5. The user has recorded Apex Legends
-     that way, and it looked good. Never on Intel. See in the next diary, of Windows above all:
+     that way, and it looked good. On 29 December Windows used it on the real 9070, too. Never on Intel. See in the next diary, of Windows above all:
      "reads frames in the graphics card's memory", what the first frame was off by, and frames lost. Then measure
      again, also a game's average and worst 1% of frames with Trophy off and on. NVIDIA (with the device that
      captures, no upload) is left.
@@ -52,6 +65,9 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   running, and `setcap` is needed after every build (the user has to type the password).
 * "Efficient" H.265 clips of 31 s of that, 700 MB in memory (VMAF, worst 1%): high 79 MB (97.3, 92.7),
   medium 44 MB (94.0, 87.7), low 21 MB (86.4, 76.5); high within 66 MB: 95.9, within 33 MB: 91.5.
+* How low the recording's bitrate may be: 21 s of Apex Legends at 1440p120, recorded with x264 at 322, 213, 144, 95 and 57 Mbit/s, then
+  AV1 of 24 MB: VMAF 94.1, 93.9, 93.6, 93.0, 91.5 (worst 1%: 87.2, 87.0, 86.5, 85.8, 83.5). The footage was a clip of 42 Mbit/s
+  itself, so fresh footage may need a little more.
 * Saving an AV1 clip of 121 s at 1440p120, under 100 MB: High 404 s, Medium 244 s, Low 104 s. The
   samples were off by 5 to 6%.
 
@@ -84,6 +100,11 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   take longer, a faster preset, chosen before it starts, never fewer pictures or pixels. The
   size limit wins over the time. If the fastest preset is too slow, it takes what it takes.
 * Clips are compressed right when they are saved, never put off until the game ends.
+* The recording never takes more than an eighth of the computer's memory; `max_mb` can only lower that. The bitrate for almost
+  lossless is the other limit, on every computer.
+* Rather clips with a bit less quality than a refused one: when many wait, the next is recorded with a lower bitrate, has a
+  sound of its own (the rising notes out of tune, `leaner.wav`) and a line in the diary. No extra pass on the processor
+  to make waiting clips smaller: slow computers have no time for that.
 * Stopping or quitting ends the recording at once; the clips go on without a window or a terminal. The recorder's own
   program does it (`finish_clips` in `main.c`), so that nothing starts over, on a channel of its own (`ipc.h`), and
   a new recorder may run meanwhile. Only one program compresses at a time (`take_turn`). It ends early only if the
@@ -236,7 +257,7 @@ it would tear apart are between `clang-format off` and `on`.
 * A new config key goes into `config.c` (set, write, defaults), the CLI's help
   and option list, and `test_core.c`. The GUI shows only what people choose.
 
-* `diary.log` is what people send ("Save report", `report.cpp`), as most bugs cannot be reproduced here: what one
+* `diary.log` is what people send ("Share log", `report.cpp`), as most bugs cannot be reproduced here: what one
   would ask them has to be in it. So a new feature gets its `LOGN` lines: what it was asked, what it chose and why,
   how long it took, how it ended. `LOGN` is only for the diary, `LOGD` only for the terminal with `--verbose`. Never in there:
   titles of windows that are no games, links of shared clips, names of other files, serial numbers.

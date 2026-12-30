@@ -34,7 +34,9 @@ typedef struct
 typedef struct
 {
     int seconds;
-    int max_mb;   /* memory for the buffer; 0: what the bitrate needs */
+    int max_mb;   /* memory for the buffer; 0: automatic */
+    int auto_mb;  /* no setting: the most on this computer, see cb_config_auto_memory; 0: not known */
+    int percent;  /* no setting: of the bitrate for clips that are compressed again; 0: all */
     int queue_mb; /* and for clips being saved or waiting for that; 0: see cb_config_queue_mb */
 
     char codec[16];   /* auto | h264 | hevc | av1 */
@@ -105,6 +107,10 @@ int64_t cb_config_card_queue(int64_t total);
 int cb_config_memory_mb(const cb_config *c, int video_kbps);
 /* From here on more hardly shows in the compressed clip: 0.75 bits per pixel. */
 int cb_config_plenty_kbps(int width, int height, int fps);
+/* total: the computer's memory. To be called before the two above count. */
+void cb_config_auto_memory(cb_config *c, int64_t total);
+/* The least of max_mb and an eighth of the computer's memory; 0: the bitrate decides */
+int cb_config_ring_mb(const cb_config *c);
 size_t cb_config_max_bytes(const cb_config *c);
 
 /* Index of the track an application's audio belongs to, or -1. The first

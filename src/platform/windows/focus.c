@@ -119,7 +119,7 @@ static void *watch(void *arg)
     cb_focus_watch *w = arg;
     HWND before = NULL;
     int looks = 0;
-    cb_focus f = { 0 };
+    cb_focus f = { 0 }, told = { 0 };
     cb_lock(&w->lock);
     while (!w->stop)
     {
@@ -135,6 +135,7 @@ static void *watch(void *arg)
             cb_pool_load(&games, CB_GAME_POOL, why, sizeof why);
             cb_capture_focus(NULL, w->cfg, &games, &f);
             cb_pool_free(&games);
+            cb_focus_tell(&told, &f);
             before = front;
             looks = 0;
         }

@@ -9,7 +9,8 @@
 
 typedef enum
 {
-    CB_SOUND_SAVED, /* the clip has been taken; compressing it goes on */
+    CB_SOUND_SAVED,  /* the clip has been taken; compressing it goes on */
+    CB_SOUND_LEANER, /* likewise, but it was recorded with less quality, see cb_recorder_leaner */
     CB_SOUND_FAILED,
     CB_SOUNDS
 } cb_sound;

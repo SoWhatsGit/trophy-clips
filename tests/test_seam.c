@@ -28,6 +28,7 @@ typedef struct
 } clip;
 
 static cb_recorder *rec;
+static int leaner; /* percent of the bitrate for the second clip */
 static char paths[2][1024];
 static int failed;
 
@@ -36,6 +37,7 @@ static void *save_twice(void *arg)
     for (int i = 0; i < 2; i++)
     {
         cb_sleep_ms(2200 + 137 * i);
+        cb_recorder_percent = i ? 100 : leaner;
         int pct, id = cb_recorder_save(rec, &(cb_save_opts){ 0 }, paths[i], sizeof paths[i]);
         cb_save_state s = id < 0 ? CB_SAVE_FAILED : CB_SAVE_WAITING;
         /* the second clip starts while the first is written, so do not wait here */
@@ -45,6 +47,11 @@ static void *save_twice(void *arg)
                               s == CB_SAVE_RUNNING))
                 cb_sleep_ms(20);
         failed |= s == CB_SAVE_FAILED;
+        if (id > 0 && cb_recorder_leaner(rec, id) != (i && leaner))
+        {
+            printf("clip %d is %sleaner\n", id, i && leaner ? "not " : "");
+            failed = 1;
+        }
     }
     return NULL;
 }
@@ -183,6 +190,11 @@ int main(int argc, char **argv)
         char *eq = strchr(argv[i], '=');
         if (eq)
             *eq = 0;
+        if (eq && !strcmp(argv[i], "leaner"))
+        {
+            leaner = atoi(eq + 1);
+            continue;
+        }
         if (!eq || cb_config_set(&c, argv[i], eq + 1, err, sizeof err))
         {
             fprintf(stderr, "%s: %s\n", argv[i], err);

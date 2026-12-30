@@ -420,19 +420,39 @@ int cb_config_memory_mb(const cb_config *c, int video_kbps)
     return (int)((video_kbps + audio_kbps(c)) * 125. * ring_seconds(c) / (1 << 20)) + 1;
 }
 
+/* Bits for a pixel: 200 Mbit/s at 1440p120. With Apex Legends, which is as hard as it gets, 213 instead of 322 there
+ * cost the compressed clip 0.2 points of VMAF. */
+#define PLENTY 0.452
+
 int cb_config_plenty_kbps(int width, int height, int fps)
 {
-    double kbps = width * (double)height * fps * 0.75 / 1000;
-    return kbps < 400000 ? (int)kbps : 400000;
+    double kbps = width * (double)height * fps * PLENTY / 1000;
+    return kbps < 40000 ? 40000 : kbps < 400000 ? (int)kbps
+                                                : 400000;
+}
+
+void cb_config_auto_memory(cb_config *c, int64_t total)
+{
+    const int64_t mb = (total >> 20) / 8;
+    c->auto_mb = (int)(mb < 512 ? 512 : mb > 1 << 20 ? 1 << 20
+                                                     : mb);
+}
+
+int cb_config_ring_mb(const cb_config *c)
+{
+    /* An instant clip is what was recorded, so there the bitrate decides. */
+    if (!strcmp(c->save_codec, "copy"))
+        return c->max_mb;
+    return c->max_mb && (!c->auto_mb || c->max_mb < c->auto_mb) ? c->max_mb : c->auto_mb;
 }
 
 int cb_config_video_kbps(const cb_config *c)
 {
     const bool copy = !strcmp(c->save_codec, "copy");
     int most = c->bitrate_kbps;
-    if (c->max_mb)
+    if (cb_config_ring_mb(c))
     {
-        double fits = c->max_mb * (double)(1 << 20) / 125 / ring_seconds(c) - audio_kbps(c);
+        double fits = cb_config_ring_mb(c) * (double)(1 << 20) / 125 / ring_seconds(c) - audio_kbps(c);
         fits = fits < 500 ? 500 : fits > 500000 ? 500000
                                                 : fits;
         if (!copy || fits < most)
@@ -468,8 +488,8 @@ int64_t cb_config_card_queue(int64_t total)
 
 size_t cb_config_max_bytes(const cb_config *c)
 {
-    if (c->max_mb)
-        return (size_t)c->max_mb << 20;
+    if (cb_config_ring_mb(c))
+        return (size_t)cb_config_ring_mb(c) << 20;
     /* Twice what the bitrates predict. The ring also holds up to a GOP and a
      * second more than asked for. */
     size_t kbps = cb_config_video_kbps(c) + audio_kbps(c);

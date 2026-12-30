@@ -383,6 +383,7 @@ struct cb_focus_watch
     const cb_config *cfg;
     cb_thread thread;
     int stop; /* an eventfd */
+    cb_focus told;
     cb_mutex lock;
     cb_focus game;
     int64_t seen;
@@ -399,6 +400,8 @@ static void saw(cb_focus_watch *w, const answer *a)
     cb_pool_load(&games, CB_GAME_POOL, why, sizeof why);
     cb_focus_set(&f, &games, names, 3, a->title, a->full);
     cb_pool_free(&games);
+    if (*exe || *a->class) /* or it goes by its title */
+        cb_focus_tell(&w->told, &f);
     if (!*f.game)
         return;
     cb_lock(&w->lock);

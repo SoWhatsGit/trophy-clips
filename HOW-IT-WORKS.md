@@ -83,6 +83,8 @@ of its own for encoding video.
 * **When the graphics card is busy**, frames wait for the encoder: half a second of them, and at most 256 MB, or less
   where they stay on a graphics card with little memory. Only
   what does not fit is left out. (With VAAPI, which AMD and Intel use on Linux, 6 frames.)
+  When three quarters of that are taken, frames in which nothing changed are no longer encoded, until most are gone:
+  a gap shows the frame before for longer, which looks the same.
 * **Another resolution.** If a game changes the screen's, an encoder for the new size takes over.
   A clip from around then becomes two files, with nothing lost in between.
 
@@ -98,14 +100,14 @@ flowchart TD
     A(["You press the shortcut"]) --> B{"Can the folder<br/>be written to?"}
     B -->|"no"| X["Say so. The footage<br/>stays in memory until<br/>it is too old"]
     B -->|"yes"| C["Make the cut:<br/>the next frame starts<br/>a new recording"]
-    C --> D{"Are 16 clips<br/>waiting already, or 8<br/>and the drive is full?"}
+    C --> D{"Are 16 clips<br/>waiting already, or are drive<br/>and memory full?"}
     D -->|"yes"| X
     D -->|"no"| E["Take everything<br/>before the cut<br/>out of the memory"]
     E --> F["Name it after the game in<br/>front, or the one left up<br/>to 30 seconds ago"]
     F --> G[/"Line of waiting clips"/]
     G --- S[("A copy on your drive<br/>until the clip is done")]
     G -->|"one at a time"| H["Save it: Instant or Efficient"]
-    C -.->|"meanwhile"| R["Recording goes on"]
+    C -.->|"meanwhile"| R["Recording goes on, with a<br/>lower bitrate if the line<br/>takes too much room"]
 
     classDef you fill:#f6c945,stroke:#8a6d00,color:#1b1b1b
     classDef bad fill:#ff9d8a,stroke:#a33a24,color:#1b1b1b
@@ -130,8 +132,12 @@ flowchart TD
   or not. Every piece has a checksum: if the last ones did not get onto the drive, the clip is a little shorter.
 * **Memory.** Clips that wait are kept in memory too while there is room, by default an eighth of the computer's.
   Beyond that the last ones in the line are only on the drive, and are read back when it is their turn.
+* **A long line** may take a quarter of the free space on your drive. When there is room for fewer than three more clips,
+  the next one is recorded with 70% of the bitrate, and with 50% when it gets tighter, until the line is shorter. A
+  second encoder is started for that while the first goes on, and takes over exactly at the cut, so nothing is missing between
+  two clips. In a test with Apex Legends, 70% cost the finished clip half a point of 100 (VMAF). Such a clip has a sound of its own.
 * **Does that wear out an SSD?** Hardly: 16 clips of an evening at 1440p and 120 fps, almost lossless, were 59 GB, and
-  common drives of 1 TB are made for 600,000 GB. With normal settings a clip of a minute is 0.3 GB.
+  common drives of 1 TB are made for 600,000 GB. At 1080p and 60 fps a clip of a minute is 0.4 GB.
 * A clip that made Trophy end twice while it was compressed is saved as it was recorded.
 * With `discard = 0` nothing is taken out, so clips may show the same moment twice.
 
@@ -196,7 +202,7 @@ flowchart TD
     C -->|"yes"| E{"Would it be done<br/>in time?"}
     E -->|"no"| F["Take a faster way<br/>to compress"]
     F --> B
-    E -->|"yes"| G["Compress the whole clip"]
+    E -->|"yes"| G["Compress the whole clip,<br/>a few seconds at a time, and<br/>adjust to the room that is left"]
     G --> H{"Does it<br/>really fit?"}
     H -->|"no"| I["A bit less quality"]
     I --> G
@@ -231,9 +237,11 @@ lowered, and no frame is left out.
 * **The guess.** The recording already shows which parts of the clip are hard, by how much data they
   took. So 8 pieces of 96 frames say a lot about the rest. Clips that are too short for this
   go straight to the first try.
+* **Using the room.** A guess is never exact, so the clip is compressed in parts of 5 or 10 seconds. After each one,
+  the next gets a little more or less quality, one step of the CRF at a time, so that the file comes out just under the limit.
 * **A faster way** is the encoder's preset: it tries fewer ideas for each frame. On a recording of
-  Counter-Strike 2, one step faster cost AV1 about 2 of 100 points of quality (VMAF) at the same size, and
-  H.265 less than 1.
+  Apex Legends, one step faster cost AV1 about 1 of 100 points of quality (VMAF) at the same size. With High, AV1 also takes
+  a slower one if there is time and the limit costs quality.
 * **A game comes first.** This runs at the lowest priority, on a small part of the processor: one core of
   eight, or the half that games do not use where there are two with a cache each.
 * **Gaps** from recording are filled here, by repeating frames, so the frame rate is constant.
@@ -274,7 +282,7 @@ flowchart LR
     W["The windows:<br/>what was pressed,<br/>what failed"] --> D
     H["A look every 2 seconds:<br/>memory, processor, drive,<br/>is it still recording?"] --> D
     X["A crash:<br/>where in the program"] --> D
-    D --> S(["Save report"])
+    D --> S(["Share log"])
     P["Your computer: processor,<br/>graphics cards, drivers,<br/>blue screens on Windows"] ---> S
     S --> F["One .log file<br/>in your Documents"]
 

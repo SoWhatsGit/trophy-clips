@@ -30,6 +30,8 @@ extern atomic_bool cb_park_hurry; /* not slowly: the program is to end */
 int cb_park_write(const cb_snapshot *s, const cb_clip_about *about, const char *dir, atomic_bool *stop, cb_park **out);
 /* Whether there is room for so much, in one of the two. */
 bool cb_park_room(const char *dir, int64_t bytes);
+/* How much more all of them may take there, if `parked` is what they do take: a quarter of what would be free. */
+int64_t cb_park_budget(const char *dir, int64_t parked);
 /* Lets go of a snapshot's memory. Until cb_park_read it can only be measured and freed. */
 void cb_park_let_go(cb_snapshot *s);
 /* Fills it again. Where the file is damaged, as nobody got to finish it, the clip ends. */

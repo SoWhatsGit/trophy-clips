@@ -19,6 +19,11 @@ major.minor.patch; the ones here are tags in the repository and
   meanwhile. Before, it did not answer until the last clip was done, which took minutes.
 * **A sound when a clip is saved**, two rising notes, and two falling ones if that did not work, so that you know
   without leaving the game. The settings turn it off.
+* **A third sound**, the rising notes out of tune: the clip is saved, but was recorded with a little less quality, because
+  so many are waiting that room gets tight. Before, Trophy would only refuse the next clip.
+* A button **"Share log"** in the window, for when something is wrong. It puts one file into your Documents folder and
+  shows it there, ready to be sent to somebody who helps you. It was "Save report", only in the tray icon's menu.
+* "Open folder" marks the clip in your file manager.
 * Drag a video from your files onto "Trim and share" to open it.
 * The README begins with an explanation for everybody: what Trophy does, why it takes memory, what to choose, whether
   to save with "Instant" or "Efficient", and every setting.
@@ -31,14 +36,23 @@ major.minor.patch; the ones here are tags in the repository and
 * A clip is named after the game also if you left it up to 30 seconds before saving.
 * The settings say how much memory Trophy will take, and warn if that is a lot for your computer. "Memory" is
   called "Recording memory" now.
-* With a lot of recording memory, Trophy no longer records more than it takes to look almost lossless. That is up
-  to a quarter less memory.
+* **Better clips without changing a setting:** with "Recording memory" on "Automatic", the recording is now as detailed as is
+  practical for your screen and frame rate, and takes up to an eighth of your computer's memory. It was the same 40 Mbit/s for
+  everybody, which is little for fast games in 1440p. A number set by hand can only make it less. A clip of one minute at 1080p and 60 fps takes about 0.4 GB.
+* With a lot of recording memory, Trophy no longer records more than it takes to look almost lossless: 200 Mbit/s at
+  1440p and 120 fps. Clips that wait take a third less room.
+* Clips under a size limit use nearly all of it. Before, a sixth was left over on average.
+* High takes a slower way to compress AV1 if there is time for it, which looks better at the same size.
 
 ### Fixed
 
 * Frames were lost when the graphics card was busy for a moment, 50 ms at 120 fps. Now it may take up to half a
   second at 1080p, and about 0.4 at 1440p, or less if your card has under 8 GB of memory.
-* The diary says when frames are lost that way.
+* When the graphics card stayed busy for longer, Trophy made it worse: it also encoded frames in which nothing had
+  changed. Now it leaves those out until it has caught up, and clips lose fewer frames.
+* On Windows, Trophy asks for its little work on the graphics card to go before the game's.
+* The diary says how many frames were lost, also that way, and on Windows how full the graphics card's memory was.
+  It also says when a game comes to the front or leaves it.
 * Catbox sometimes gives a link and stores nothing, so that others get an empty video. Trophy looks now before it gives
   you the link, tells you, and uploads the clip again if you share it once more, so that Catbox takes it for a new one.
 * "Trim and share" went on showing the link of the part you shared before when you chose another one.

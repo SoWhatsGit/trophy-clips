@@ -21,7 +21,7 @@ static void *play_thread(void *arg)
     {
         const uint8_t *wav;
         size_t n;
-    } sounds[CB_SOUNDS] = { { saved_wav, sizeof saved_wav }, { failed_wav, sizeof failed_wav } };
+    } sounds[CB_SOUNDS] = { { saved_wav, sizeof saved_wav }, { leaner_wav, sizeof leaner_wav }, { failed_wav, sizeof failed_wav } };
     char err[200];
     cb_lock(&p.lock);
     for (;;)
@@ -39,7 +39,9 @@ static void *play_thread(void *arg)
         p.n--;
         cb_unlock(&p.lock);
         const bool played = cb_sound_wav(sounds[s].wav, sounds[s].n, err, sizeof err);
-        LOGN("the sound for a clip that %s %s%s", s == CB_SOUND_SAVED ? "was saved" : "failed", played ? "was played" : "could not be played: ",
+        LOGN("the sound for a clip that %s %s%s", s == CB_SOUND_SAVED ? "was saved" : s == CB_SOUND_LEANER ? "was saved with less quality"
+                                                                                                           : "failed",
+             played ? "was played" : "could not be played: ",
              played ? "" : err);
         cb_lock(&p.lock);
     }

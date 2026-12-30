@@ -47,9 +47,11 @@ static const char usage[] =
     "\n"
     "Options for run (each is also a setting in the config file):\n"
     "  --seconds N               length of the buffer (60)\n"
-    "  --max_mb N                memory for it (0: what the bitrate needs). Clips that are\n"
-    "                            compressed again look better with more: the recording\n"
-    "                            gets the best bitrate that fits, whatever --bitrate says\n"
+    "  --max_mb N                memory for it, never more than an eighth of the\n"
+    "                            computer's (0: that).\n"
+    "                            Clips that are compressed again get the best bitrate\n"
+    "                            that fits, whatever --bitrate says, until it looks almost\n"
+    "                            lossless: 200 Mbit/s at 2560x1440 and 120 fps\n"
     "  --queue_mb N              memory for clips that are being saved or wait for that\n"
     "                            (0: an eighth of the computer's). What does not fit waits\n"
     "                            on the drive, in the cache folder\n"
@@ -61,7 +63,8 @@ static const char usage[] =
     "  --direct 0|1              with an AMD card, or Intel's on Linux: frames stay in its\n"
     "                            memory on the way to the encoder, if that works (1)\n"
     "  --fps N                   frame rate (60)\n"
-    "  --bitrate KBPS            video bitrate in memory (40000)\n"
+    "  --bitrate KBPS            video bitrate in memory (40000), for clips that are kept\n"
+    "                            as they are, and without a GPU that can record\n"
     "  --light 0|1               without a GPU that can record: take a third less of the\n"
     "                            processor, for an image a little less sharp (0).\n"
     "                            With --fps 30 it is about a third of the work\n"
@@ -207,6 +210,9 @@ static int load_config(cb_config *cfg, int argc, char **argv)
     }
     if (cb_config_resolve(cfg, err, sizeof err))
         goto bad;
+    cb_load l;
+    cb_load_now(&l);
+    cb_config_auto_memory(cfg, l.total);
     return 0;
 bad:
     LOGE("%s", err);
@@ -243,7 +249,8 @@ static int save(app *a, cb_save_opts *o, const char *who, char *err, size_t n)
     cb_pool_free(&games);
     const int id = cb_recorder_save(a->rec, o, err, n);
     if (a->cfg->sounds)
-        cb_sound_play(id < 0 ? CB_SOUND_FAILED : CB_SOUND_SAVED);
+        cb_sound_play(id < 0 ? CB_SOUND_FAILED : cb_recorder_leaner(a->rec, id) ? CB_SOUND_LEANER
+                                                                                : CB_SOUND_SAVED);
     return id;
 }
 
@@ -489,7 +496,7 @@ static void note_settings(const cb_config *cfg)
         snprintf(line + k, sizeof line - k, "%s%s", k ? "; " : "", one);
     }
     LOGN("settings: %s", line);
-    LOGN("recording at %d kbit/s into at most %zu MB; FFmpeg %s", cb_config_video_kbps(cfg), cb_config_max_bytes(cfg) >> 20, av_version_info());
+    LOGN("the memory has room for %d kbit/s, in at most %zu MB; FFmpeg %s", cb_config_video_kbps(cfg), cb_config_max_bytes(cfg) >> 20, av_version_info());
 }
 
 /* ---- the clips that were saved, once there is no recording, see ipc.h ---- */

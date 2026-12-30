@@ -62,7 +62,7 @@ endif()
 
 # The sounds, as C, so that there is no file to look for
 set(SOUNDS "")
-foreach(SOUND saved failed)
+foreach(SOUND saved leaner failed)
   file(READ data/sounds/${SOUND}.wav HEX HEX)
   string(REGEX REPLACE "(................................)" "\\1\n" HEX "${HEX}")
   string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," HEX "${HEX}")
@@ -78,10 +78,11 @@ add_library(clipcore STATIC
 target_include_directories(clipcore PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(clipcore PUBLIC ${OS_DEFS} TROPHY_VERSION="${PROJECT_VERSION}")
 if(SDBUS_MODULE_NAME STREQUAL "basu")
-  target_compile_definitions(clipcore PRIVATE HAVE_BASU)
+  set(SDBUS_DEF HAVE_BASU)
 elseif(SDBUS_MODULE_NAME STREQUAL "libelogind")
-  target_compile_definitions(clipcore PRIVATE HAVE_ELOGIND)
+  set(SDBUS_DEF HAVE_ELOGIND)
 endif()
+target_compile_definitions(clipcore PRIVATE ${SDBUS_DEF})
 target_link_libraries(clipcore PUBLIC PkgConfig::AV ${PLATFORM_LIBS} ${OS_LIBS} m)
 
 if(WIN32)
@@ -143,11 +144,17 @@ if(TROPHY_GUI)
     # Only the small shared C parts; the GUI does not link FFmpeg or PipeWire.
     add_library(clipgui STATIC
       src/gui/window.cpp src/gui/window.h src/gui/settings.cpp src/gui/settings.h
-      src/gui/link.cpp src/gui/link.h src/gui/login.cpp src/gui/report.cpp src/gui/core.h src/gui/copies.cpp src/gui/copies.h
+      src/gui/link.cpp src/gui/link.h src/gui/login.cpp src/gui/report.cpp src/gui/folder.cpp src/gui/core.h src/gui/copies.cpp src/gui/copies.h
       src/core/config.c src/core/hotkey.c src/core/name.c src/core/pool.c src/core/trial.c ${OS_SOURCES})
     target_include_directories(clipgui PUBLIC src)
     target_compile_definitions(clipgui PUBLIC ${OS_DEFS} TROPHY_VERSION="${PROJECT_VERSION}")
     target_link_libraries(clipgui PUBLIC Qt6::Widgets ${OS_LIBS})
+    if(WIN32)
+      target_link_libraries(clipgui PRIVATE shell32 ole32)
+    else()
+      target_link_libraries(clipgui PRIVATE PkgConfig::SDBUS)
+      target_compile_definitions(clipgui PRIVATE ${SDBUS_DEF})
+    endif()
     add_executable(trophy-clips-gui WIN32 src/gui/main.cpp ${MANIFEST})
     target_link_libraries(trophy-clips-gui PRIVATE clipgui)
     install(TARGETS trophy-clips-gui)
@@ -229,9 +236,12 @@ add_test(NAME seam COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=s
 add_test(NAME seam_compressed COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software
          save_codec=h264 save_effort=fast)
 # The same, but there is no memory for the second while it waits.
+foreach(HOW copy hevc)
+  add_test(NAME seam_leaner_${HOW} COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software save_codec=${HOW} leaner=50)
+endforeach()
 add_test(NAME seam_parked COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software
          save_codec=h264 save_effort=fast queue_mb=1)
-set_tests_properties(seam seam_compressed seam_parked PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
+set_tests_properties(seam seam_compressed seam_leaner_copy seam_leaner_hevc seam_parked PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
 
 # What becomes of clips when the recorder ends: stopped, told to leave, or killed.
 add_executable(drawn tests/drawn.c src/cli/main.c ${MANIFEST})

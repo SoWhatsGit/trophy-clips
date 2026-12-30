@@ -386,6 +386,22 @@ bool cb_park_room(const char *dir, int64_t bytes)
     return roomy(cache, bytes) || roomy(dir, bytes);
 }
 
+int64_t cb_park_budget(const char *dir, int64_t parked)
+{
+    char cache[1000];
+    cb_cache_dir(cache, sizeof cache);
+    const char *const dirs[] = { cache, dir };
+    int64_t most = 0;
+    for (int i = 0; i < 2; i++)
+    {
+        if (cb_mkdir_p(dirs[i]) || cb_dir_in_memory(dirs[i]))
+            continue;
+        const int64_t free = cb_disk_free(dirs[i]), left = FFMIN((free + parked) / 4 - parked, free - SPARE);
+        most = FFMAX(most, left);
+    }
+    return most;
+}
+
 static int flush(cb_park *p)
 {
     int e = cb_big_write(p->file, p->piece, p->used);
