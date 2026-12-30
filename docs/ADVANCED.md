@@ -58,8 +58,10 @@ not in the window:
   to end in an editor, and there is no seam.
 * **One at a time.** Up to 16 clips can wait for their turn. If they take more than a quarter of the free space on your drive, the next ones are recorded with
   70% or 50% of the bitrate until there is room again.
-* **On the drive until they are done.** What was recorded of a clip is also in `~/.cache/trophy-clips` or `%LOCALAPPDATA%\trophy-clips`, or next to the
-  clips if there is more room. If the computer goes off, Trophy finishes the clip the next time.
+* **On the drive until they are done.** What was recorded of a clip is also in `.trophy-queue`, a hidden folder in your clips folder. If the computer goes
+  off, Trophy finishes the clip the next time. **Do not delete that folder** while clips are waiting; it goes away by itself. If there is no room for it, or
+  the folder cannot be written to, the queue is in `~/.cache/trophy-clips` or `%LOCALAPPDATA%\trophy-clips` instead. If a program such as
+  OneDrive syncs your clips folder, let it leave `.trophy-queue` out, or it may upload that as well.
 * **If the folder cannot be written to**, say because the drive is full, the clip stays in memory and is tried again until it works.
 * **If a game changes the resolution**, a clip from around then becomes two files, one for each size.
 

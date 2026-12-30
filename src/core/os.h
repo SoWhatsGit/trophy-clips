@@ -70,6 +70,8 @@ void cb_trim_memory(void);
 
 /* Paths are UTF-8. Negative errno on failure. */
 int cb_mkdir_p(const char *path);
+/* A folder that people do not see; the ones above it exist. Its name begins with a dot, but Windows wants to be told. */
+int cb_mkdir_hidden(const char *path);
 bool cb_exists(const char *path);
 bool cb_dir_writable(const char *path);
 int cb_replace_file(const char *from, const char *to); /* `to` may exist */

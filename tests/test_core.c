@@ -180,6 +180,25 @@ static void test_park(void)
         fclose(f);
     CHECK(cb_park_open(path[0], &back, &b, &park) == AVERROR_INVALIDDATA && !cb_exists(path[0]));
     free(all);
+
+    /* next to the clips, where there is room; and found after somebody has chosen another folder for them */
+    const char *const queue = "test_park.tmp/clips/" CB_PARK_QUEUE;
+    CHECK(cb_mkdir_p("test_park.tmp/clips") == 0 && cb_mkdir_p("test_park.tmp/full") == 0);
+    CHECK(cb_park_write(&s, &a, "test_park.tmp/clips", &stop, &park) == 0 && park);
+    CHECK(cb_park_find("test_park.tmp/clips", path, 4) == 1 && !strncmp(path[0], queue, strlen(queue)));
+    cb_park_leave(&park);
+    CHECK(cb_park_find("test_park.tmp/other", path, 4) == 1 && !strncmp(path[0], queue, strlen(queue)));
+    CHECK(cb_park_open(path[0], &back, &b, &park) == 0 && cb_park_read(&back, park) == 0 && wrong_bytes(&back) == 0);
+    cb_snapshot_free(&back);
+    cb_park_done(&park);
+    CHECK(!cb_exists(queue) && cb_exists("test_park.tmp/clips")); /* it was the last one */
+    /* that folder cannot be: the cache folder takes it */
+    CHECK((f = fopen("test_park.tmp/full/" CB_PARK_QUEUE, "wb")) && !fclose(f));
+    CHECK(cb_park_write(&s, &a, "test_park.tmp/full", &stop, &park) == 0 && park);
+    CHECK(cb_park_find("test_park.tmp/full", path, 4) == 1 && !strstr(path[0], CB_PARK_QUEUE));
+    cb_park_done(&park);
+    CHECK(cb_park_find("test_park.tmp/full", path, 4) == 0);
+    remove("test_park.tmp/full/" CB_PARK_QUEUE);
     cb_snapshot_free(&s);
     avcodec_free_context(&sound);
 

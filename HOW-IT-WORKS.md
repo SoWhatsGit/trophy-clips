@@ -134,6 +134,8 @@ flowchart TD
   if the clip is not done by then, at 500 MB a second at most, and deleted when the clip is done. If the power goes
   off, Trophy crashes or the computer is turned off, the next start finds it and goes on, whether you record then
   or not. Every piece has a checksum: if the last ones did not get onto the drive, the clip is a little shorter.
+  It is in a hidden folder next to your clips, `.trophy-queue`, as that is the drive you chose for them. If there is no room, or the
+  drive is unplugged, it goes to Trophy's own folder. If you choose another folder for clips, Trophy still finds those that wait in the old one.
 * **Memory.** There is one limit, by default a sixteenth of the computer's memory. The recording gets what it needs, up to half.
   Every few seconds Trophy looks at how much it takes in all, compressing included. If that is more than the limit, waiting clips
   leave the memory, the newest first, and stay on the drive.

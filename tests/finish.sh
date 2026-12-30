@@ -42,8 +42,8 @@ until_ok()
 }
 gone() { ! kill -0 "$1" 2> /dev/null; }
 clips() { find "$D/clips" -name '*.mp4' | wc -l; }
-waiting() { find "$D/cache/trophy-clips" -name '.waiting-*' | wc -l; }
-tries() { for f in "$D"/cache/trophy-clips/.waiting-*; do od -An -tu1 -j8 -N1 "$f"; done | tr -d ' \n'; }
+waiting() { find "$D/clips" "$D/cache" -name '.waiting-*' | wc -l; }
+tries() { for f in "$D"/clips/.trophy-queue/.waiting-*; do od -An -tu1 -j8 -N1 "$f"; done | tr -d ' \n'; }
 finishing() { "$T" status 2> /dev/null | grep -q "^left=[1-9]"; }
 recording() { "$T" status 2> /dev/null | grep -q "^buffered_seconds=[3-9]"; }
 
@@ -66,6 +66,7 @@ echo "- the computer goes off: the second one ends at once, its clip waits for t
 kill -TERM $B
 until_ok 30 gone $B || die "it did not end"
 [ "$(waiting)" -ge 1 ] || die "the clip is not on the drive"
+[ "$(find "$D/cache" -name '.waiting-*' | wc -l)" = 0 ] || die "the queue is not next to the clips"
 
 echo "- the terminal closes: the first one goes on"
 kill -HUP $A
@@ -89,11 +90,12 @@ sleep 1
 kill -9 $C
 until_ok 30 gone $C
 [ "$(tries)" = 1 ] || die "a try that ended by force does not count"
-sed -i "s/^save_codec.*/save_codec = copy/" "$D/config/trophy-clips/config" # that is for new clips
+sed -i "s/^save_codec.*/save_codec = copy/; s|^dir = .*|dir = $D/clips/new|" "$D/config/trophy-clips/config" # that is for new clips
 "$T" finish || die "it could not be finished"
 [ "$(clips) $(waiting)" = "3 0" ] || die "clips, waiting: $(clips) $(waiting), not 3 0"
+[ -e "$D/clips/.trophy-queue" ] && die "the empty queue is still there"
 grep "it is saved as was set then" "$D/state/trophy-clips/diary.log" | tail -n 1 | grep -q "h264, high, slow" || die "it was saved in another way"
-sed -i "s/^save_codec.*/save_codec = h264/" "$D/config/trophy-clips/config"
+sed -i "s/^save_codec.*/save_codec = h264/; s|^dir = .*|dir = $D/clips|" "$D/config/trophy-clips/config"
 find "$D/clips" -name '*.part' | grep -q . && die "something is left behind"
 grep -q "error\|crashed" "$D/state/trophy-clips/diary.log" && die "errors in the diary"
 

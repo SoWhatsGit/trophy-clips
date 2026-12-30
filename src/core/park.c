@@ -10,12 +10,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define PIECE (4 << 20)
 #define PAUSE_MS 8               /* after each piece: at most 500 MB a second */
 #define SETTLE 16                /* pieces until they have to be on the drive */
 #define SPARE ((int64_t)5 << 30) /* to be left free there */
 #define MOST_ABOUT (256 << 20)
+#define MOST_QUEUES 16
 #define MAX_ENCS 64 /* sizes that the screen had during a clip */
 
 /* The file: this, one byte that counts tries, the length and the checksum of the next part, that
@@ -363,6 +365,25 @@ void cb_park_leave(cb_park **pp)
         release(pp);
 }
 
+static bool ends_with(const char *s, const char *end)
+{
+    const size_t n = strlen(s), k = strlen(end);
+    return n >= k && !strcmp(s + n - k, end);
+}
+
+/* And the queue's folder, if it was the last one in there. */
+static void delete_file(const char *path)
+{
+    char folder[1200];
+    remove(path);
+    snprintf(folder, sizeof folder, "%s", path);
+    char *name = strrchr(folder, '/');
+    if (name)
+        *name = 0;
+    if (name && ends_with(folder, "/" CB_PARK_QUEUE))
+        rmdir(folder);
+}
+
 void cb_park_done(cb_park **pp)
 {
     char path[1200];
@@ -371,7 +392,7 @@ void cb_park_done(cb_park **pp)
     snprintf(path, sizeof path, "%s", (*pp)->path);
     release(pp);
     if (*path)
-        remove(path);
+        delete_file(path);
 }
 
 static bool roomy(const char *dir, int64_t bytes)
@@ -383,14 +404,14 @@ bool cb_park_room(const char *dir, int64_t bytes)
 {
     char cache[1000];
     cb_cache_dir(cache, sizeof cache);
-    return roomy(cache, bytes) || roomy(dir, bytes);
+    return roomy(dir, bytes) || roomy(cache, bytes);
 }
 
 int64_t cb_park_budget(const char *dir, int64_t parked)
 {
     char cache[1000];
     cb_cache_dir(cache, sizeof cache);
-    const char *const dirs[] = { cache, dir };
+    const char *const dirs[] = { dir, cache };
     int64_t most = 0;
     for (int i = 0; i < 2; i++)
     {
@@ -440,10 +461,94 @@ static uint32_t sum(const uint8_t *data, size_t n)
     return (uint32_t)av_adler32_update(1, data, n);
 }
 
-int cb_park_write(const cb_snapshot *s, const cb_clip_about *about, const char *dir, atomic_bool *stop, cb_park **out)
+/* Folders for clips that had a queue: somebody may choose another one while clips wait there. A line each. */
+static void queues_file(char *path, size_t n)
+{
+    char cache[1000];
+    cb_cache_dir(cache, sizeof cache);
+    snprintf(path, n, "%s/queues", cache);
+}
+
+static int queues(char (*dirs)[1000], int most)
+{
+    char path[1100], line[1002];
+    int n = 0;
+    queues_file(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    while (f && fgets(line, sizeof line, f))
+    {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!*line)
+            continue;
+        if (n == most) /* the oldest one goes */
+            memmove(dirs[0], dirs[1], sizeof *dirs * (size_t)--n);
+        snprintf(dirs[n++], sizeof *dirs, "%.999s", line);
+    }
+    if (f)
+        fclose(f);
+    return n;
+}
+
+static void remember(const char *dir)
+{
+    char path[1100], known[MOST_QUEUES][1000];
+    for (int i = queues(known, MOST_QUEUES); i-- > 0;)
+        if (!strcmp(known[i], dir))
+            return;
+    cb_cache_dir(path, sizeof path);
+    cb_mkdir_p(path);
+    queues_file(path, sizeof path);
+    FILE *f = fopen(path, "a");
+    if (!f)
+        return;
+    fprintf(f, "%s\n", dir);
+    fclose(f);
+}
+
+/* The whole file, in that folder. */
+static int write_in(cb_park *p, const cb_snapshot *s, const text *t, const char *where, atomic_bool *stop)
 {
     static atomic_int count;
-    char cache[1000], when[32];
+    const bool queue = ends_with(where, "/" CB_PARK_QUEUE);
+    char when[32];
+    /* named after the time, for their order */
+    int ms = cb_stamp(when, sizeof when);
+    for (char *c = when; *c; c++)
+        if (*c == ' ' || *c == ':')
+            *c = *c == ' ' ? '_' : '-';
+    snprintf(p->path, sizeof p->path, "%s/.waiting-%s-%03d-%d", where, when, ms, atomic_fetch_add(&count, 1) % 1000);
+    /* Twice, as another program may take the folder away when its last clip is done. */
+    for (int i = 0; i < 2 && p->file == -1; i++)
+        if (!queue || !cb_mkdir_hidden(where))
+            p->file = cb_big_open(p->path, true);
+    if (p->file == -1)
+    {
+        p->path[0] = 0;
+        return AVERROR(EACCES);
+    }
+    const uint32_t head[2] = { (uint32_t)t->n, sum(t->data, t->n) };
+    p->used = 0;
+    p->pieces = 0;
+    int e = push(p, magic, sizeof magic, stop);
+    if (e >= 0 && (e = push(p, "", 1, stop)) >= 0 && (e = push(p, head, sizeof head, stop)) >= 0)
+        e = push(p, t->data, t->n, stop);
+    for (int i = 0; i < s->n && e >= 0; i++)
+        e = push(p, s->pkts[i]->data, (size_t)s->pkts[i]->size, stop);
+    if (e >= 0 && (e = flush(p)) >= 0)
+        e = cb_big_settle(p->file);
+    if (e < 0)
+    {
+        cb_big_close(p->file);
+        p->file = -1;
+        delete_file(p->path);
+        p->path[0] = 0;
+    }
+    return e;
+}
+
+int cb_park_write(const cb_snapshot *s, const cb_clip_about *about, const char *dir, atomic_bool *stop, cb_park **out)
+{
+    char where[2][1000];
     int64_t bytes = 0;
     text t = { 0 };
     cb_park *p = calloc(1, sizeof *p);
@@ -464,36 +569,24 @@ int cb_park_write(const cb_snapshot *s, const cb_clip_about *about, const char *
         put_about(&t, s, about, p->sums);
         e = t.bad ? AVERROR(ENOMEM) : 0;
     }
-    cb_cache_dir(cache, sizeof cache);
-    const char *where = e < 0                              ? NULL
-                      : roomy(cache, bytes + (int64_t)t.n) ? cache
-                      : roomy(dir, bytes + (int64_t)t.n)   ? dir
-                                                           : NULL;
-    if (e >= 0 && !where)
-        e = AVERROR(ENOSPC);
+    p->payload_at = ABOUT_AT + (int64_t)t.n;
+    bytes += (int64_t)t.n;
     if (e >= 0)
-    { /* named after the time, for their order */
-        int ms = cb_stamp(when, sizeof when);
-        for (char *c = when; *c; c++)
-            if (*c == ' ' || *c == ':')
-                *c = *c == ' ' ? '_' : '-';
-        snprintf(p->path, sizeof p->path, "%s/.waiting-%s-%03d-%d", where, when, ms, atomic_fetch_add(&count, 1) % 1000);
-        if ((p->file = cb_big_open(p->path, true)) == -1)
+    {
+        cb_cache_dir(where[1], sizeof where[1]);
+        e = AVERROR(ENOSPC);
+        if (snprintf(where[0], sizeof where[0], "%s/%s", dir, CB_PARK_QUEUE) < (int)sizeof where[0] && roomy(dir, bytes))
         {
-            p->path[0] = 0;
-            e = AVERROR(EACCES);
+            remember(dir);
+            e = write_in(p, s, &t, where[0], stop);
+        }
+        if (e < 0 && e != AVERROR_EXIT)
+        {
+            LOGN("no place for the queue in the clips' folder: %s; trying Trophy's own", av_err2str(e));
+            e = roomy(where[1], bytes) ? write_in(p, s, &t, where[1], stop) : AVERROR(ENOSPC);
         }
     }
-    const uint32_t head[2] = { (uint32_t)t.n, e < 0 ? 0 : sum(t.data, t.n) };
-    p->payload_at = ABOUT_AT + (int64_t)t.n;
-    if (e >= 0 && (e = push(p, magic, sizeof magic, stop)) >= 0 && (e = push(p, "", 1, stop)) >= 0 &&
-        (e = push(p, head, sizeof head, stop)) >= 0)
-        e = push(p, t.data, t.n, stop);
     free(t.data);
-    for (int i = 0; i < s->n && e >= 0; i++)
-        e = push(p, s->pkts[i]->data, (size_t)s->pkts[i]->size, stop);
-    if (e >= 0 && (e = flush(p)) >= 0)
-        e = cb_big_settle(p->file);
     free(p->piece);
     p->piece = NULL;
     if (e < 0)
@@ -647,16 +740,23 @@ static int by_time(const void *a, const void *b)
 
 int cb_park_find(const char *dir, char (*paths)[1200], int most)
 {
-    char where[2][1000];
-    int n = 0;
-    cb_cache_dir(where[0], sizeof where[0]);
-    snprintf(where[1], sizeof where[1], "%s", dir);
-    for (int i = 0; i < 2; i++)
+    char known[MOST_QUEUES + 1][1000], where[MOST_QUEUES + 3][1016];
+    int n = 0, folders = 0, k = queues(known, MOST_QUEUES);
+    bool there = false;
+    for (int i = 0; i < k; i++)
+        there |= !strcmp(known[i], dir);
+    if (!there)
+        snprintf(known[k++], sizeof *known, "%s", dir);
+    cb_cache_dir(where[folders++], 1000);
+    snprintf(where[folders++], sizeof *where, "%s", dir); /* where they were for a while, before there was a folder for them */
+    for (int i = 0; i < k; i++)
+        snprintf(where[folders++], sizeof *where, "%.999s/%s", known[i], CB_PARK_QUEUE);
+    for (int i = 0; i < folders; i++)
     {
-        DIR *d = i && !strcmp(where[0], where[1]) ? NULL : opendir(where[i]);
+        DIR *d = i == 1 && !strcmp(where[0], where[1]) ? NULL : opendir(where[i]);
         for (struct dirent *f; d && n < most && (f = readdir(d));)
             if (!strncmp(f->d_name, ".waiting-", 9) && strlen(f->d_name) < 100)
-                snprintf(paths[n++], sizeof *paths, "%.1000s/%.99s", where[i], f->d_name);
+                snprintf(paths[n++], sizeof *paths, "%.1015s/%.99s", where[i], f->d_name);
         if (d)
             closedir(d);
     }

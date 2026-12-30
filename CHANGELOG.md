@@ -10,7 +10,7 @@ major.minor.patch; the ones here are tags in the repository and
 
 * **Clips you saved survive a power cut**, a crash, or turning off the computer too early. Trophy keeps what was
   recorded of a clip on your drive until its video is done, and finishes the rest as soon as you open it again. The
-  file is deleted then.
+  file is deleted then. It is in a hidden folder next to your clips, `.trophy-queue`, so that it takes no room on another drive.
 * Clips that wait for their turn no longer pile up in memory. When Trophy
   takes more than the "Memory limit" in the settings, they wait only on your drive.
 * Up to 16 clips can wait for their turn, not 8, as long as there is room for them on your drive.

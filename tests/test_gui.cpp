@@ -154,10 +154,12 @@ private slots:
 #ifdef Q_OS_WIN
         qputenv("TROPHY_HOME", (m_dir.path() + "/trophy-clips").toUtf8());
         qputenv("TROPHY_SOCKET", "test-gui");
+        qputenv("USERPROFILE", m_dir.path().toUtf8()); // clips and their queue are in there
 #else
         qputenv("XDG_CONFIG_HOME", m_dir.path().toUtf8());
         qputenv("XDG_STATE_HOME", m_dir.path().toUtf8());
         qputenv("XDG_CACHE_HOME", m_dir.path().toUtf8()); // or the user's own clips would be finished
+        qputenv("HOME", m_dir.path().toUtf8());           // the queue is next to them
         qputenv("TROPHY_SOCKET", (m_dir.path() + "/none.sock").toUtf8());
         qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/none"); // or somebody's file manager would open
 #endif

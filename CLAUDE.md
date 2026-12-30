@@ -134,6 +134,8 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   program does it (`finish_clips` in `main.c`), so that nothing starts over, on a channel of its own (`ipc.h`), and
   a new recorder may run meanwhile. Only one program compresses at a time (`take_turn`). It ends early only if the
   computer goes off (SIGTERM) or for the installer (`leave`): the clips are on the drive.
+* The queue is in `.trophy-queue` in the clips' folder (the user, 30 December 2026): people choose a drive with room for clips, and cleaning programs empty
+  caches. The cache folder is only for when that does not work. `queues` in there lists the folders that had one, for when somebody chooses another.
 * Every saved clip is on the drive until it is done (`park.c`), to survive a power cut, a crash or being killed; opening
   Trophy goes on with them at once (`trophy-clips finish`, `finishOld`). That comes before sparing the SSD. The memory
   limit only decides how many of them are in memory as well.
@@ -294,7 +296,7 @@ it would tear apart are between `clang-format off` and `on`.
 * `report.cpp` makes tables of the lines "clip N: ..." (`recorder.c`, `compress.c`), "going on with them as" (`main.c`) and "memory: ", "work: "
   (`health.c`): change both, and the test `report` in `test_gui.cpp`.
 * Tests must not write the user's diary: give them their own `XDG_STATE_HOME`, which has to be absolute.
-  Nor finish the user's clips: their own `XDG_CACHE_HOME` too.
+  Nor finish the user's clips: their own `XDG_CACHE_HOME` and a `dir` of their own, as the queue is in there.
 * A crash in a report on Windows is "trophy-clips.exe+0x1234": look it up with the files that `build.sh` keeps in
   `build-win/symbols-VERSION`.
 

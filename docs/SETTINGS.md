@@ -58,7 +58,7 @@ games showed either way.
 
 | Setting | What it does | Normally |
 |---|---|---|
-| **Folder** | Where your clips go. | `Videos/Clips` |
+| **Folder** | Where your clips go. Those that are not done yet wait there too, in the hidden folder `.trophy-queue`, so choose a drive with some room. | `Videos/Clips` |
 | **File names** | What clips are called. | game, date, time |
 | **Subfolders** | Puts the clips of each game in a folder of their own. | one per game |
 | **Save with** | The keys that save a clip. | Alt+F10 |

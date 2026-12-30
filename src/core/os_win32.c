@@ -315,6 +315,15 @@ int cb_mkdir_p(const char *path)
     }
 }
 
+int cb_mkdir_hidden(const char *path)
+{
+    if (CreateDirectoryA(path, NULL))
+        SetFileAttributesA(path, FILE_ATTRIBUTE_HIDDEN);
+    else if (!cb_exists(path))
+        return last_error();
+    return 0;
+}
+
 bool cb_dir_writable(const char *path)
 {
     /* Attributes and permissions do not tell reliably; trying does. */

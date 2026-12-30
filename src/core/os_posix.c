@@ -357,6 +357,11 @@ int cb_mkdir_p(const char *path)
     return mkdir(buf, 0755) && errno != EEXIST ? -errno : 0;
 }
 
+int cb_mkdir_hidden(const char *path)
+{
+    return mkdir(path, 0700) && errno != EEXIST ? -errno : 0;
+}
+
 static const char *home(void)
 {
     const char *h = getenv("HOME");
@@ -417,6 +422,8 @@ intptr_t cb_big_open(const char *path, bool create)
     int f = open(path, O_RDWR | O_CLOEXEC | (create ? O_CREAT | O_EXCL : 0), 0600);
     if (f >= 0 && flock(f, LOCK_EX | LOCK_NB))
     {
+        if (create) /* some drives know no locks */
+            unlink(path);
         close(f);
         return -1;
     }
