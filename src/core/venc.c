@@ -344,10 +344,10 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
     x->sample_aspect_ratio = (AVRational){ 1, 1 };
     x->gop_size = cfg->fps * cfg->keyint;
     x->max_b_frames = 0;
-    int kbps = cb_config_video_kbps(cfg);
+    int kbps = FFMIN(cb_config_video_kbps(cfg), cb_config_most_kbps(w, h));
     if (cb_config_ring_mb(cfg)) /* all that memory would be a waste */
         kbps = FFMIN(kbps, cb_config_plenty_kbps(w, h, cfg->fps));
-    if (!cfg->max_mb && !strcmp(c->family, "software")) /* there every bit takes time from the game */
+    if (!strcmp(c->family, "software") && (strcmp(cfg->save_codec, "copy") || !cfg->memory_mb)) /* there every bit takes time from the game */
         kbps = FFMIN(kbps, cfg->bitrate_kbps);
     if (cfg->percent)
         kbps = kbps * cfg->percent / 100;
@@ -443,7 +443,7 @@ static int try_with_less(cb_venc *v, const cb_config *cfg, const candidate *c, i
     LOGN("%s does not work here: %s", c->name, av_err2str(r));
     reset(v);
     cb_config less = *cfg;
-    less.max_mb = less.auto_mb = 0;
+    less.memory_mb = less.quarter_mb = 0;
     less.bitrate_kbps = 100000;
     if (!cb_config_ring_mb(cfg) || r == AVERROR_ENCODER_NOT_FOUND || cb_config_video_kbps(cfg) <= 100000)
         return r;
@@ -683,6 +683,13 @@ static bool wanted(const cb_config *cfg, const candidate *c)
            (!strcmp(cfg->encoder, "auto") || !strcmp(cfg->encoder, c->family));
 }
 
+/* Some AMD cards encode AV1 only in blocks of 64x16, and make frames of other sizes larger, 1080p too. */
+static bool whole_blocks(const candidate *c, int w, int h)
+{
+    const bool amd = !strcmp(c->family, "amf") || !strcmp(c->family, "vaapi");
+    return !amd || strcmp(c->codec, "av1") || (w % 64 == 0 && h % 16 == 0);
+}
+
 static cb_venc *venc_open(const cb_config *cfg, const AVFrame *like)
 {
     const int w = like->width, h = like->height;
@@ -696,17 +703,16 @@ static cb_venc *venc_open(const cb_config *cfg, const AVFrame *like)
     v->fed = like->hw_frames_ctx ? AV_PIX_FMT_NV12 : like->format;
     v->opened_w = w;
     v->opened_h = h;
-    /* If the recording is the clip, the format that looks best at its size, but
-     * AV1 last: not every video editor opens it. */
-    if (!strcmp(cfg->save_codec, "copy") && !strcmp(cfg->codec, "auto"))
+    /* The format that looks best at its size. If the recording is the clip, AV1 last: not every video editor opens it. */
+    if (!strcmp(cfg->codec, "auto"))
     {
-        static const char *const best[] = { "hevc", "h264", "av1" };
+        static const char *const best[2][3] = { { "av1", "hevc", "h264" }, { "hevc", "h264", "av1" } };
         for (int k = 0; k < 3; k++)
         {
             cb_config one = *cfg;
-            strcpy(one.codec, best[k]);
+            strcpy(one.codec, best[!strcmp(cfg->save_codec, "copy")][k]);
             for (int i = 0; i < N_CAND; i++)
-                if (wanted(&one, &candidates[i]) && strcmp(candidates[i].family, "software") &&
+                if (wanted(&one, &candidates[i]) && strcmp(candidates[i].family, "software") && whole_blocks(&candidates[i], w, h) &&
                     open_candidate(v, cfg, &candidates[i], w, h) >= 0)
                     return v;
         }
@@ -715,11 +721,23 @@ static cb_venc *venc_open(const cb_config *cfg, const AVFrame *like)
     for (int again = 0; again < 2; again++)
     {
         for (int software = 0; software < 2; software++) /* any GPU first */
+        {
+            /* In another format rather than on the processor, which a game needs. */
+            cb_config any = *cfg;
+            strcpy(any.codec, "auto");
+            for (int i = 0; i < N_CAND && software && strcmp(cfg->codec, "auto") && !strcmp(cfg->encoder, "auto"); i++)
+                if (wanted(&any, &candidates[i]) && strcmp(candidates[i].family, "software") &&
+                    open_candidate(v, cfg, &candidates[i], w, h) >= 0)
+                {
+                    LOGW("the graphics card cannot record %s here; taking %s", cfg->codec, candidates[i].codec);
+                    return v;
+                }
             for (int i = 0; i < N_CAND; i++)
                 if (wanted(&last, &candidates[i]) &&
                     software == (strcmp(candidates[i].family, "software") == 0) &&
                     open_candidate(v, cfg, &candidates[i], w, h) >= 0)
                     return v;
+        }
         /* Fedora comes with nothing but AV1, for AMD GPUs and for the processor. */
         if (strcmp(cfg->codec, "auto"))
             break;

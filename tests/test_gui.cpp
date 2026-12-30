@@ -25,6 +25,7 @@
 
 static void shot(QWidget *w, const char *name)
 {
+    QCoreApplication::processEvents(); // rows that came or went
     if (qEnvironmentVariableIsSet("SHOTS"))
         w->grab().save(qEnvironmentVariable("SHOTS") + "/qt_" + name + ".png");
 }
@@ -166,30 +167,39 @@ private slots:
         auto *memory = d.findChild<QSpinBox *>("memory");
         auto *plenty = d.findChild<QLabel *>("plenty");
         QCOMPARE(memory->text(), "Automatic");
-        QVERIFY(plenty->text().startsWith("Recording takes up to about ") && plenty->text().contains("almost lossless"));
-        QVERIFY(!plenty->text().contains("a lot"));
-        auto *queue = d.findChild<QSpinBox *>("queue");
-        QCOMPARE(queue->text(), "Automatic");
-        queue->setValue(1 << 17);
-        QVERIFY(plenty->text().contains("take up to 131.1 GB more") && plenty->text().contains("a lot"));
-        queue->setValue(3000);
+        QVERIFY(plenty->text().startsWith("The recording takes up to about ") && plenty->text().contains("It is almost lossless."));
+        QVERIFY(!plenty->text().contains("never takes more"));
         shot(&d, "memory");
-        memory->setValue(64); // this screen is small, so little is enough
-        QVERIFY(plenty->text().contains("up to about 60 MB") && plenty->text().contains("almost lossless from "));
-        memory->setValue(120000);
-        QVERIFY(plenty->text().endsWith("The recording is almost lossless."));
-        memory->setValue(1024);
+        memory->setValue(128); // this screen is small, so little is enough
+        QVERIFY(plenty->text().contains("up to about 60 MB of memory") && plenty->text().contains("if Trophy takes more than 130 MB"));
+        QVERIFY(plenty->text().contains("would be almost lossless with a limit of ") && !plenty->text().contains("Mbit/s"));
+        memory->setValue(1 << 17);
+        QVERIFY(plenty->text().contains("is almost lossless.") && plenty->text().contains("never takes more than a quarter"));
+        memory->setValue(2048);
+        auto *buffer = d.findChild<QComboBox *>("buffer");
+        QCOMPARE(buffer->currentText(), "Automatic");
+        buffer->setCurrentIndex(buffer->findData("av1"));
         auto *codec = d.findChild<QComboBox *>("codec");
         codec->setCurrentIndex(codec->findData("h264"));
         auto *how = d.findChild<QComboBox *>("how"), *quality = d.findChild<QComboBox *>("quality");
         QCOMPARE(how->currentData().toString(), "compress"); // the default
         QCOMPARE(quality->currentText(), "Medium");
-        quality->setCurrentIndex(quality->findText("Low"));
+        quality->setCurrentIndex(quality->findData("small"));
+        // each way to save shows its own options only
         how->setCurrentIndex(how->findData("copy"));
-        QVERIFY(!codec->isEnabled() && !quality->isEnabled());
+        QVERIFY(!codec->isVisible() && !quality->isVisible());
+        QVERIFY(memory->isVisible() && buffer->isVisible() && d.findChild<QSpinBox *>("limit")->isVisible());
+        QVERIFY(plenty->text().contains("a clip of 90 seconds is a file of about 20 MB. The size limit does not allow more."));
         shot(&d, "instant");
+        d.findChild<QSpinBox *>("limit")->setValue(0);
+        QVERIFY(plenty->text().contains("That is almost lossless."));
+        memory->setValue(0);
+        QVERIFY(plenty->text().contains("recorded at 40"));
+        shot(&d, "instant_free");
+        memory->setValue(2048);
+        d.findChild<QSpinBox *>("limit")->setValue(25);
         how->setCurrentIndex(how->findData("compress"));
-        QVERIFY(codec->isEnabled() && quality->isEnabled());
+        QVERIFY(codec->isVisible() && quality->isVisible() && buffer->isVisible());
         auto *tabs = d.findChild<QTabWidget *>("tabs");
         shot(&d, "video");
         tabs->setCurrentIndex(1);
@@ -237,9 +247,9 @@ private slots:
         cb_config c = read();
         QCOMPARE(c.seconds, 90);
         QCOMPARE(c.save_mb, 25);
-        QCOMPARE(c.max_mb, 1024);
-        QCOMPARE(c.queue_mb, 3000);
+        QCOMPARE(c.memory_mb, 2048);
         QCOMPARE(c.save_codec, "h264");
+        QCOMPARE(c.codec, "av1");
         QCOMPARE(c.save_quality, "small");
         QCOMPARE(c.n_extra, 1);
         QCOMPARE(c.extra[0].name, "discord");
@@ -297,6 +307,7 @@ private slots:
     void shortcut()
     {
         SettingsDialog d;
+        d.findChild<QTabWidget *>("tabs")->setCurrentIndex(2);
         d.show();
         auto *keys = d.findChild<QKeySequenceEdit *>("keys");
         auto now = [&]
@@ -340,6 +351,7 @@ private slots:
     void names()
     {
         SettingsDialog d;
+        d.findChild<QTabWidget *>("tabs")->setCurrentIndex(2);
         d.show();
         auto *name = d.findChild<QLineEdit *>("name");
         auto *example = d.findChild<QLabel *>("example");
@@ -365,17 +377,26 @@ private slots:
         QCOMPARE(read().game_folders, "off");
     }
 
+    // Going to Instant and back does not lose what clips are compressed to.
     void instant()
     {
-        for (const char *how : { "copy", "compress" })
+        const char *const codec[] = { "copy", "av1", "copy", "av1" }, *const how[] = { "copy", "compress", "copy", "compress" };
+        {
+            SettingsDialog d;
+            auto *box = d.findChild<QComboBox *>("codec");
+            box->setCurrentIndex(box->findData("av1"));
+            d.accept();
+        }
+        for (int i = 0; i < 4; i++)
         {
             SettingsDialog d;
             auto *box = d.findChild<QComboBox *>("how");
-            box->setCurrentIndex(box->findData(how));
+            box->setCurrentIndex(box->findData(how[i]));
             d.accept();
-            QCOMPARE(read().save_codec, QString(how) == "copy" ? "copy" : "hevc");
+            QCOMPARE(read().save_codec, codec[i]);
             SettingsDialog again;
-            QCOMPARE(again.findChild<QComboBox *>("how")->currentData().toString(), how);
+            QCOMPARE(again.findChild<QComboBox *>("how")->currentData().toString(), how[i]);
+            QCOMPARE(again.findChild<QComboBox *>("codec")->currentData().toString(), "av1");
         }
     }
 

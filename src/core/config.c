@@ -34,6 +34,7 @@ void cb_config_defaults(cb_config *c)
     strcpy(c->audio_codec, "aac");
     c->audio_kbps = 160;
     strcpy(c->save_codec, "hevc");
+    strcpy(c->efficient_codec, "hevc");
     strcpy(c->save_quality, "balanced");
     strcpy(c->save_effort, "normal");
     c->discard = 1;
@@ -53,6 +54,11 @@ static char *trim(char *s)
     while (e > s && isspace((unsigned char)e[-1]))
         *--e = 0;
     return s;
+}
+
+static int64_t lesser(int64_t a, int64_t b)
+{
+    return a < b ? a : b;
 }
 
 static int one_of(const char *v, const char *const *list)
@@ -95,10 +101,18 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
 
     if (!strcmp(key, "seconds"))
         return set_int(&c->seconds, key, v, 1, 3600, err, errn);
+    if (!strcmp(key, "queue_mb")) /* up to 0.1.5, as the next one */
+        return 0;
     if (!strcmp(key, "max_mb"))
-        return set_int(&c->max_mb, key, v, 0, 1 << 20, err, errn);
-    if (!strcmp(key, "queue_mb"))
-        return set_int(&c->queue_mb, key, v, 0, 1 << 20, err, errn);
+    { /* for the recording alone */
+        int mb;
+        if (set_int(&mb, key, v, 0, 1 << 20, err, errn))
+            return -1;
+        c->memory_mb = mb ? (int)lesser(2 * (int64_t)mb, 1 << 20) : c->memory_mb;
+        return 0;
+    }
+    if (!strcmp(key, "memory_mb"))
+        return set_int(&c->memory_mb, key, v, 0, 1 << 20, err, errn);
     if (!strcmp(key, "fps"))
         return set_int(&c->fps, key, v, 1, 500, err, errn);
     if (!strcmp(key, "bitrate"))
@@ -159,6 +173,13 @@ int cb_config_set(cb_config *c, const char *key, const char *v, char *err, size_
         if (cb_hotkey_parse(&h, v, err, errn) < 0)
             return -1;
         return set_str(c->shortcut, sizeof c->shortcut, key, v, err, errn);
+    }
+    if (!strcmp(key, "efficient_codec"))
+    {
+        static const char *const ok[] = { "hevc", "av1", "h264", NULL };
+        if (!one_of(v, ok))
+            FAIL("efficient_codec must be hevc, av1 or h264, not '%s'", v);
+        return set_str(c->efficient_codec, sizeof c->efficient_codec, key, v, err, errn);
     }
     if (!strcmp(key, "save_codec"))
     {
@@ -331,15 +352,17 @@ size_t cb_config_text(const cb_config *c, char *out, size_t n)
     size_t len = 0;
 #define ADD(...) len += (size_t)snprintf(len < n ? out + len : NULL, len < n ? n - len : 0, __VA_ARGS__)
     ADD("# Trophy settings; `trophy-clips help` explains them\n"
-        "seconds = %d\nmax_mb = %d\nqueue_mb = %d\ncodec = %s\nencoder = %s\nfps = %d\nbitrate = %d\n"
+        "seconds = %d\nmemory_mb = %d\ncodec = %s\nencoder = %s\nfps = %d\nbitrate = %d\n"
         "light = %d\nkeyint = %d\ncursor = %d\naudio_codec = %s\naudio_bitrate = %d\n",
-        c->seconds, c->max_mb, c->queue_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->light, c->keyint,
+        c->seconds, c->memory_mb, c->codec, c->encoder, c->fps, c->bitrate_kbps, c->light, c->keyint,
         c->cursor, c->audio_codec, c->audio_kbps);
     ADD("save_codec = %s\nsave_quality = %s\nsave_effort = %s\nsave_passes = %d\n"
         "save_mb = %d\ndiscard = %d\nsounds = %d\n"
         "shortcut = %s\ndir = %s\ncontainer = %s\n",
         c->save_codec, c->save_quality,
         c->save_effort, c->save_passes, c->save_mb, c->discard, c->sounds, *c->shortcut ? c->shortcut : "none", c->dir, c->container);
+    if (!strcmp(c->save_codec, "copy"))
+        ADD("efficient_codec = %s\n", c->efficient_codec);
     ADD("name = %s\ngame_folders = %s\n", c->name, c->game_folders);
     ADD("capture = %s\n", c->capture);
     if (!c->direct) /* likewise */
@@ -424,26 +447,42 @@ int cb_config_memory_mb(const cb_config *c, int video_kbps)
  * cost the compressed clip 0.2 points of VMAF. */
 #define PLENTY 0.452
 
+int cb_config_most_kbps(int width, int height)
+{
+    return width * (int64_t)height < 3840 * 1080 ? 200000 : 400000;
+}
+
 int cb_config_plenty_kbps(int width, int height, int fps)
 {
-    double kbps = width * (double)height * fps * PLENTY / 1000;
-    return kbps < 40000 ? 40000 : kbps < 400000 ? (int)kbps
-                                                : 400000;
+    const double kbps = width * (double)height * fps * PLENTY / 1000;
+    const int most = cb_config_most_kbps(width, height);
+    return kbps < 40000 ? 40000 : kbps < most ? (int)kbps
+                                              : most;
 }
 
 void cb_config_auto_memory(cb_config *c, int64_t total)
 {
-    const int64_t mb = (total >> 20) / 8;
-    c->auto_mb = (int)(mb < 512 ? 512 : mb > 1 << 20 ? 1 << 20
-                                                     : mb);
+    const int64_t mb = (total >> 20) / 4;
+    c->quarter_mb = (int)(mb < 512 ? 512 : lesser(mb, 1 << 20));
+}
+
+
+int cb_config_most_mb(const cb_config *c)
+{
+    if (!c->quarter_mb)
+        return c->memory_mb;
+    if (!c->memory_mb)
+        return c->quarter_mb < 4 * 512 ? 512 : c->quarter_mb / 4;
+    return (int)lesser(c->memory_mb, c->quarter_mb);
 }
 
 int cb_config_ring_mb(const cb_config *c)
 {
-    /* An instant clip is what was recorded, so there the bitrate decides. */
-    if (!strcmp(c->save_codec, "copy"))
-        return c->max_mb;
-    return c->max_mb && (!c->auto_mb || c->max_mb < c->auto_mb) ? c->max_mb : c->auto_mb;
+    const int most = cb_config_most_mb(c);
+    if (strcmp(c->save_codec, "copy"))
+        return most > 1 ? most / 2 : most;
+    /* The file gets as large, so only if somebody asked for more than the bitrate. */
+    return c->memory_mb ? most : 0;
 }
 
 int cb_config_video_kbps(const cb_config *c)
@@ -455,8 +494,7 @@ int cb_config_video_kbps(const cb_config *c)
         double fits = cb_config_ring_mb(c) * (double)(1 << 20) / 125 / ring_seconds(c) - audio_kbps(c);
         fits = fits < 500 ? 500 : fits > 500000 ? 500000
                                                 : fits;
-        if (!copy || fits < most)
-            most = (int)fits;
+        most = (int)fits;
     }
     if (!copy || !c->save_mb)
         return most;
@@ -466,15 +504,6 @@ int cb_config_video_kbps(const cb_config *c)
     if (kbps < 500)
         kbps = 500;
     return kbps < most ? (int)kbps : most;
-}
-
-int cb_config_queue_mb(const cb_config *c, int64_t total)
-{
-    if (c->queue_mb)
-        return c->queue_mb;
-    int64_t mb = (total >> 20) / 8;
-    return mb < 512 ? 512 : mb > 16384 ? 16384
-                                       : (int)mb;
 }
 
 int64_t cb_config_card_queue(int64_t total)

@@ -138,6 +138,8 @@ signals:
 
 private:
     QWidget *videoPage(const QString &encoder);
+    QWidget *filesPage();
+    void explain();
     QWidget *audioPage();
     void addTrack(const cb_track_cfg &t);
     void renumber();
@@ -146,13 +148,14 @@ private:
     cb_config m_cfg;
     RunningApps *m_running;
     QLabel *m_error;
-    QComboBox *m_how, *m_codec, *m_quality;
+    QComboBox *m_how, *m_buffer, *m_codec, *m_quality;
     QLineEdit *m_dir, *m_name;
     QComboBox *m_folders;
-    QLabel *m_example;
+    QLabel *m_example, *m_plenty;
     ShortcutEdit *m_keys;
     QCheckBox *m_login, *m_light, *m_sounds;
-    QSpinBox *m_seconds, *m_fps, *m_limit, *m_memory, *m_queue;
+    QSpinBox *m_seconds, *m_fps, *m_limit, *m_memory;
+    bool m_software;
     QRadioButton *m_multi, *m_single;
     QWidget *m_tracks;
     QVBoxLayout *m_rowsLayout;

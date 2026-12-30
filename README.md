@@ -24,21 +24,25 @@ your `Videos/Clips` folder. That is all there is to it.
 ### Why is it using so much memory?
 
 Because the last minute has to be somewhere, and Trophy keeps it in memory (RAM) instead of writing to your
-drive all day. **On a normal screen (1080p, 60 fps) that is about 0.6 GB**, and 1.8 GB at 1440p and 120 fps. The recording itself never takes
-more than an eighth of your computer's memory. It does not grow while you play: the oldest second goes as a new one comes in.
+drive all day. **On a normal screen (1080p, 60 fps) that is about 0.6 GB.** Faster screens and longer clips take more, but unless
+you allow it, the recording and the clips you saved stay within a sixteenth of your computer's memory. It does not grow while you
+play: the oldest second goes as a new one comes in.
 
-![Memory that Trophy takes while recording, on a computer with 16 GB](data/how/memory.svg)
+![Memory that Trophy takes, on a computer with 16 GB](data/how/memory.svg)
 
 So if you see a screenshot of Trophy with 10 GB or more, that person asked for it. This decides how much it takes:
 
-* **A longer clip.** Each minute you want to go back takes about 0.4 GB at 1080p and 60 fps.
+* **A longer clip.** Each minute you want to go back takes about 0.4 GB at 1080p and 60 fps, until the limit is reached. From then
+  on, longer clips are recorded with a lower bitrate.
 * **Saving.** After you press the button, Trophy makes the clip small, which takes 1 to 3 GB on top for a few
   minutes. If you save several clips in a row, the later ones wait for their turn, in memory while
   there is room and otherwise on your drive. When they are done, all of that is given back.
-* **"Recording memory" in the settings.** On "Automatic" the recording looks almost lossless, but never takes more than
-  an eighth of your computer's memory. A smaller number takes less of it, and fast scenes look a little less good.
+* **"Memory limit" in the settings.** The most that Trophy should take: a sixteenth of your computer's memory on "Automatic". The
+  recording gets as much as it takes to look almost lossless, up to half. When everything together takes more than the limit,
+  clips that wait stay only on your drive. A larger number, up to a quarter of your memory, makes clips look better
+  if you record more than a minute, or at 1440p and 120 fps, or have only 8 GB. The settings say what would be enough.
 
-Want it to take less? Choose a shorter clip, a smaller "Recording memory", or "Instant" for saving.
+Want it to take less? Choose a shorter clip, a smaller "Memory limit", or "Instant" for saving.
 
 ### What if the power goes off?
 
@@ -85,25 +89,25 @@ a clip smaller afterwards, so everything has to be recorded in poor quality from
 |---|---|
 | it to just work | nothing, it is ready |
 | to send clips to friends | "Keep files under": the limit of your chat app, such as 10 MB. Or press "Trim and share" for a link |
-| clips to edit later | Quality: High. Leave Codec on H.265 |
-| the smallest files | Codec: AV1, Quality: Low |
+| clips to edit later | Processing level: High. Leave Saved codec on H.265 |
+| the smallest files | Saved codec: AV1, Processing level: Low |
 | clips to be ready at once | Saving: Instant |
 | it to run well on an old computer | Clip length: 30 seconds, Frame rate: 30, Saving: Instant |
-| the very best | Quality: High, Codec: AV1 if your editor opens it |
+| the very best | Processing level: High, Saved codec: AV1 if your editor opens it |
 
 ### Every setting, one by one
 
 | Setting | What it does | Normally |
 |---|---|---|
+| **Saving** | *Efficient*: takes a few minutes in the background, and gives small files that look good. *Instant*: done in a second, but the files are larger. [More about that](#instant-or-efficient) | Efficient |
 | **Clip length** | How far back a clip goes. Longer takes more memory. | 60 seconds |
 | **Frame rate** | How smooth the video is. 60 is what most videos have; 120 looks smooth in slow motion, and makes larger files. | 60 |
 | **Lighter** | Only there if your graphics card cannot record. Takes less of your processor, for a slightly softer image. | off |
-| **Recording memory** | How much memory the last minute may take. More is a better recording, not a smaller file. | Automatic: almost lossless, up to an eighth of your memory. A number can only make that less |
-| **Waiting clips** | How much memory clips may take that you saved and that are not done yet. The rest of them waits on your drive. Clips look the same either way. | Automatic: an eighth of your memory |
+| **Buffer codec**, or **Codec** with Instant | The format of the recording. With Efficient the saved file does not depend on it, and Automatic takes the best your graphics card has: AV1, else H.265, else H.264. If your graphics card cannot record the one you choose, Trophy takes another. | Automatic |
+| **Saved codec** (Efficient) | The kind of video file. *H.265*: small, and opens in video editors. *AV1*: smallest, but some editors cannot open it. *H.264*: opens everywhere, but is the largest. | H.265 |
+| **Processing level** (Efficient) | How much work goes into a clip after you save it: how good it looks, and how long you wait. For a clip of one minute: High up to about 5 minutes, Medium 3, Low 1. Slow computers may need longer. You can go on playing. | Medium |
 | **Keep files under** | No clip gets larger than this. The longer the clip, the worse it looks at the same size. | No limit |
-| **Saving** | *Efficient*: takes a few minutes in the background, and gives small files that look good. *Instant*: done in a second, but the files are larger. [More about that](#instant-or-efficient) | Efficient |
-| **Codec** | The kind of video file. *H.265*: small, and opens in video editors. *AV1*: smallest, but some editors cannot open it. *H.264*: opens everywhere, but is the largest. | H.265 |
-| **Quality** | How good it looks, and how long you wait for it. For a clip of one minute: High up to about 5 minutes, Medium 3, Low 1. Slow computers may need longer. You can go on playing. | Medium |
+| **Memory limit** | The most memory that Trophy should take. The recording gets up to half; when everything together takes more than the limit, clips that wait stay only on your drive, and look the same. The clip being compressed stays in memory, and needs another 1 to 3 GB. With Instant nothing waits, so all of it is for the recording, which becomes the file: with a number it looks as good as fits, and files are larger. | Automatic: a sixteenth of your memory |
 | **Folder** | Where your clips go. | `Videos/Clips` |
 | **File names** | What clips are called: the game, the date and the time. | game, date, time |
 | **Subfolders** | Puts the clips of each game in a folder of their own. | one per game |
@@ -234,7 +238,7 @@ in the buffer, so that clips overlap.)
 Clips are saved one at a time, and up to 16 can wait for their turn. If they take more than a quarter of your free space,
 the next ones are recorded with 70% or 50% of the bitrate until there is room again, and have a sound of their own. A clip is only refused
 if neither the drive nor the memory has room for it. Until a clip is done, what was recorded of it is also in a file in `~/.cache/trophy-clips` or
-`%LOCALAPPDATA%\trophy-clips` (or next to the clips, if there is more room), and `queue_mb` says how much of that stays in
+`%LOCALAPPDATA%\trophy-clips` (or next to the clips, if there is more room), and when Trophy takes more than `memory_mb`, they do not stay in
 memory as well. If Trophy or the computer ends before, the clip is finished the next time.
 
 Stopping the recorder, or closing its terminal, ends the recording at once and gives back its memory. The clips go
@@ -321,8 +325,8 @@ one click in the GUI. That also works while recording:
 [HOW-IT-WORKS.md](HOW-IT-WORKS.md) shows every step in charts, for everybody. In short:
 
 * Recording uses a high bitrate and a cheap encoder, because it only costs RAM.
-  For "Efficient" clips it is almost lossless: 200 Mbit/s at 1440p and 120 fps, 56 at 1080p and 60, or
-  what fits into an eighth of the memory, or into less, if `max_mb` ("Recording memory" in the settings) says so.
+  For "Efficient" clips it is almost lossless: 200 Mbit/s at 1440p and 120 fps, which is the most (400 for 4K and for wide screens from 3440x1440 or 3840x1080 on), 56 at 1080p and 60, or
+  what fits into half of a sixteenth of the memory, or of `memory_mb` ("Memory limit" in the settings).
   Without a GPU that can record, it is `bitrate`. The size of the files does not depend on it.
 * Without a GPU that can record, the processor does (x264). `light = 1` ("Lighter" in the
   settings, which show it only then) takes less of it, for an image a little less sharp.
@@ -334,7 +338,7 @@ one click in the GUI. That also works while recording:
   a faster preset. `save_effort` is the preset to begin with, and `save_passes` lifts
   the time limit. Clips always keep the monitor's resolution. If a game changes that, a
   clip from before and after becomes two files, one for each size.
-* AV1 makes smaller files (`save_codec = av1`, or "Codec" in the settings), but
+* AV1 makes smaller files (`save_codec = av1`, or "Saved codec" in the settings), but
   some video editors cannot open it, Premiere Pro among them. H.264 opens
   everywhere. With "Instant" saving the key is `codec`.
 * "Instant" saving (`save_codec = copy`) skips all this: the recording is the

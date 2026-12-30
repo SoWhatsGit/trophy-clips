@@ -185,9 +185,20 @@ static void test_park(void)
 
     cb_config c;
     cb_config_defaults(&c);
-    CHECK(cb_config_queue_mb(&c, 64LL << 30) == 8192 && cb_config_queue_mb(&c, 2LL << 30) == 512);
-    c.queue_mb = 100;
-    CHECK(cb_config_queue_mb(&c, 64LL << 30) == 100);
+    CHECK(cb_config_most_mb(&c) == 0 && cb_config_ring_mb(&c) == 0); /* the computer's memory is not known */
+    cb_config_auto_memory(&c, 64LL << 30);
+    CHECK(cb_config_most_mb(&c) == 4096 && cb_config_ring_mb(&c) == 2048);
+    cb_config_auto_memory(&c, 4LL << 30); /* a sixteenth would be too little for anything */
+    CHECK(cb_config_most_mb(&c) == 512);
+    cb_config_auto_memory(&c, 64LL << 30);
+    c.memory_mb = 4000;
+    CHECK(cb_config_most_mb(&c) == 4000 && cb_config_ring_mb(&c) == 2000);
+    cb_config_auto_memory(&c, 8LL << 30); /* never more than a quarter of the computer's */
+    CHECK(cb_config_most_mb(&c) == 2048 && cb_config_ring_mb(&c) == 1024);
+    strcpy(c.save_codec, "copy"); /* nothing waits there */
+    CHECK(cb_config_ring_mb(&c) == 2048);
+    c.memory_mb = 0;
+    CHECK(cb_config_ring_mb(&c) == 0);
     CHECK(cb_config_card_queue(16LL << 30) == 256 << 20 && cb_config_card_queue(4LL << 30) == 128 << 20);
     CHECK(cb_config_card_queue(1LL << 30) == 64 << 20 && cb_config_card_queue(0) == 128 << 20);
 }
@@ -454,35 +465,45 @@ static void test_bitrate(void)
     /* Memory decides, but not over the size of an instant clip. */
     cb_config_defaults(&c);
     c.seconds = 90;
-    c.max_mb = 2000;
+    c.memory_mb = 4000;
     CHECK(cb_config_resolve(&c, err, sizeof err) == 0);
     kbps = cb_config_video_kbps(&c);
     CHECK(kbps > 130000 && kbps < 160000);
     mb = (kbps + c.audio_kbps * c.n_tracks) * 125. * (c.seconds + c.keyint + 1) / (1 << 20);
     CHECK(mb < 1750 && cb_config_max_bytes(&c) == (size_t)2000 << 20);
     CHECK(abs(cb_config_memory_mb(&c, kbps) - 2000) <= 1);
-    c.max_mb = 100; /* less of everything, but no shorter */
+    c.memory_mb = 200; /* less of everything, but no shorter */
     CHECK(cb_config_video_kbps(&c) < 8000 && cb_config_video_kbps(&c) > 5000);
-    c.max_mb = 2000;
-    strcpy(c.save_codec, "copy");
+    c.memory_mb = 2000;
+    strcpy(c.save_codec, "copy"); /* all of it, and without a number the bitrate */
+    CHECK(cb_config_video_kbps(&c) == kbps);
+    c.memory_mb = 0;
     CHECK(cb_config_video_kbps(&c) == c.bitrate_kbps);
 
-    /* Nothing set: what looks almost lossless, or fits into an eighth of the memory. */
-    CHECK(abs(cb_config_plenty_kbps(2560, 1440, 120) - 200000) < 1000 && cb_config_plenty_kbps(3840, 2160, 60) > 220000);
-    CHECK(cb_config_plenty_kbps(1280, 720, 30) == 40000 && cb_config_plenty_kbps(7680, 4320, 120) == 400000);
-    c.max_mb = 0;
+    /* Nothing set: what looks almost lossless, or fits into half of a sixteenth of the memory. */
+    CHECK(abs(cb_config_plenty_kbps(2560, 1440, 120) - 200000) < 1000 && cb_config_plenty_kbps(2560, 1440, 240) == 200000);
+    CHECK(cb_config_most_kbps(2560, 1440) == 200000 && cb_config_most_kbps(2560, 1600) == 200000);
+    CHECK(cb_config_most_kbps(2560, 1080) == 200000 && cb_config_most_kbps(3840, 2160) == 400000);
+    CHECK(cb_config_most_kbps(3440, 1440) == 400000 && cb_config_most_kbps(3840, 1080) == 400000);
+    CHECK(cb_config_plenty_kbps(1280, 720, 30) == 40000 && cb_config_plenty_kbps(3840, 2160, 120) == 400000);
     cb_config_auto_memory(&c, 8LL << 30);
     CHECK(cb_config_ring_mb(&c) == 0 && cb_config_video_kbps(&c) == c.bitrate_kbps); /* not for instant clips */
     strcpy(c.save_codec, "hevc");
-    CHECK(cb_config_ring_mb(&c) == 1024 && cb_config_max_bytes(&c) == (size_t)1 << 30);
-    CHECK(cb_config_video_kbps(&c) > 60000 && cb_config_video_kbps(&c) < 80000);
+    CHECK(cb_config_ring_mb(&c) == 256 && cb_config_max_bytes(&c) == (size_t)1 << 28);
+    CHECK(cb_config_video_kbps(&c) > 15000 && cb_config_video_kbps(&c) < 20000);
     cb_config_auto_memory(&c, 64LL << 30);
-    CHECK(cb_config_ring_mb(&c) == 8192 && cb_config_video_kbps(&c) > 200000);
-    c.max_mb = 100000; /* a number only makes it less */
-    CHECK(cb_config_ring_mb(&c) == 8192);
-    c.max_mb = 2000;
-    CHECK(cb_config_ring_mb(&c) == 2000);
+    CHECK(cb_config_ring_mb(&c) == 2048 && cb_config_video_kbps(&c) > 130000);
+
+    /* What older versions wrote: the first was for the recording alone. */
+    CHECK(cb_config_set(&c, "max_mb", "700", err, sizeof err) == 0 && cb_config_set(&c, "queue_mb", "300", err, sizeof err) == 0);
+    CHECK(c.memory_mb == 1400);
     strcpy(c.save_codec, "copy");
+    char text[4000];
+    strcpy(c.efficient_codec, "av1");
+    cb_config_text(&c, text, sizeof text);
+    CHECK(strstr(text, "\nefficient_codec = av1\n") != NULL);
+    CHECK(strstr(text, "\nmemory_mb = 1400\n") && !strstr(text, "max_mb") && !strstr(text, "queue_mb"));
+    CHECK(cb_config_set(&c, "efficient_codec", "copy", err, sizeof err) != 0);
     c.save_mb = 100;
     CHECK(cb_config_video_kbps(&c) < 9000);
 }

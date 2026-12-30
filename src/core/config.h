@@ -34,10 +34,9 @@ typedef struct
 typedef struct
 {
     int seconds;
-    int max_mb;   /* memory for the buffer; 0: automatic */
-    int auto_mb;  /* no setting: the most on this computer, see cb_config_auto_memory; 0: not known */
-    int percent;  /* no setting: of the bitrate for clips that are compressed again; 0: all */
-    int queue_mb; /* and for clips being saved or waiting for that; 0: see cb_config_queue_mb */
+    int memory_mb;  /* the most Trophy should take, see cb_config_most_mb; 0: a sixteenth of the computer's memory */
+    int quarter_mb; /* no setting: a quarter of this computer's memory, see cb_config_auto_memory; 0: not known */
+    int percent;    /* no setting: of the bitrate for clips that are compressed again; 0: all */
 
     char codec[16];   /* auto | h264 | hevc | av1 */
     char encoder[32]; /* auto | nvenc | vaapi | software | FFmpeg encoder name */
@@ -64,13 +63,14 @@ typedef struct
     int n_tracks;
 
     /* How a clip is stored. Recording favours speed; saving can take its time. */
-    char save_codec[8];    /* hevc | av1 | h264 | copy: keep what was recorded */
-    char save_quality[12]; /* high | balanced | small */
-    char save_effort[8];   /* fast | normal | slow: smaller for the same quality */
-    int save_passes;       /* tries at meeting save_mb, more only if none fits; 0: automatic */
-    int sounds;            /* tell by a sound that a clip was saved, or was not */
-    int save_mb;           /* upper limit on the file size; 0: none */
-    int discard;           /* forget what was saved, so clips do not overlap */
+    char save_codec[8];      /* hevc | av1 | h264 | copy: keep what was recorded */
+    char efficient_codec[8]; /* while that is copy: what the window goes back to */
+    char save_quality[12];   /* high | balanced | small */
+    char save_effort[8];     /* fast | normal | slow: smaller for the same quality */
+    int save_passes;         /* tries at meeting save_mb, more only if none fits; 0: automatic */
+    int sounds;              /* tell by a sound that a clip was saved, or was not */
+    int save_mb;             /* upper limit on the file size; 0: none */
+    int discard;             /* forget what was saved, so clips do not overlap */
 
     char shortcut[48]; /* keys that save a clip, see hotkey.h; empty: none */
     char dir[512];
@@ -94,22 +94,27 @@ int cb_config_set(cb_config *c, const char *key, const char *value, char *err, s
 int cb_config_add_track(cb_config *c, const char *spec, char *err, size_t errn);
 /* Checks the settings as a whole and lays out the tracks. */
 int cb_config_resolve(cb_config *c, char *err, size_t errn);
-/* The recording's video bitrate: the one set, or the best that fits into max_mb,
+/* The recording's video bitrate: the one set, or the best that fits into cb_config_ring_mb,
  * as clips that are compressed again gain from it. With `save_codec = copy` the
  * recording is the clip, so it is no higher than what keeps a full one under
  * save_mb. All need a resolved configuration. */
 int cb_config_video_kbps(const cb_config *c);
-/* What queue_mb means on a computer with this much memory, in bytes. */
-int cb_config_queue_mb(const cb_config *c, int64_t total);
 /* Bytes that frames may take in a graphics card with so much memory while they wait for the encoder: games need it. */
 int64_t cb_config_card_queue(int64_t total);
-/* The max_mb that gives this bitrate. */
+/* The memory for a recording with this bitrate. */
 int cb_config_memory_mb(const cb_config *c, int video_kbps);
-/* From here on more hardly shows in the compressed clip: 0.75 bits per pixel. */
+/* No recording gets more, whatever is set: 200 Mbit/s, and 400 for 4K and wide screens: 32:9 at 1080p, 21:9 at 1440p, and
+ * whatever has more pixels. */
+int cb_config_most_kbps(int width, int height);
+/* From here on more hardly shows in the compressed clip: 200 Mbit/s at 1440p120. */
 int cb_config_plenty_kbps(int width, int height, int fps);
 /* total: the computer's memory. To be called before the two above count. */
 void cb_config_auto_memory(cb_config *c, int64_t total);
-/* The least of max_mb and an eighth of the computer's memory; 0: the bitrate decides */
+/* The most for everything: memory_mb, but never more than a quarter of the computer's memory; without a number a sixteenth,
+ * and at least 512 MB. */
+int cb_config_most_mb(const cb_config *c);
+/* What of it the recording may take. All of it for instant clips, which are written in a moment. Else half: a clip that is
+ * being compressed stays in memory, and may be as large as the recording that goes on. 0: the bitrate decides */
 int cb_config_ring_mb(const cb_config *c);
 size_t cb_config_max_bytes(const cb_config *c);
 

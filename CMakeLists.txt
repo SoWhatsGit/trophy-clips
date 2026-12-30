@@ -240,7 +240,7 @@ foreach(HOW copy hevc)
   add_test(NAME seam_leaner_${HOW} COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software save_codec=${HOW} leaner=50)
 endforeach()
 add_test(NAME seam_parked COMMAND test_seam ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software
-         save_codec=h264 save_effort=fast queue_mb=1)
+         save_codec=h264 save_effort=fast tight=1)
 set_tests_properties(seam seam_compressed seam_leaner_copy seam_leaner_hevc seam_parked PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
 
 # What becomes of clips when the recorder ends: stopped, told to leave, or killed.

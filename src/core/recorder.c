@@ -75,10 +75,10 @@ struct cb_recorder
     atomic_int progress; /* of the running job, in percent */
     cb_thread parker;
     bool parker_started;
-    cb_cond park_wake;     /* with job_lock */
-    int writing;           /* the id of the clip that is being written there */
-    atomic_bool park_stop; /* it is done already */
-    int64_t queue_bytes;
+    cb_cond park_wake;      /* with job_lock */
+    int writing;            /* the id of the clip that is being written there */
+    atomic_bool park_stop;  /* it is done already */
+    int64_t memory;         /* the most to take, in bytes */
     int64_t card_memory;    /* 0: not known */
     int done, failed_clips; /* since the start, or cb_recorder_close */
 
@@ -114,7 +114,7 @@ struct cb_recorder
     atomic_int slowest; /* ms */
 };
 
-atomic_int cb_recorder_hold_ms, cb_recorder_percent;
+atomic_int cb_recorder_hold_ms, cb_recorder_percent, cb_recorder_tight;
 
 cb_recorder *cb_recorder_new(const cb_config *cfg)
 {
@@ -133,7 +133,10 @@ cb_recorder *cb_recorder_new(const cb_config *cfg)
     cb_cond_init(&r->park_wake);
     cb_load l;
     cb_load_now(&l);
-    r->queue_bytes = (int64_t)cb_config_queue_mb(cfg, l.total) << 20;
+    cb_config c = *cfg;
+    if (!c.quarter_mb)
+        cb_config_auto_memory(&c, l.total);
+    r->memory = (int64_t)cb_config_most_mb(&c) << 20;
     cb_mutex_init(&r->lock);
     cb_mutex_init(&r->opening);
     r->percent = 100;
@@ -190,7 +193,7 @@ void cb_recorder_close(cb_recorder *r)
     if (!r->job_stop)
         r->done = r->failed_clips = 0;
     r->job_stop = true;
-    r->queue_bytes = 0;
+    r->memory = 0;
     cb_signal(&r->job_wake);
     cb_signal(&r->park_wake);
     cb_unlock(&r->job_lock);
@@ -438,6 +441,8 @@ static int begin(cb_recorder *r, const AVFrame *f)
         r->q_most = av_clip(FFMIN(r->cfg->fps / 2, most / (x->width * x->height * 3 / 2)), QUEUE_LEAST, QUEUE);
     LOGN("up to %d frames may wait for the encoder%s", r->q_most,
          cb_venc_direct(r->venc) ? "; they stay on the graphics card" : "");
+    LOGN("Trophy may take %.1f GB of memory for everything, and %d MB of that for the recording; clips that wait make room",
+         (double)r->memory / (1 << 30), cb_config_memory_mb(r->cfg, (int)(x->bit_rate / 1000)));
     LOGN("asking the encoder for %d kbit/s, at its peaks for %d", (int)(x->bit_rate / 1000), (int)(x->rc_max_rate / 1000));
     LOGI("recording %dx%d at %d fps with %s, keeping the last %d s in memory",
          x->width, x->height, r->cfg->fps, cb_venc_name(r->venc), r->cfg->seconds);
@@ -745,29 +750,33 @@ static bool pending(const save_job *j)
     return j->state == CB_SAVE_WAITING || j->state == CB_SAVE_RUNNING;
 }
 
-/* Lets go of the memory of clips that wait, the last ones first, while they take more than they are allowed. */
+/* Lets go of the memory of clips that wait, the last ones first, while the program takes more than it should: with the
+ * recording, the clip at work, and what compressing that needs. */
 static bool let_go(cb_recorder *r)
 {
+    cb_load l;
+    cb_load_now(&l);
+    const int64_t most = cb_recorder_tight ? 0 : r->memory;
+    int64_t over = l.mine + l.mine_swapped - most;
     bool any = false;
-    for (;;)
+    while (over > 0)
     {
-        int64_t bytes = 0;
         save_job *last = NULL;
         for (int i = 0; i < JOBS; i++)
         {
             save_job *j = &r->jobs[i];
-            if (!pending(j) || j->let_go)
-                continue;
-            bytes += j->bytes;
-            if (j->state == CB_SAVE_WAITING && j->park && (!last || j->id > last->id))
+            if (j->state == CB_SAVE_WAITING && j->park && !j->let_go && (!last || j->id > last->id))
                 last = j;
         }
-        if (bytes <= r->queue_bytes || !last)
-            return any;
+        if (!last)
+            break;
         cb_park_let_go(&last->snap);
         last->let_go = any = true;
-        LOGN("clip %d: waits on the drive only, to save %.0f MB of memory", last->id, (double)last->bytes / 1e6);
+        over -= last->bytes;
+        LOGN("clip %d: waits on the drive only, to save %.0f MB of memory; Trophy takes %.0f MB, and should not take more than %.0f", last->id,
+             (double)last->bytes / 1e6, (double)(l.mine + l.mine_swapped) / 1e6, (double)most / 1e6);
     }
+    return any;
 }
 
 /* Puts every clip on the drive until it is done, so that it is not lost if the power goes off. */
@@ -794,7 +803,7 @@ static void *park_thread(void *arg)
             break;
         if (!j || (!r->leaving && now < j->asked + SOON_NS))
         {
-            cb_wait_until(&r->park_wake, &r->job_lock, j ? j->asked + SOON_NS : now + 60 * CB_NS);
+            cb_wait_until(&r->park_wake, &r->job_lock, j ? j->asked + SOON_NS : now + 5 * CB_NS);
             continue;
         }
         cb_snapshot copy = j->copy;
@@ -978,7 +987,7 @@ static int right_percent(cb_recorder *r)
     const int64_t clip = cb_venc_ctx(r->venc)->bit_rate / 8 * 100 / r->percent * r->cfg->seconds;
     cb_unlock(&r->lock);
     const int64_t drive = cb_park_budget(r->cfg->dir, parked) - unwritten;
-    const int64_t left = FFMAX(drive, r->queue_bytes - all) - (int64_t)now.bytes;
+    const int64_t left = FFMAX(drive, r->memory - all) - (int64_t)now.bytes;
     const int percent = left >= 3 * clip ? 100 : left >= clip * 3 / 2 ? 70
                                                                       : 50;
     if (percent < 100 || percent != r->percent)
@@ -1175,7 +1184,7 @@ static int save(cb_recorder *r, const cb_save_opts *o, char *err, size_t errn)
     { /* it would stay in memory, and the recording fills as much again */
         cb_load l;
         cb_load_now(&l);
-        if (held + size > r->queue_bytes && size > l.free / 2)
+        if (held + 2 * size > r->memory && size > l.free / 2)
         {
             cb_snapshot_free(&j->snap);
             LOGN("no room: this clip has %.0f MB, those waiting take %.0f MB of memory, and %.0f MB of that are free", (double)size / 1e6,

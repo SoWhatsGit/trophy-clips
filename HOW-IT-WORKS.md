@@ -76,8 +76,8 @@ of its own for encoding video.
   seconds there is a *keyframe*, which is complete on its own. A clip can only start at one, so
   the memory always drops everything up to the next keyframe.
 * **Which encoder.** The first that works: NVIDIA's, AMD's or Intel's, else the processor (x264).
-  For "Efficient" it is usually H.264, as that is only an intermediate step. For "Instant" it is
-  H.265 where the card has it, because then the recording is the clip.
+  For "Efficient" it is AV1 where the card has it, else H.265, else H.264: nobody sees that format, so the one that looks best
+  at its size wins. For "Instant" it is H.265 first, because then the recording is the clip, and some editors cannot open AV1.
 * **The mix** is track 1, since most players only play the first one. It is everything you hear
   and the microphone.
 * **When the graphics card is busy**, frames wait for the encoder: half a second of them, and at most 256 MB, or less
@@ -130,8 +130,9 @@ flowchart TD
   if the clip is not done by then, at 500 MB a second at most, and deleted when the clip is done. If the power goes
   off, Trophy crashes or the computer is turned off, the next start finds it and goes on, whether you record then
   or not. Every piece has a checksum: if the last ones did not get onto the drive, the clip is a little shorter.
-* **Memory.** Clips that wait are kept in memory too while there is room, by default an eighth of the computer's.
-  Beyond that the last ones in the line are only on the drive, and are read back when it is their turn.
+* **Memory.** There is one limit, by default a sixteenth of the computer's memory. The recording gets what it needs, up to half.
+  Every few seconds Trophy looks at how much it takes in all, compressing included. If that is more than the limit, waiting clips
+  leave the memory, the newest first, and stay on the drive.
 * **A long line** may take a quarter of the free space on your drive. When there is room for fewer than three more clips,
   the next one is recorded with 70% of the bitrate, and with 50% when it gets tighter, until the line is shorter. A
   second encoder is started for that while the first goes on, and takes over exactly at the cut, so nothing is missing between
@@ -218,7 +219,7 @@ flowchart TD
     class A,B test
 ```
 
-| Quality | Looks | May take, for a clip of 2 minutes |
+| Processing level | Looks | May take, for a clip of 2 minutes |
 |---|---|---|
 | High | as good as it gets | 5 times its length: 10 minutes |
 | Medium | very good | 3 times: 6 minutes |

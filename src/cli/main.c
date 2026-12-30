@@ -47,14 +47,13 @@ static const char usage[] =
     "\n"
     "Options for run (each is also a setting in the config file):\n"
     "  --seconds N               length of the buffer (60)\n"
-    "  --max_mb N                memory for it, never more than an eighth of the\n"
-    "                            computer's (0: that).\n"
-    "                            Clips that are compressed again get the best bitrate\n"
-    "                            that fits, whatever --bitrate says, until it looks almost\n"
-    "                            lossless: 200 Mbit/s at 2560x1440 and 120 fps\n"
-    "  --queue_mb N              memory for clips that are being saved or wait for that\n"
-    "                            (0: an eighth of the computer's). What does not fit waits\n"
-    "                            on the drive, in the cache folder\n"
+    "  --memory_mb N             the most memory to take (0: 1/16 of the computer's;\n"
+    "                            never more than a quarter). Clips that are compressed\n"
+    "                            again get the best bitrate for which half of it is\n"
+    "                            enough, until it looks almost lossless: 200 Mbit/s at\n"
+    "                            2560x1440 and 120 fps. Clips that wait are only on the\n"
+    "                            drive, in the cache folder, if it all takes more.\n"
+    "                            For clips kept as they are, all of it is for recording\n"
     "  --codec auto|h264|hevc|av1  video codec in memory (auto)\n"
     "  --encoder NAME            auto, nvenc, vaapi, software or an FFmpeg name (auto)\n"
     "  --nvidia cuda|d3d11|try   Windows, with an NVIDIA card: how it gets the frames. The\n"
@@ -64,7 +63,9 @@ static const char usage[] =
     "                            memory on the way to the encoder, if that works (1)\n"
     "  --fps N                   frame rate (60)\n"
     "  --bitrate KBPS            video bitrate in memory (40000), for clips that are kept\n"
-    "                            as they are, and without a GPU that can record\n"
+    "                            as they are if no memory is set, and without a GPU that can record.\n"
+    "                            Never more than 200000, or 400000 for 4K, 3440x1440,\n"
+    "                            3840x1080 and larger\n"
     "  --light 0|1               without a GPU that can record: take a third less of the\n"
     "                            processor, for an image a little less sharp (0).\n"
     "                            With --fps 30 it is about a third of the work\n"
@@ -84,6 +85,7 @@ static const char usage[] =
     "                            recording: instant, and larger or not as good. It then\n"
     "                            uses the GPU's hevc if it has that, at a bitrate that\n"
     "                            suits save_mb. Some video editors cannot open av1\n"
+    "  --efficient_codec hevc|av1|h264   while that is copy: what the window goes back to\n"
     "  --save_quality high|balanced|small   (balanced)\n"
     "  --save_effort fast|normal|slow   slower makes smaller files (normal)\n"
     "  --save_passes N           tries at getting close to save_mb, 1 to 9; more only if\n"
@@ -115,8 +117,7 @@ static const char usage[] =
 
 static const struct option options[] = {
     { "seconds", 1, 0, 's' },
-    { "max_mb", 1, 0, 's' },
-    { "queue_mb", 1, 0, 's' },
+    { "memory_mb", 1, 0, 's' },
     { "codec", 1, 0, 's' },
     { "encoder", 1, 0, 's' },
     { "nvidia", 1, 0, 's' },
@@ -131,6 +132,7 @@ static const struct option options[] = {
     { "dir", 1, 0, 's' },
     { "container", 1, 0, 's' },
     { "save_codec", 1, 0, 's' },
+    { "efficient_codec", 1, 0, 's' },
     { "save_quality", 1, 0, 's' },
     { "save_effort", 1, 0, 's' },
     { "save_passes", 1, 0, 's' },

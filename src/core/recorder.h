@@ -81,6 +81,7 @@ int cb_recorder_slowest(cb_recorder *r);
 /* For tests: the encoder stands still for so long, once. */
 extern atomic_int cb_recorder_hold_ms;
 extern atomic_int cb_recorder_percent; /* likewise: with how much of the bitrate to record from the next save on */
+extern atomic_int cb_recorder_tight;   /* likewise: no memory for clips that wait */
 /* Once capturing has stopped: waits until all clips are written. */
 void cb_recorder_finish(cb_recorder *r);
 /* Decodes the last two seconds in memory on the processor, which takes about as long. How

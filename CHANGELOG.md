@@ -11,8 +11,8 @@ major.minor.patch; the ones here are tags in the repository and
 * **Clips you saved survive a power cut**, a crash, or turning off the computer too early. Trophy keeps what was
   recorded of a clip on your drive until its video is done, and finishes the rest as soon as you open it again. The
   file is deleted then.
-* Clips that wait for their turn no longer pile up in memory. "Waiting clips" in the settings says how much memory
-  they may take, normally an eighth of what the computer has; the rest of them waits on your drive.
+* Clips that wait for their turn no longer pile up in memory. When Trophy
+  takes more than the "Memory limit" in the settings, they wait only on your drive.
 * Up to 16 clips can wait for their turn, not 8, as long as there is room for them on your drive.
 * **Close Trophy whenever you like**: stopping the recording or quitting takes effect at once, and the clips you
   saved are finished in the background. The window shows how far they are, and you can start recording again
@@ -34,11 +34,21 @@ major.minor.patch; the ones here are tags in the repository and
   instead of going through the computer's memory and back. That should take a little less from your games, and lose fewer
   frames when the card is busy. Trophy tries it out when recording starts, and goes the old way if it does not work.
 * A clip is named after the game also if you left it up to 30 seconds before saving.
-* The settings say how much memory Trophy will take, and warn if that is a lot for your computer. "Memory" is
-  called "Recording memory" now.
-* **Better clips without changing a setting:** with "Recording memory" on "Automatic", the recording is now as detailed as is
-  practical for your screen and frame rate, and takes up to an eighth of your computer's memory. It was the same 40 Mbit/s for
-  everybody, which is little for fast games in 1440p. A number set by hand can only make it less. A clip of one minute at 1080p and 60 fps takes about 0.4 GB.
+* **One memory limit** in the settings, for everything Trophy does. The recording gets what it needs to look almost lossless, up to
+  half, and clips that wait make room when it all takes more, also because one is being compressed. Normally the limit is a sixteenth
+  of your computer's memory; a number may be up to a quarter. If you had set "Memory" before, which was for the recording alone, the
+  number is twice as large now.
+* **The settings are tidier.** How clips are saved comes first, and only the options that go with it are shown: for Instant the
+  codec, the size limit and the memory limit, for Efficient also the codec it is saved in and the processing level ("Quality" before).
+  The window says how large an Instant clip gets. Folder, names and shortcut have a page of their own.
+* You can choose the codec of the recording. If your graphics card does not know it, Trophy takes another one it does know. With
+  Efficient, Automatic now records in AV1 if the card can, else in H.265, which look better than H.264 at the same size.
+* With Instant, a memory limit set by hand decides how good the recording is, and so how large files get. Before, it had
+  no effect above 40 Mbit/s.
+* **Better clips without changing a setting:** with "Memory limit" on "Automatic", the recording is now as detailed as is
+  practical for your screen, frame rate and memory, up to almost lossless. It was the same 40 Mbit/s for
+  everybody, which is little for fast games in 1440p. A clip of one minute at 1080p and 60 fps takes about 0.4 GB.
+  With 8 GB of memory or for long clips it can be less than before: then raise the "Memory limit".
 * With a lot of recording memory, Trophy no longer records more than it takes to look almost lossless: 200 Mbit/s at
   1440p and 120 fps. Clips that wait take a third less room.
 * Clips under a size limit use nearly all of it. Before, a sixth was left over on average.

@@ -12,6 +12,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
@@ -470,6 +471,7 @@ SettingsDialog::SettingsDialog(QWidget *parent, const QString &encoder) : QDialo
     tabs->setObjectName("tabs");
     tabs->addTab(videoPage(encoder), tr("Video"));
     tabs->addTab(audioPage(), tr("Audio tracks"));
+    tabs->addTab(filesPage(), tr("Files and shortcut"));
     m_error = new QLabel(QString::fromUtf8(err));
     m_error->setObjectName("error");
     m_error->setWordWrap(true);
@@ -486,7 +488,7 @@ SettingsDialog::SettingsDialog(QWidget *parent, const QString &encoder) : QDialo
     box->addWidget(m_error);
     box->addWidget(note);
     box->addWidget(buttons);
-    resize(620, 700);
+    resize(640, 600);
 }
 
 static QString amount(int mb)
@@ -500,6 +502,12 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
 {
     auto *w = new QWidget;
     auto *f = new QFormLayout(w);
+    const bool instant = !strcmp(m_cfg.save_codec, "copy");
+    m_software = encoder == "libx264";
+    m_how = choice("how", { { tr("Efficient"), "compress" }, { tr("Instant"), "copy" } }, instant ? "copy" : "compress");
+    auto *about = new QLabel;
+    about->setObjectName("about");
+    about->setWordWrap(true);
     m_seconds = number("seconds", 5, 3600, 5, m_cfg.seconds, tr(" seconds"));
     m_fps = number("fps", 10, 240, 5, m_cfg.fps, tr(" fps"));
     m_light = new QCheckBox(tr("Lighter, for slower computers"));
@@ -512,82 +520,127 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     {
         m_fps->setValue(on ? qMin(m_fps->value(), 30) : qMax(m_fps->value(), before));
     });
-    const bool instant = !strcmp(m_cfg.save_codec, "copy");
-    m_how = choice("how", { { tr("Efficient"), "compress" }, { tr("Instant"), "copy" } }, instant ? "copy" : "compress");
-    m_how->setToolTip(tr("Efficient: the processor compresses the clip again after you save. Smaller "
-                         "files, but it takes a while.\n"
-                         "Instant: kept as the graphics card recorded it, at a bitrate that suits "
-                         "the size limit."));
-    m_codec = choice("codec", { { tr("H.265 (small, for editing)"), "hevc" }, { tr("AV1 (smallest)"), "av1" }, { tr("H.264 (opens everywhere)"), "h264" } }, instant ? "hevc" : m_cfg.save_codec);
+    m_memory = number("memory", 0, 1 << 17, 512, m_cfg.memory_mb, tr(" MB"));
+    m_memory->setSpecialValueText(tr("Automatic"));
+    m_buffer = choice("buffer", { { tr("Automatic"), "auto" }, { tr("H.264"), "h264" }, { tr("H.265"), "hevc" }, { tr("AV1"), "av1" } }, m_cfg.codec);
+    m_codec = choice("codec", { { tr("H.265 (small, for editing)"), "hevc" }, { tr("AV1 (smallest)"), "av1" }, { tr("H.264 (opens everywhere)"), "h264" } }, instant ? m_cfg.efficient_codec : m_cfg.save_codec);
     m_codec->setToolTip(tr("Some video editors cannot open AV1, Premiere Pro among them. H.264 opens "
                            "everywhere, but its files are larger."));
-    m_quality = choice("quality", { { tr("High"), "high" }, { tr("Medium"), "balanced" }, { tr("Low"), "small" } }, m_cfg.save_quality);
-    m_quality->setToolTip(tr("How good a clip may look, and how long saving it may take: about 5 times as "
-                             "long as the clip, 3 times, or as long as the clip itself. A slow "
+    m_quality = choice("quality", { { tr("High: looks best, takes longest"), "high" }, { tr("Medium"), "balanced" }, { tr("Low: done soonest"), "small" } }, m_cfg.save_quality);
+    m_quality->setToolTip(tr("How much work goes into a clip after you save it. High may take about 5 times as "
+                             "long as the clip, Medium 3 times, and Low as long as the clip itself. A slow "
                              "computer may need more.\n"
                              "It looks less good if it would not fit the size limit."));
     m_limit = number("limit", 0, 100000, 25, m_cfg.save_mb, tr(" MB"));
     m_limit->setSpecialValueText(tr("No limit"));
-    m_memory = number("memory", 0, 1 << 17, 256, m_cfg.max_mb, tr(" MB"));
-    m_memory->setSpecialValueText(tr("Automatic"));
-    m_memory->setToolTip(tr("How much the recording may take in memory while it waits to be saved. "
-                            "Automatic is right for nearly everybody: almost lossless, but no more than "
-                            "an eighth of your computer's memory. A number can only make that less.\n"
-                            "More does not make the files larger or smaller: \"Efficient\" clips are "
-                            "made from a better recording then, which shows most in fast scenes."));
-    m_queue = number("queue", 0, 1 << 17, 256, m_cfg.queue_mb, tr(" MB"));
-    m_queue->setSpecialValueText(tr("Automatic"));
-    m_queue->setToolTip(tr("How much memory clips may take that are being saved or wait for their turn. What does "
-                           "not fit waits on your drive and comes back when it is its turn, so no clip gets worse.\n"
-                           "The clip that is being saved is always in memory, even if it is larger than this."));
-    auto *plenty = new QLabel;
-    plenty->setObjectName("plenty");
-    plenty->setWordWrap(true);
-    auto explain = [this, plenty]
-    {
-        cb_config c = m_cfg;
-        char err[256];
-        c.seconds = m_seconds->value();
-        c.fps = m_fps->value();
-        c.max_mb = m_memory->value();
-        qstrncpy(c.save_codec, "hevc", sizeof c.save_codec);
-        cb_config_resolve(&c, err, sizeof err);
-        cb_load l;
-        cb_load_now(&l);
-        cb_config_auto_memory(&c, l.total);
-        const QScreen *s = QGuiApplication::primaryScreen();
-        const QSize px = s ? s->size() * s->devicePixelRatio() : QSize(1920, 1080);
-        const int enough = cb_config_plenty_kbps(px.width(), px.height(), c.fps);
-        // What it takes comes first: people see it in their system, and wonder.
-        const int most = cb_config_memory_mb(&c, qMin(cb_config_video_kbps(&c), enough));
-        c.queue_mb = m_queue->value();
-        const int queue = cb_config_queue_mb(&c, l.total);
-        QString text = tr("Recording takes up to about %1. Clips that are being saved or wait take up to %2 more; the rest of them waits on your drive.")
-                           .arg(amount(most), amount(queue));
-        if (m_how->currentData() != "copy")
-            text += " " + tr("Compressing a clip needs another 1 to 3 GB until it is done.");
-        if (m_how->currentData() != "copy" && c.max_mb > c.auto_mb)
-            text += " " + tr("It is never more than an eighth of this computer's memory, which is %1.").arg(amount(c.auto_mb));
-        if (l.total > 0 && (double(most) + queue) * (1 << 20) > double(l.total) / 2)
-            text += " " + tr("<b>That is a lot for this computer, which has %1.</b>").arg(tr("%1 GB").arg(qRound(double(l.total) / (1 << 30))));
-        if (m_how->currentData() != "copy")
-            text += " " + (cb_config_video_kbps(&c) >= enough ? tr("The recording is almost lossless.")
-                                                              : tr("The recording is almost lossless from %1 on, which few need.")
-                                                                    .arg(amount((cb_config_memory_mb(&c, enough) + 99) / 100 * 100)));
-        plenty->setText(text);
-    };
-    for (QSpinBox *x : { m_seconds, m_fps, m_memory, m_queue })
-        connect(x, &QSpinBox::valueChanged, this, explain);
-    connect(m_how, &QComboBox::currentIndexChanged, this, explain);
-    explain();
-    auto fit = [this]
+    m_plenty = new QLabel;
+    m_plenty->setObjectName("plenty");
+    m_plenty->setWordWrap(true);
+
+    f->addRow(tr("Saving:"), m_how);
+    f->addRow(QString(), about);
+    f->addRow(tr("Clip length:"), m_seconds);
+    f->addRow(tr("Frame rate:"), m_fps);
+    f->addRow(tr("Recording:"), m_light);
+    f->addRow(tr("Buffer codec:"), m_buffer);
+    f->addRow(tr("Saved codec:"), m_codec);
+    f->addRow(tr("Processing level:"), m_quality);
+    f->addRow(tr("Keep files under:"), m_limit);
+    f->addRow(tr("Memory limit:"), m_memory);
+    f->addRow(QString(), m_plenty);
+    f->setRowVisible(m_light, m_cfg.light || encoder == "libx264"); // the only one it is for
+
+    // Each way to save has its own options, and shows no others.
+    auto fit = [this, f, about]
     {
         const bool again = m_how->currentData() != "copy";
         for (QWidget *x : { static_cast<QWidget *>(m_codec), static_cast<QWidget *>(m_quality) })
-            x->setEnabled(again);
+            f->setRowVisible(x, again);
+        qobject_cast<QLabel *>(f->labelForField(m_buffer))->setText(again ? tr("Buffer codec:") : tr("Codec:"));
+        about->setText(again ? tr("Clips are compressed again after you save them: small files that look good, ready after a few minutes.")
+                             : tr("Clips are kept just as the graphics card recorded them: ready at once, but larger or less good."));
+        m_memory->setToolTip((again ? tr("The most that Trophy should take. The recording gets up to half. Clips that wait to be compressed "
+                                         "are only on your drive if it all comes to more.\n"
+                                         "Automatic is a sixteenth of your computer's memory, and right for nearly everybody. Long clips "
+                                         "of fast games may look better with more.")
+                                    : tr("The most that the recording may take, which becomes the file. With a number it looks as good as "
+                                         "fits, until it is almost lossless, and files are as large.")) +
+                             "\n" + tr("It is never more than a quarter of your computer's memory."));
+        m_buffer->setToolTip(again ? tr("The format while recording. It says nothing about the saved file. Automatic takes the best one that "
+                                        "your graphics card can do: AV1, else H.265, else H.264.\nIf it cannot record the one you choose, "
+                                        "Trophy takes another.")
+                                   : tr("The format of the recording, and so of the file. Automatic takes H.265 if your graphics card "
+                                        "can. Some video editors cannot open AV1, Premiere Pro among them.\n"
+                                        "If your graphics card cannot record the one you choose, Trophy takes another."));
+        explain();
     };
     connect(m_how, &QComboBox::currentIndexChanged, this, fit);
+    for (QSpinBox *x : { m_seconds, m_fps, m_memory, m_limit })
+        connect(x, &QSpinBox::valueChanged, this, &SettingsDialog::explain);
     fit();
+    return w;
+}
+
+// What it takes: people see it in their system, or on their drive, and wonder.
+void SettingsDialog::explain()
+{
+    const bool instant = m_how->currentData() == "copy";
+    cb_config c = m_cfg;
+    char err[256];
+    c.seconds = m_seconds->value();
+    c.fps = m_fps->value();
+    c.memory_mb = m_memory->value();
+    c.save_mb = m_limit->value();
+    qstrncpy(c.save_codec, instant ? "copy" : "hevc", sizeof c.save_codec);
+    cb_config_resolve(&c, err, sizeof err);
+    cb_load l;
+    cb_load_now(&l);
+    cb_config_auto_memory(&c, l.total);
+    const QScreen *s = QGuiApplication::primaryScreen();
+    const QSize px = s ? s->size() * s->devicePixelRatio() : QSize(1920, 1080);
+    const int enough = cb_config_plenty_kbps(px.width(), px.height(), c.fps);
+    int kbps = cb_config_ring_mb(&c) ? qMin(cb_config_video_kbps(&c), enough) : cb_config_video_kbps(&c);
+    kbps = qMin(kbps, cb_config_most_kbps(px.width(), px.height()));
+    if (m_software && !(instant && c.memory_mb)) // as in venc.c
+        kbps = qMin(kbps, c.bitrate_kbps);
+    const int recording = cb_config_memory_mb(&c, kbps), all = cb_config_most_mb(&c);
+
+    QString text;
+    const int allowed = c.quarter_mb, wish = 2 * cb_config_memory_mb(&c, enough);
+    if (instant)
+    {
+        text = tr("The recording takes up to about %1 of memory.").arg(amount(recording));
+        const int file = int(qint64(kbps) * c.seconds / 8000);
+        text += " " + tr("It is recorded at %1 Mbit/s, so a clip of %2 seconds is a file of about %3.").arg(QLocale().toString(kbps / 1000., 'f', kbps < 9950 ? 1 : 0)).arg(c.seconds).arg(amount(c.save_mb ? qMin(file, c.save_mb) : file));
+        cb_config free = c;
+        free.save_mb = 0;
+        if (cb_config_video_kbps(&free) > cb_config_video_kbps(&c))
+            text += " " + tr("The size limit does not allow more.");
+        else if (kbps >= enough)
+            text += " " + tr("That is almost lossless.");
+        else
+            text += " " + tr("With more memory it looks better, and files are larger.");
+    }
+    else
+    {
+        text = tr("The recording takes up to about %1 of memory.").arg(amount(recording));
+        text += " " + (kbps >= enough   ? tr("It is almost lossless.")
+                       : m_software     ? QString()
+                       : wish > allowed ? tr("Shorter clips would look a little better.")
+                                        : tr("It would be almost lossless with a limit of %1.").arg(amount((wish + 99) / 100 * 100)));
+        text += " " + tr("After you save, clips wait on your drive if Trophy takes more than %1. The one that is being compressed "
+                         "stays in memory, and needs another 1 to 3 GB until it is done.")
+                          .arg(amount(all));
+    }
+    if (m_memory->value() > allowed)
+        text += " " + tr("Trophy never takes more than a quarter of this computer's memory, which is %1.").arg(amount(allowed));
+    m_plenty->setText(text);
+}
+
+QWidget *SettingsDialog::filesPage()
+{
+    auto *w = new QWidget;
+    auto *f = new QFormLayout(w);
     m_dir = new QLineEdit(QString::fromUtf8(m_cfg.dir));
     m_dir->setObjectName("dir");
     auto *browse = new QPushButton(tr("Browse…"));
@@ -601,17 +654,6 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     auto *row = new QHBoxLayout;
     row->addWidget(m_dir, 1);
     row->addWidget(browse);
-    f->addRow(tr("Clip length:"), m_seconds);
-    f->addRow(tr("Frame rate:"), m_fps);
-    f->addRow(tr("Recording:"), m_light);
-    f->setRowVisible(m_light, m_cfg.light || encoder == "libx264"); // the only one it is for
-    f->addRow(tr("Recording memory:"), m_memory);
-    f->addRow(tr("Waiting clips:"), m_queue);
-    f->addRow(QString(), plenty);
-    f->addRow(tr("Keep files under:"), m_limit);
-    f->addRow(tr("Saving:"), m_how);
-    f->addRow(tr("Codec:"), m_codec);
-    f->addRow(tr("Quality:"), m_quality);
     m_keys = new ShortcutEdit(QKeySequence(QString::fromUtf8(m_cfg.shortcut),
                                            QKeySequence::PortableText));
     m_keys->setObjectName("keys");
@@ -793,10 +835,11 @@ void SettingsDialog::accept()
     c.sounds = m_sounds->isChecked();
     const bool instant = m_how->currentData() == "copy";
     setText(c.save_codec, (instant ? m_how : m_codec)->currentData().toString());
+    setText(c.efficient_codec, m_codec->currentData().toString());
+    setText(c.codec, m_buffer->currentData().toString());
     setText(c.save_quality, m_quality->currentData().toString());
     c.save_mb = m_limit->value();
-    c.max_mb = m_memory->value();
-    c.queue_mb = m_queue->value();
+    c.memory_mb = m_memory->value();
     setText(c.dir, m_dir->text());
     setText(c.name, m_name->text());
     setText(c.game_folders, m_folders->currentData().toString());

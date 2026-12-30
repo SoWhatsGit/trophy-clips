@@ -25,6 +25,10 @@ Take out what is done.
    does not remember what went on. By the diary it was hardly a match: minutes after the last clip, the screen's mode had
    changed twice, new frames and the processor's load were down, and Steam's browser had just made a sound. The diary
    tells now when a game is in front.
+   The evening of 29 December with `07071e4` (AV1 at 40 Mbit/s kept as it is, 4 hours, mostly Apex Legends): 336 lost, none in a clip, and all of them
+   within 26 s of switching to or from the game, or with no game in front. `ask_priority` was granted, and still single frames took up to
+   985 ms. The card's memory was not it (Trophy had 0.3 GB, Windows would have given 16). Not comparable with the day before: another codec, a
+   lower bitrate and the priority at once. "Efficient", High and the leaner recording have still not run on Windows.
 2. The mouse felt off in Quake Champions with 7 or 8 clips waiting, not with 2 or 3. Clips that wait no longer fill
    the memory (`park.c`; it was 34 GB, and 21.5 on that evening), and `spare_part` came with 0.1.4. Not tried
    with a game yet: measure the worst 1% of a thread like a game's main one, as averages do not show it.
@@ -37,7 +41,7 @@ Take out what is done.
    its video was sound. Keep that check of its own video. Linux stays with CUDA: Vulkan would be another encoder,
    with a quality of its own, and was never tried.
    A smaller queue, built on 29 December 2026 and not tried on Windows yet: the recording is 200 Mbit/s at 1440p120, scaled by pixels
-   and frame rate (`PLENTY` in `config.c`), at most what fits into an eighth of the memory (`cb_config_auto_memory`), and leaner while the line of clips
+   and frame rate (`PLENTY` in `config.c`), at most what fits into half of the memory limit (`cb_config_ring_mb`), and leaner while the line of clips
    takes too much room (`right_percent` in `recorder.c`), for which a second encoder takes over at the cut (`standby`). See in the
    next diary: "an encoder for 70% of the bitrate was ready after N ms", with AMF above all, which has two of them open for a moment then.
 4. For v0.2.0:
@@ -68,6 +72,11 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
 * How low the recording's bitrate may be: 21 s of Apex Legends at 1440p120, recorded with x264 at 322, 213, 144, 95 and 57 Mbit/s, then
   AV1 of 24 MB: VMAF 94.1, 93.9, 93.6, 93.0, 91.5 (worst 1%: 87.2, 87.0, 86.5, 85.8, 83.5). The footage was a clip of 42 Mbit/s
   itself, so fresh footage may need a little more.
+* How the recording's bitrate grows at equal quality (x264 with a fixed QP, two busy stretches of 8 s of Apex Legends, from a clip of
+  50 Mbit/s): 30 to 60 fps 1.68 times, 60 to 120 fps 1.51, 720p to 1080p 2.1, 1080p to 1440p 1.4. So `PLENTY`, which grows in a straight
+  line from 1440p120, is low for slower screens (1080p60 would take 80 to 90 Mbit/s, not 56) and high for faster ones (4K240 perhaps
+  600, not 900). The user's decision: at most 200, and 400 from 3840x1080 pixels on (32:9 at 1080p, 21:9 at 1440p, 4K, where
+  120 fps would take about 380), whatever is set (`cb_config_most_kbps`).
 * Saving an AV1 clip of 121 s at 1440p120, under 100 MB: High 404 s, Medium 244 s, Low 104 s. The
   samples were off by 5 to 6%.
 
@@ -92,7 +101,17 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   (`trophy` is taken on the AUR). The C prefix `cb_` is internal and stays.
 * "Efficient" (processor) is the default way to save, "Instant" (GPU) the other.
   A size limit always holds, whichever is used.
-* The window has one choice for how clips look: High, Medium, Low (`balanced` and `small` in the
+* The settings show only what goes with the way to save: Instant has codec, size limit and memory limit; Efficient buffer codec, saved
+  codec, processing level, size limit and memory limit.
+* 1440p at 120 fps is the high end to design and measure for (the user, 30 December 2026). Faster screens work as well as they do: 4K at 240 fps
+  would perhaps be too much for the encoder, too.
+* One memory limit (`memory_mb`, automatic: a sixteenth of the computer's, the user's choice "for now", with a number up to a quarter; `cb_config_most_mb`), and never a
+  second value in the file: what goes where follows from the way to save. Instant has no queue, so all of it is for the recording.
+  With Efficient the recording gets what almost lossless takes, up to half (`cb_config_ring_mb`), because the clip at work stays in
+  memory and may be as large. Waiting clips have no share of their own: they leave the memory when the whole program, compressing
+  included, takes more than the limit (`let_go` in `recorder.c`). The clip at work and its 1 to 3 GB may exceed it, and the window
+  says so. `max_mb` and `queue_mb` of older versions are read, never written.
+* The window has one choice for how clips look, the processing level: High, Medium, Low (`balanced` and `small` in the
   file), with nothing about size, which the limit decides. `save_effort` and `save_passes`
   are only in the file and the CLI.
 * Saving with "Efficient" may take 5 times as long as the clip with High, 3 times with Medium, as
@@ -100,7 +119,7 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   take longer, a faster preset, chosen before it starts, never fewer pictures or pixels. The
   size limit wins over the time. If the fastest preset is too slow, it takes what it takes.
 * Clips are compressed right when they are saved, never put off until the game ends.
-* The recording never takes more than an eighth of the computer's memory; `max_mb` can only lower that. The bitrate for almost
+* The recording never takes more than an eighth of the computer's memory (a quarter for Instant with a number), and a 32nd without a number. The bitrate for almost
   lossless is the other limit, on every computer.
 * Rather clips with a bit less quality than a refused one: when many wait, the next is recorded with a lower bitrate, has a
   sound of its own (the rising notes out of tune, `leaner.wav`) and a line in the diary. No extra pass on the processor
@@ -110,8 +129,11 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   a new recorder may run meanwhile. Only one program compresses at a time (`take_turn`). It ends early only if the
   computer goes off (SIGTERM) or for the installer (`leave`): the clips are on the drive.
 * Every saved clip is on the drive until it is done (`park.c`), to survive a power cut, a crash or being killed; opening
-  Trophy goes on with them at once (`trophy-clips finish`, `finishOld`). That comes before sparing the SSD. `queue_mb`
-  only decides how many of them are in memory as well.
+  Trophy goes on with them at once (`trophy-clips finish`, `finishOld`). That comes before sparing the SSD. The memory
+  limit only decides how many of them are in memory as well.
+* With "Efficient" and `codec = auto`, the recording is AV1, else H.265, else H.264 (the user, 30 December 2026): no editor ever opens it.
+  On AMD only if width and height are whole blocks of 64x16, as older cards make 1080p larger (`whole_blocks` in `venc.c`; not seen
+  on such a card).
 * Clips are H.265 by default, both ways: Premiere Pro cannot open AV1, and H.264 is
   larger. AV1 is a choice.
 * Clips are named after games only, never a browser or other programs. A game is what

@@ -190,6 +190,11 @@ int main(int argc, char **argv)
         char *eq = strchr(argv[i], '=');
         if (eq)
             *eq = 0;
+        if (eq && !strcmp(argv[i], "tight"))
+        {
+            cb_recorder_tight = 1;
+            continue;
+        }
         if (eq && !strcmp(argv[i], "leaner"))
         {
             leaner = atoi(eq + 1);
