@@ -43,6 +43,8 @@ major.minor.patch; the ones here are tags in the repository and
   The window says how large an Instant clip gets. Folder, names and shortcut have a page of their own.
 * You can choose the codec of the recording. If your graphics card does not know it, Trophy takes another one it does know. With
   Efficient, Automatic now records in AV1 if the card can, else in H.265, which look better than H.264 at the same size.
+* AV1 recordings of an AMD RX 7000 at 1080p had two black lines at the bottom, as the card can only do 1082 lines. Compressed clips no
+  longer have them, and the files of Instant clips say that they should be left out, which not every player does.
 * With Instant, a memory limit set by hand decides how good the recording is, and so how large files get. Before, it had
   no effect above 40 Mbit/s.
 * **Better clips without changing a setting:** with "Memory limit" on "Automatic", the recording is now as detailed as is

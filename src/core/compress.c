@@ -171,6 +171,13 @@ static int drain_decoder(job *j)
             j->f->colorspace = j->from->colorspace;
             j->f->color_range = j->from->color_range;
             j->f->chroma_location = AVCHROMA_LOC_UNSPECIFIED;
+            /* Some AMD cards encode AV1 only in blocks of 64x16, and 1080p with 1082 lines: what is too much is at the
+             * bottom and on the right. */
+            if (j->f->width >= j->from->width && j->f->height >= j->from->height)
+            {
+                j->f->width = j->from->width;
+                j->f->height = j->from->height;
+            }
         }
         if ((r = av_buffersrc_add_frame(j->src, j->f)) < 0 || (r = drain_filter(j)) < 0)
             return r;

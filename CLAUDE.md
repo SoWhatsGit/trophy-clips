@@ -135,8 +135,9 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   Trophy goes on with them at once (`trophy-clips finish`, `finishOld`). That comes before sparing the SSD. The memory
   limit only decides how many of them are in memory as well.
 * With "Efficient" and `codec = auto`, the recording is AV1, else H.265, else H.264 (the user, 30 December 2026): no editor ever opens it.
-  On AMD only if width and height are whole blocks of 64x16, as older cards make 1080p larger (`whole_blocks` in `venc.c`; not seen
-  on such a card).
+  AMD's RX 7000 encodes AV1 only in blocks of 64x16, and 1080p with 1082 lines (never seen here; an RX 9070 makes 1080). Compressing cuts
+  that off (`drain_decoder` in `compress.c`); an instant clip has it in the video, and the file says what to leave out (`real_size` in
+  `mux.c`), which FFmpeg follows and mpv 0.42 does not, in MP4.
 * Clips are H.265 by default, both ways: Premiere Pro cannot open AV1, and H.264 is
   larger. AV1 is a choice.
 * Clips are named after games only, never a browser or other programs. A game is what

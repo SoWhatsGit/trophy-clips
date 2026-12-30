@@ -3,8 +3,12 @@
  * different numbers of passes, and at the bitrate that instant saving picks. */
 #include "core/compress.h"
 #include "core/config.h"
+#include "core/mux.h"
 #include "core/os.h"
 #include "core/venc.h"
+
+#include <libavformat/avformat.h>
+#include <libavutil/intreadwrite.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,6 +80,25 @@ static int record(const cb_config *c, int hole, cb_venc **v, cb_snapshot *s)
     av_frame_free(&in);
     cb_ring_free(&ring);
     return e;
+}
+
+/* The first frame of a clip. */
+static AVFrame *first_frame(const cb_snapshot *s, const AVCodecContext *from)
+{
+    AVCodecParameters *par = avcodec_parameters_alloc();
+    AVCodecContext *x = avcodec_alloc_context3(avcodec_find_decoder(from->codec_id));
+    AVFrame *f = av_frame_alloc();
+    int e = avcodec_parameters_from_context(par, from);
+    if (e >= 0 && (e = avcodec_parameters_to_context(x, par)) >= 0)
+        e = avcodec_open2(x, NULL, NULL);
+    for (int i = 0; e >= 0 && i <= s->n; i++)
+        if ((e = avcodec_send_packet(x, i < s->n ? s->pkts[i] : NULL)) >= 0 && (e = avcodec_receive_frame(x, f)) != AVERROR(EAGAIN))
+            break;
+        else
+            e = 0;
+    avcodec_free_context(&x);
+    avcodec_parameters_free(&par);
+    return f;
 }
 
 int main(void)
@@ -174,6 +197,80 @@ int main(void)
         CHECK(s.n == FPS * l.seconds);
         if (st.enc != cb_venc_ctx(v))
             avcodec_free_context((AVCodecContext **)&st.enc);
+        cb_snapshot_free(&s);
+        cb_venc_free(&v);
+    }
+
+    /* Some AMD cards make AV1 frames larger, at the bottom and on the right: that is cut off, not squeezed in. */
+    {
+        cb_venc *v = NULL;
+        cb_snapshot s = { 0 };
+        CHECK(record(&c, 0, &v, &s) >= 0);
+        const AVCodecContext *real = cb_venc_ctx(v);
+        AVCodecParameters *par = avcodec_parameters_alloc();
+        AVCodecContext *meant = avcodec_alloc_context3(NULL);
+        CHECK(avcodec_parameters_from_context(par, real) >= 0 && avcodec_parameters_to_context(meant, par) >= 0);
+        meant->time_base = real->time_base;
+        meant->framerate = real->framerate;
+        meant->width = W - 16;
+        meant->height = H - 8;
+        AVFrame *was = first_frame(&s, real);
+        cb_mux_stream st = { meant, "video" };
+        cb_compress_opts o = { "h264", "high", "fast", 0, 0 };
+        CHECK(cb_compress(&s, &st, 1, &o, NULL, err, sizeof err) >= 0);
+        CHECK(st.enc->width == W - 16 && st.enc->height == H - 8);
+        AVFrame *is = first_frame(&s, st.enc);
+        CHECK(was->width == W && was->height == H && is->width == W - 16 && is->height == H - 8);
+        double off = 0;
+        for (int y = 0; y < is->height && was->data[0] && is->data[0]; y++)
+            for (int x = 0; x < is->width; x++)
+                off += abs(was->data[0][y * was->linesize[0] + x] - is->data[0][y * is->linesize[0] + x]);
+        off /= (W - 16) * (H - 8);
+        printf("larger than it should be: off by %.2f after cutting\n", off);
+        CHECK(is->data[0] && off < 4);
+        av_frame_free(&was);
+        av_frame_free(&is);
+        avcodec_parameters_free(&par);
+        if (st.enc != meant)
+            avcodec_free_context((AVCodecContext **)&st.enc);
+        avcodec_free_context(&meant);
+        cb_snapshot_free(&s);
+        cb_venc_free(&v);
+    }
+
+    /* An instant clip stays as it is, but its file says what to show. */
+    for (int k = 0; k < 2; k++)
+    {
+        const char *const path = k ? "test_compress.mkv" : "test_compress.mp4";
+        cb_venc *v = NULL;
+        cb_snapshot s = { 0 };
+        cb_config l = c;
+        strcpy(l.codec, "av1");
+        l.bitrate_kbps = 3000;
+        CHECK(record(&l, 0, &v, &s) >= 0);
+        AVCodecParameters *par = avcodec_parameters_alloc();
+        AVCodecContext *meant = avcodec_alloc_context3(NULL);
+        CHECK(avcodec_parameters_from_context(par, cb_venc_ctx(v)) >= 0 && avcodec_parameters_to_context(meant, par) >= 0);
+        meant->time_base = cb_venc_ctx(v)->time_base;
+        meant->framerate = cb_venc_ctx(v)->framerate;
+        for (int cut = 0; cut < 2; cut++)
+        {
+            meant->width = W - 16 * cut;
+            meant->height = H - 8 * cut;
+            CHECK(cb_mux_write(path, k ? "mkv" : "mp4", &(cb_mux_stream){ meant, "video" }, 1, &s) >= 0);
+            AVFormatContext *f = NULL;
+            CHECK(avformat_open_input(&f, path, NULL, NULL) >= 0);
+            const AVCodecParameters *is = f->streams[0]->codecpar;
+            const AVPacketSideData *d = av_packet_side_data_get(is->coded_side_data, is->nb_coded_side_data, AV_PKT_DATA_FRAME_CROPPING);
+            printf("%s: %dx%d, cut at the bottom %u and on the right %u\n", path, is->width, is->height, d ? AV_RL32(d->data + 4) : 0,
+                   d ? AV_RL32(d->data + 12) : 0);
+            CHECK(is->width == W && is->height == H && !d == !cut);
+            CHECK(!d || (AV_RL32(d->data) == 0 && AV_RL32(d->data + 4) == 8 && AV_RL32(d->data + 8) == 0 && AV_RL32(d->data + 12) == 16));
+            avformat_close_input(&f);
+        }
+        remove(path);
+        avcodec_parameters_free(&par);
+        avcodec_free_context(&meant);
         cb_snapshot_free(&s);
         cb_venc_free(&v);
     }

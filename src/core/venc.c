@@ -683,13 +683,6 @@ static bool wanted(const cb_config *cfg, const candidate *c)
            (!strcmp(cfg->encoder, "auto") || !strcmp(cfg->encoder, c->family));
 }
 
-/* Some AMD cards encode AV1 only in blocks of 64x16, and make frames of other sizes larger, 1080p too. */
-static bool whole_blocks(const candidate *c, int w, int h)
-{
-    const bool amd = !strcmp(c->family, "amf") || !strcmp(c->family, "vaapi");
-    return !amd || strcmp(c->codec, "av1") || (w % 64 == 0 && h % 16 == 0);
-}
-
 static cb_venc *venc_open(const cb_config *cfg, const AVFrame *like)
 {
     const int w = like->width, h = like->height;
@@ -712,7 +705,7 @@ static cb_venc *venc_open(const cb_config *cfg, const AVFrame *like)
             cb_config one = *cfg;
             strcpy(one.codec, best[!strcmp(cfg->save_codec, "copy")][k]);
             for (int i = 0; i < N_CAND; i++)
-                if (wanted(&one, &candidates[i]) && strcmp(candidates[i].family, "software") && whole_blocks(&candidates[i], w, h) &&
+                if (wanted(&one, &candidates[i]) && strcmp(candidates[i].family, "software") &&
                     open_candidate(v, cfg, &candidates[i], w, h) >= 0)
                     return v;
         }

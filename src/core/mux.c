@@ -50,6 +50,49 @@ static void cut_end(AVPacket *p, int n)
     p->duration -= n;
 }
 
+/* Some AMD cards encode AV1 only in blocks of 64x16, and 1080p with 1082 lines. The file says how large the frames really are,
+ * and how much of them to leave out at the bottom and on the right. */
+static int real_size(AVCodecParameters *par, const cb_snapshot *s, int stream)
+{
+    int i = 0;
+    while (i < s->n && s->pkts[i]->stream_index != stream)
+        i++;
+    if (par->codec_id != AV_CODEC_ID_AV1 || i == s->n)
+        return 0;
+    AVCodecParserContext *parser = av_parser_init(par->codec_id);
+    AVCodecContext *x = avcodec_alloc_context3(NULL);
+    int r = 0;
+    if (parser && x && avcodec_parameters_to_context(x, par) >= 0)
+    {
+        uint8_t *data;
+        int size;
+        parser->flags |= PARSER_FLAG_COMPLETE_FRAMES;
+        av_parser_parse2(parser, x, &data, &size, s->pkts[i]->data, s->pkts[i]->size, 0, 0, 0);
+        const int right = parser->width - par->width, bottom = parser->height - par->height;
+        if (right >= 0 && bottom >= 0 && right + bottom > 0)
+        {
+            const AVPacketSideData *d = av_packet_side_data_new(&par->coded_side_data, &par->nb_coded_side_data,
+                                                                AV_PKT_DATA_FRAME_CROPPING, 16, 0);
+            if (d)
+            { /* top, bottom, left, right */
+                AV_WL32(d->data, 0);
+                AV_WL32(d->data + 4, bottom);
+                AV_WL32(d->data + 8, 0);
+                AV_WL32(d->data + 12, right);
+                LOGN("the graphics card made the frames %dx%d; the file tells players to show %dx%d of that", parser->width,
+                     parser->height, par->width, par->height);
+                par->width = parser->width;
+                par->height = parser->height;
+            }
+            else
+                r = AVERROR(ENOMEM);
+        }
+    }
+    av_parser_close(parser);
+    avcodec_free_context(&x);
+    return r;
+}
+
 int cb_mux_write(const char *path, const char *container, const cb_mux_stream *streams,
                  int n_streams, const cb_snapshot *snap)
 {
@@ -75,6 +118,8 @@ int cb_mux_write(const char *path, const char *container, const cb_mux_stream *s
             goto done;
         }
         if ((r = avcodec_parameters_from_context(st->codecpar, enc)) < 0)
+            goto done;
+        if (enc->codec_type == AVMEDIA_TYPE_VIDEO && (r = real_size(st->codecpar, snap, i)) < 0)
             goto done;
         /* The encoder's start-up padding is long gone from the buffer. */
         st->codecpar->initial_padding = 0;
