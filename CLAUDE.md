@@ -296,7 +296,7 @@ it would tear apart are between `clang-format off` and `on`.
 * `report.cpp` makes tables of the lines "clip N: ..." (`recorder.c`, `compress.c`), "going on with them as" (`main.c`) and "memory: ", "work: "
   (`health.c`): change both, and the test `report` in `test_gui.cpp`.
 * Tests must not write the user's diary: give them their own `XDG_STATE_HOME`, which has to be absolute.
-  Nor finish the user's clips: their own `XDG_CACHE_HOME` and a `dir` of their own, as the queue is in there.
+  Nor finish or damage the user's clips: their own `XDG_CACHE_HOME` (absolute, or it does not count: `test_core` used the real one until 30 December 2026) and a `dir` of their own, as the queue is in there.
 * A crash in a report on Windows is "trophy-clips.exe+0x1234": look it up with the files that `build.sh` keeps in
   `build-win/symbols-VERSION`.
 

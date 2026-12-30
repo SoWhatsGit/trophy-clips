@@ -87,8 +87,14 @@ static void test_park(void)
 #ifdef _WIN32
     _putenv_s("TROPHY_HOME", "test_park.tmp");
 #else
-    setenv("XDG_CACHE_HOME", "test_park.tmp", 1);
+    setenv("XDG_CACHE_HOME", "/proc/self/cwd/test_park.tmp", 1); /* only absolute ones count */
 #endif
+    /* This damages and deletes files, so never in the user's own folder, where clips may be waiting. */
+    char cache[1000];
+    cb_cache_dir(cache, sizeof cache);
+    CHECK(strstr(cache, "test_park.tmp"));
+    if (!strstr(cache, "test_park.tmp"))
+        return;
     AVCodecContext *v = avcodec_alloc_context3(NULL), *sound = avcodec_alloc_context3(NULL);
     v->codec_type = AVMEDIA_TYPE_VIDEO;
     v->codec_id = AV_CODEC_ID_HEVC;

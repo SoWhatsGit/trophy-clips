@@ -175,7 +175,9 @@ int main(int argc, char **argv)
 #ifdef _WIN32
     _putenv_s("TROPHY_HOME", argv[1]);
 #else
-    setenv("XDG_CACHE_HOME", argv[1], 1);
+    char cache[1100]; /* only absolute ones count */
+    snprintf(cache, sizeof cache, "%s%s", *argv[1] == '/' ? "" : "/proc/self/cwd/", argv[1]);
+    setenv("XDG_CACHE_HOME", cache, 1);
 #endif
     av_log_set_level(AV_LOG_ERROR);
     cb_config_defaults(&c);
