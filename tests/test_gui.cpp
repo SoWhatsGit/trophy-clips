@@ -175,7 +175,9 @@ private slots:
         auto *memory = d.findChild<QSpinBox *>("memory");
         auto *plenty = d.findChild<QLabel *>("plenty");
         QCOMPARE(memory->text(), "Automatic");
-        QVERIFY(plenty->text().startsWith("The recording takes up to about ") && plenty->text().contains("It is almost lossless."));
+        QVERIFY(plenty->text().startsWith("The recording takes up to about "));
+        // a sixteenth of 16 GB is not quite enough for 90 seconds
+        QVERIFY(plenty->text().contains("It is almost lossless.") || plenty->text().contains("It would be almost lossless with a limit of "));
         QVERIFY(!plenty->text().contains("never takes more"));
         shot(&d, "memory");
         memory->setValue(128); // this screen is small, so little is enough
