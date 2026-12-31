@@ -175,7 +175,9 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
 * Clips have a constant frame rate, for video editors; no option for a variable one.
   What the recorder had to skip is filled when compressing, so "Instant" clips with
   holes are compressed too.
-* The window starts a recorder that died again (`recorderGone`), and tells by a dot on
+* What somebody ends by force stays off until they start it or log in again (the user, 31 December 2026), and only saved clips are finished:
+  `cb_ended_by_force`, by the exit code on Windows (1 is the Task Manager's, so a recorder that fails while recording returns 4). Not tried with the real Task Manager yet.
+* The window starts a recorder that crashed again (`recorderGone`), and tells by a dot on
   the tray icon, never a pop-up. The recorder's log has the line "stopped" if it was meant
   to end.
 
@@ -250,6 +252,9 @@ it would tear apart are between `clang-format off` and `on`.
 * An encoder may put every packet into a buffer that would hold its largest one: SVT-AV1 does,
   through FFmpeg, and 160 MB of video took 15 GB. Whatever keeps packets has to call
   `cb_packet_fit`. Sizes do not show it, only the memory of the process.
+* Packets in the ring live in blocks of 4 MB of their own (`room` in `ring.c`), given back with their last packet. With malloc, freed ones stayed between
+  others: 4 GB with nothing recorded for two hours, on Linux on 30 December 2026 (3.15 GB in a replay of that, 0.08 since). `malloc_trim` helps too, but holds up
+  the recorder meanwhile (up to 280 ms). Limiting it with `M_MMAP_THRESHOLD` could run out of mappings: one for each packet.
 * An encoder's `extradata` may be wrong: on an RX 9070 Mesa corrects FFmpeg's H.265 settings
   and says so only in the first picture, and MP4 (`hvc1`) drops that. `cb_venc_real_headers`
   takes them from there. No error shows while recording: decode a clip to know.

@@ -4,6 +4,7 @@
 
 #include <libavutil/avutil.h>
 #include <libavutil/mathematics.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -21,8 +22,19 @@ typedef struct
     int64_t us;
 } entry;
 
+/* Packets are copied one after the other into blocks of this size, and a block is given back when its last packet is gone. With
+ * malloc, a recording of 3 GB left all of it with Trophy when the screen stood still again: free, but in pieces between others. */
+#define BLOCK (4 << 20)
+
+typedef struct
+{
+    atomic_int users; /* packets in it, and the ring while it fills it */
+    size_t size, used;
+} block;
+
 struct cb_ring
 {
+    block *fill;
     cb_mutex lock;
     entry *e; /* circular, cap is a power of two */
     int cap, head, n;
@@ -38,6 +50,63 @@ struct cb_ring
 static bool is_key(const entry *e)
 {
     return e->pkt->stream_index == 0 && (e->pkt->flags & AV_PKT_FLAG_KEY);
+}
+
+static void leave_block(void *opaque, uint8_t *data)
+{
+    block *b = opaque;
+    if (atomic_fetch_sub(&b->users, 1) == 1)
+        cb_pages_free(b, b->size);
+}
+
+/* Room for n bytes, or NULL. With the lock. */
+static AVBufferRef *room(cb_ring *r, size_t n)
+{
+    enum
+    {
+        ALIGN = 64
+    };
+    const size_t head = (sizeof(block) + ALIGN - 1) / ALIGN * ALIGN;
+    n = (n + ALIGN - 1) / ALIGN * ALIGN;
+    if (!r->fill || r->fill->used + n > r->fill->size)
+    {
+        const size_t size = head + n > BLOCK ? head + n : BLOCK;
+        block *b = cb_pages_new(size);
+        if (!b)
+            return NULL;
+        atomic_init(&b->users, 1);
+        b->size = size;
+        b->used = head;
+        if (r->fill)
+            leave_block(r->fill, NULL);
+        r->fill = b;
+    }
+    block *b = r->fill;
+    atomic_fetch_add(&b->users, 1);
+    AVBufferRef *ref = av_buffer_create((uint8_t *)b + b->used, n, leave_block, b, 0);
+    if (ref)
+        b->used += n;
+    else
+        atomic_fetch_sub(&b->users, 1); /* not the last: the ring has it, too */
+    return ref;
+}
+
+/* Into a block. If that is not possible, it works as it is. */
+static void move_in(cb_ring *r, AVPacket *p)
+{
+    cb_lock(&r->lock);
+    AVBufferRef *b = p->size > 0 ? room(r, (size_t)p->size + AV_INPUT_BUFFER_PADDING_SIZE) : NULL;
+    cb_unlock(&r->lock);
+    if (!b)
+    {
+        cb_packet_fit(p);
+        return;
+    }
+    memcpy(b->data, p->data, (size_t)p->size);
+    memset(b->data + p->size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+    av_buffer_unref(&p->buf);
+    p->buf = b;
+    p->data = b->data;
 }
 
 cb_ring *cb_ring_new(int64_t keep_us, size_t max_bytes)
@@ -76,6 +145,8 @@ void cb_ring_free(cb_ring **pr)
         return;
     while (r->n)
         pop(r);
+    if (r->fill)
+        leave_block(r->fill, NULL);
     cb_mutex_destroy(&r->lock);
     cb_cond_destroy(&r->grew);
     free(r->e);
@@ -135,7 +206,7 @@ int cb_ring_push(cb_ring *r, AVPacket *src)
     if (!pkt)
         return AVERROR(ENOMEM);
     av_packet_move_ref(pkt, src);
-    cb_packet_fit(pkt);
+    move_in(r, pkt);
 
     cb_lock(&r->lock);
     if (r->n == r->cap)

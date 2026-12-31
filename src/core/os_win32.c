@@ -271,6 +271,15 @@ void cb_sleep_ms(int ms)
 {
     Sleep((DWORD)ms);
 }
+void *cb_pages_new(size_t n)
+{
+    return VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+}
+void cb_pages_free(void *p, size_t n)
+{
+    VirtualFree(p, 0, MEM_RELEASE);
+}
+
 void cb_trim_memory(void)
 {
     _heapmin();
@@ -614,6 +623,28 @@ void cb_crash_log(intptr_t f, const char *who)
     done = true;
     SetUnhandledExceptionFilter(crashed);
     signal(SIGABRT, gave_up);
+}
+
+intptr_t cb_watch(int64_t pid)
+{
+    HANDLE h = pid > 0 ? OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid) : NULL;
+    return h ? (intptr_t)h : -1;
+}
+
+bool cb_ended_by_force(intptr_t w)
+{
+    DWORD code;
+    if (w == -1 || WaitForSingleObject((HANDLE)w, 300) != WAIT_OBJECT_0 || !GetExitCodeProcess((HANDLE)w, &code))
+        return false;
+    /* Whoever ends a program chooses its code: 1 for the Task Manager and `taskkill /F`, -1 for PowerShell. A crash has the number
+     * of the error, abort() 3, and a recorder that could not go on 4 (`cmd_run`). */
+    return code == 1 || code == (DWORD)-1;
+}
+
+void cb_watch_close(intptr_t w)
+{
+    if (w != -1)
+        CloseHandle((HANDLE)w);
 }
 
 static int64_t at_least_0(int64_t v)

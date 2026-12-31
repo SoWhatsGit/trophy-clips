@@ -27,7 +27,13 @@
 #include <QTabWidget>
 #include <QLayout>
 #include <QTemporaryDir>
+#include <QVersionNumber>
 #include <QtTest>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else
+#include <csignal>
+#endif
 
 static void shot(QWidget *w, const char *name)
 {
@@ -99,7 +105,8 @@ static int fakeFinisher()
 }
 
 // This program again, in place of the recorder. The first run dies without a word,
-// the second cannot start, the third works, and the fourth is ended by somebody else.
+// the second cannot start, the third works, the fourth is told to end by somebody else, and the
+// fifth is ended by force.
 static int fakeRecorder()
 {
     QFile f(runsPath());
@@ -132,7 +139,13 @@ static int fakeRecorder()
                                    "encoder=x\nsize=640x360\ntrouble=\nshortcut=\n");
             }, &stop);
     if (run == 1)
-        std::_Exit(1);
+        std::_Exit(9);
+    if (run == 5)
+#ifdef Q_OS_WIN
+        TerminateProcess(GetCurrentProcess(), 1); // as the Task Manager does
+#else
+        raise(SIGKILL);
+#endif
     cb_ipc_close(fd);
     fputs("stopped\n", stderr);
     return 0;
@@ -889,6 +902,21 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(message->text(), "Recording was stopped.", 8000);
         QTest::qWait(1500);
         QCOMPARE(runs(), 4);
+        QCOMPARE(toggle->text(), "Start recording");
+
+        // Nor when somebody ends it by force; but clips that wait are finished.
+#ifdef Q_OS_LINUX
+        if (QVersionNumber::fromString(QSysInfo::kernelVersion()) < QVersionNumber(6, 15))
+            QSKIP("this kernel does not tell how a program ended");
+#endif
+        w.hide();
+        click(toggle);
+        QTRY_VERIFY_WITH_TIMEOUT(message->text().contains("so it stays off"), 8000);
+        QCOMPARE(w.notice(), message->text());
+        QCOMPARE(state->text(), "Not recording");
+        QTRY_COMPARE_WITH_TIMEOUT(old->text(), "Finishing 2 clips you saved: 40%", 8000);
+        QTest::qWait(3000);
+        QCOMPARE(runs(), 5);
         QCOMPARE(toggle->text(), "Start recording");
         qunsetenv("TROPHY_RECORDER");
     }

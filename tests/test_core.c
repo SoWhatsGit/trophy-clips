@@ -230,6 +230,31 @@ static void test_park(void)
     CHECK(cb_config_card_queue(1LL << 30) == 64 << 20 && cb_config_card_queue(0) == 128 << 20);
 }
 
+/* What leaves the ring goes back to the system, also between packets that stay. */
+static void test_ring_memory(void)
+{
+    cb_load before, full, still;
+    cb_load_now(&before);
+    cb_ring *r = cb_ring_new(10 * 1000000, 1 << 30);
+    for (int i = 0; i < 600; i++)
+    {
+        push(r, 0, i, 30, i % 30 == 0, 300000 + i * 7919 % 400000);
+        push(r, 1, i * 1600, 48000, true, 300 + i % 200);
+    }
+    cb_load_now(&full);
+    CHECK(full.mine - before.mine > 100000000);
+    for (int i = 600; i < 1200; i++)
+    {
+        push(r, 0, i, 30, i % 30 == 0, 20);
+        push(r, 1, i * 1600, 48000, true, 300 + i % 200);
+    }
+    cb_load_now(&still);
+#ifndef __SANITIZE_ADDRESS__ /* which holds on to what the test itself has freed */
+    CHECK(still.mine - before.mine < 30000000);
+#endif
+    cb_ring_free(&r);
+}
+
 static void test_ring(void)
 {
     cb_snapshot s;
@@ -1105,6 +1130,7 @@ int main(int argc, char **argv)
     test_hotkey();
     test_name();
     test_ring();
+    test_ring_memory();
     test_park();
     test_holes();
     test_config();

@@ -66,6 +66,7 @@ private:
     bool m_started = false; // we started the recorder that should be running
     QElapsedTimer m_since;  // when
     bool m_seen = false;    // and it did record
+    intptr_t m_watch = -1;  // tells how it ended
     QTimer m_retry;         // runs until it is started again
     int m_tries = 0;        // how often that was tried in a row
     QString m_gone;         // what happened, until it records again

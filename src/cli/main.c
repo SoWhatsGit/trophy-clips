@@ -721,7 +721,7 @@ static int cmd_run(int argc, char **argv)
 #endif
     finish_clips(a.rec, a.leave);
     cb_recorder_free(&a.rec);
-    return failed;
+    return failed ? 4 : 0; /* not 1, which is what the Task Manager leaves: see cb_ended_by_force */
 }
 
 /* Only the clips that were not done when Trophy ended the last time, without recording. */

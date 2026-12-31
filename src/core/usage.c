@@ -87,7 +87,7 @@ const char *cb_usage_recorder(const char *program)
         { "sunshine", "Sunshine" }, { "steam", "Steam" }, { "amdrsserv", "AMD Software" }, { "radeonsoftware", "AMD Software" },
         { "nvcontainer", "the NVIDIA app" }, { "nvidia overlay", "the NVIDIA app" }, { "nvidia share", "the NVIDIA app" },
         { "nvsphelper64", "the NVIDIA app" }, { "gamebar", "Xbox Game Bar" }, { "gamebarftserver", "Xbox Game Bar" },
-        { "bcastdvr", "Xbox Game Bar" }, { "broadcastdvrserver", "Xbox Game Bar" }, { "medal", "Medal" },
+        { "bcastdvr", "Xbox Game Bar" }, { "broadcastdvrserver", "Xbox Game Bar" }, { "medal", "Medal" }, { "captail", "Captail" },
         { "medalencoder", "Medal" }, { "outplayed", "Outplayed" }, { "overwolf", "Overwolf" }, { "bdcam", "Bandicam" },
         { "bandicam", "Bandicam" }, { "fraps", "Fraps" }, { "xsplit.core", "XSplit" }, { "action", "Action!" },
         { "steelseriescapturesvc", "SteelSeries Moments" },

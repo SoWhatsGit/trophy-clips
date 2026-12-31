@@ -939,10 +939,10 @@ static void *save_thread(void *arg)
         if (e >= 0)
             e = run_job(r, j);
         int64_t done = cb_now_ns();
+        cb_snapshot_free(&j->snap); /* before giving back, or it stays */
         cb_trim_memory();
         LOGN("clip %d: %s after %.1f s of work, %.1f s after it was asked for; giving back its memory took %.0f ms", j->id,
              e < 0 ? "failed" : "finished", (double)(done - t) / 1e9, (double)(done - j->asked) / 1e9, (double)(cb_now_ns() - done) / 1e6);
-        cb_snapshot_free(&j->snap);
         cb_lock(&r->job_lock);
         j->state = e < 0 ? CB_SAVE_FAILED : CB_SAVE_DONE;
         ++*(e < 0 ? &r->failed_clips : &r->done);

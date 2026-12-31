@@ -16,6 +16,8 @@
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -23,6 +25,7 @@
 #include <sys/vfs.h>
 #include <sys/syscall.h>
 #include <sys/utsname.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -340,6 +343,16 @@ void cb_trim_memory(void)
 #endif
 }
 
+void *cb_pages_new(size_t n)
+{
+    void *p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return p == MAP_FAILED ? NULL : p;
+}
+void cb_pages_free(void *p, size_t n)
+{
+    munmap(p, n);
+}
+
 int cb_mkdir_p(const char *path)
 {
     char buf[1024];
@@ -543,6 +556,58 @@ void cb_crash_log(intptr_t f, const char *who)
     (void)f;
     (void)who;
 #endif
+}
+
+static int64_t number_in(const char *path, const char *key);
+static int64_t oom_before; /* how many programs the system had ended for want of memory */
+
+intptr_t cb_watch(int64_t pid)
+{
+    oom_before = number_in("/proc/vmstat", "oom_kill");
+#if defined __linux__ && defined SYS_pidfd_open
+    return pid > 0 ? syscall(SYS_pidfd_open, (pid_t)pid, 0) : -1;
+#else
+    return -1;
+#endif
+}
+
+bool cb_ended_by_force(intptr_t w)
+{
+#ifdef __linux__
+    /* `struct pidfd_info` as it was at first, for older headers */
+    struct
+    {
+        uint64_t mask, cgroup;
+        uint32_t pid, tgid, ppid, ids[8];
+        int32_t status;
+    } info;
+    _Static_assert(sizeof info == 64, "what the kernel expects");
+    const uint64_t EXIT = 1 << 3;
+    struct pollfd p = { .fd = (int)w, .events = POLLIN };
+    if (w < 0 || poll(&p, 1, 300) < 1) /* its socket is closed a moment before it is gone */
+        return false;
+    for (int i = 0; i < 20; i++, cb_sleep_ms(10))
+    { /* known when its parent has looked, which is the system by now */
+        memset(&info, 0, sizeof info);
+        info.mask = EXIT;
+        if (ioctl((int)w, _IOWR(0xFF, 11, info), &info))
+        {
+            if (errno == ESRCH) /* gone, but not looked at yet */
+                continue;
+            return false;
+        }
+        if (info.mask & EXIT)
+            return WIFSIGNALED(info.status) && WTERMSIG(info.status) == SIGKILL &&
+                   number_in("/proc/vmstat", "oom_kill") == oom_before;
+    }
+#endif
+    return false;
+}
+
+void cb_watch_close(intptr_t w)
+{
+    if (w >= 0)
+        close((int)w);
 }
 
 /* The number behind `key` in a file like /proc/meminfo, or 0. */

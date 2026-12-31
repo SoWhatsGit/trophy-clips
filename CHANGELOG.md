@@ -19,6 +19,10 @@ major.minor.patch; the ones here are tags in the repository and
 
 ### Fixed
 
+* Ending the recorder with the Task Manager no longer brings it back: it stays off until you start it or log in again. Only
+  clips you saved are finished in the background. After a crash it is still started again.
+* On Linux, Trophy kept memory it no longer needed, up to several gigabytes after a long game, until it was closed. It gives it back
+  at once now.
 * Screenshot tools such as Spectacle and the Snipping Tool are no longer taken for games.
 
 ## 0.2.0 (2026-12-30)

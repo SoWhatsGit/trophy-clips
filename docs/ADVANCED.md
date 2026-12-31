@@ -33,7 +33,9 @@ shortcut settings. Where a desktop cannot give programs shortcuts, bind a key to
     trophy-clips status | stop | finish | apps | encoders | help
 
 The recorder is a program of its own, and `trophy-clips-gui` is a window and a tray icon for it. It keeps going without the window. If it fails, the
-window starts it again, and the tray icon has a yellow dot until you look.
+window starts it again, and the tray icon has a yellow dot until you look. If somebody ends it by force, as with the Task Manager, it stays off
+until you start it or log in again, and only clips you saved are finished. (Linux tells which of the two it was from kernel 6.15 on; before, it
+is started again after `kill -9`.)
 
 Stopping it ends the recording at once. Clips that are not done go on in the background, and a new recording can start meanwhile.
 Pressing Ctrl+C a second time, or `kill`, leaves them for the next time. `trophy-clips finish` goes on with them without recording.

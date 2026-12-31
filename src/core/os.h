@@ -67,6 +67,9 @@ void cb_background_settle(void);
 void cb_sleep_ms(int ms);
 /* Hand freed memory back to the system after a big job. */
 void cb_trim_memory(void);
+/* Memory straight from the system, which has it back at once when it is freed. NULL if there is none. */
+void *cb_pages_new(size_t n);
+void cb_pages_free(void *p, size_t n);
 
 /* Paths are UTF-8. Negative errno on failure. */
 int cb_mkdir_p(const char *path);
@@ -100,6 +103,13 @@ int64_t cb_big_read(intptr_t f, char *data, size_t n);
 void cb_big_close(intptr_t f);
 /* If this program crashes, say so in that file, and where. */
 void cb_crash_log(intptr_t f, const char *who);
+
+/* Keeps an eye on a program that we have just started, to know later how it ended. -1 if that is not possible. */
+intptr_t cb_watch(int64_t pid);
+/* Whether somebody ended it by force, as with the Task Manager or `kill -9`. False if it goes on, ended by itself, crashed, or if
+ * nobody can tell (Linux before 6.15). */
+bool cb_ended_by_force(intptr_t w);
+void cb_watch_close(intptr_t w);
 
 typedef struct
 {

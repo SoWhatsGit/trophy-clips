@@ -374,6 +374,7 @@ Window::~Window()
     m_poll.stop();
     m_thread.quit();
     m_thread.wait();
+    cb_watch_close(m_watch);
 }
 
 void Window::readDefaults()
@@ -541,6 +542,22 @@ void Window::recorderGone()
         say(tr("Recording was stopped.")); // from a terminal, or while logging out
         return;
     }
+    // Whoever ends it wants it to be gone: it stays off until somebody starts it, or logs in again. Before it recorded, it may also
+    // have given up by itself, and said why.
+    if ((m_seen || why.isEmpty()) && cb_ended_by_force(m_watch))
+    {
+        LOGN("somebody ended the recorder by force, so it stays off");
+        QString time = QLocale().toString(QTime::currentTime(), QLocale::ShortFormat);
+        QString text = tr("Another program, such as the task manager, ended the recording at %1, so it stays off. "
+                          "Clips you saved before are finished.")
+                           .arg(time);
+        m_gone.clear();
+        m_tries = 0;
+        say(text);
+        notify(text);
+        finishOld();
+        return;
+    }
     LOGW("the recorder is gone%s%s", why.isEmpty() ? "" : ": ", why.toUtf8().constData());
     if (m_seen)
     { // the first time, not when starting it again did not help
@@ -626,11 +643,15 @@ bool Window::launch()
     p.setStandardOutputFile(QProcess::nullDevice());
     p.setStandardErrorFile(log);
     // Detached, because the recorder outlives this program.
-    if (!p.startDetached())
+    qint64 pid = 0;
+    cb_watch_close(m_watch);
+    m_watch = -1;
+    if (!p.startDetached(&pid))
     {
         say(tr("Cannot start %1: %2").arg(recorderProgram(), p.errorString()));
         return false;
     }
+    m_watch = cb_watch(pid);
     LOGN("started a recorder%s", m_tries ? " again" : "");
     m_started = true;
     m_seen = false;
