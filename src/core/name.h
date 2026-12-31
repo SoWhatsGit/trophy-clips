@@ -29,8 +29,10 @@ void cb_name_expand(const char *pattern, const struct tm *t, const cb_focus *f, 
 void cb_name_clean(const char *text, char *out, size_t n);
 /* Whether a program is known to be something else than a game: a browser, a chat, a player. With or without .exe. */
 bool cb_name_no_game(const char *program);
+/* Whether it is known to be a game. Both go by data/programs.txt. */
+bool cb_name_game(const char *program);
 /* names: what the program in front is called, best first; title: its window's,
- * or empty. It is a game if one of the names is in the pool, or if it fills the
+ * or empty. It is a game if one of the names is in the pool or known as a game, or if it fills the
  * screen and is not known to be something else. */
 void cb_focus_set(cb_focus *f, const cb_pool *games, const char *const *names, int n,
                   const char *title, bool fullscreen);

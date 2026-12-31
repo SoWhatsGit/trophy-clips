@@ -230,6 +230,44 @@ static void test_park(void)
     CHECK(cb_config_card_queue(1LL << 30) == 64 << 20 && cb_config_card_queue(0) == 128 << 20);
 }
 
+/* data/programs.txt: each name once, and found where it is. */
+static void test_programs(void)
+{
+    CHECK(cb_name_game("CS2.exe") && cb_name_game("hl") && cb_name_game("Quake Champions") && !cb_name_game("hl3"));
+    CHECK(!cb_name_game("cs264") && !cb_name_game("") && !cb_name_game(NULL) && !cb_name_game("[games]") && !cb_name_game("cod # Call of Duty"));
+    CHECK(cb_name_no_game("obs64.exe") && cb_name_no_game("obs") && cb_name_no_game("gimp-3.0") && cb_name_no_game("firefox-bin"));
+    CHECK(cb_name_no_game("ts3client_win64.exe") && cb_name_no_game("ZOOM") && cb_name_no_game("LEDKeeper2.exe"));
+    CHECK(!cb_name_no_game("zoomer") && !cb_name_no_game("cs2") && !cb_name_no_game("") && !cb_name_no_game("[not games]"));
+    char path[1024], line[400], seen[400][CB_APP_NAME];
+    int n = 0, games = -1;
+    snprintf(path, sizeof path, "%s", __FILE__);
+    char *dir = strstr(path, "tests/test_core.c");
+    if (!dir)
+        return;
+    strcpy(dir, "data/programs.txt");
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return; /* the program is somewhere else than its source */
+    while (fgets(line, sizeof line, f))
+    {
+        line[strcspn(line, "#\r\n")] = 0;
+        size_t k = strlen(line);
+        while (k && line[k - 1] == ' ')
+            line[--k] = 0;
+        if (*line == '[')
+            games = !strcmp(line, "[games]");
+        if (!k || *line == '[')
+            continue;
+        CHECK(games >= 0 && k < CB_APP_NAME && n < 400);
+        CHECK(cb_name_game(line) == (games == 1) && cb_name_no_game(line) == !games);
+        for (int i = 0; i < n; i++)
+            CHECK(strcasecmp(seen[i], line));
+        snprintf(seen[n++], CB_APP_NAME, "%s", line);
+    }
+    fclose(f);
+    CHECK(n > 140);
+}
+
 /* What leaves the ring goes back to the system, also between packets that stay. */
 static void test_ring_memory(void)
 {
@@ -451,6 +489,17 @@ static void test_config(void)
     CHECK(cb_config_route(&c, pools, "Media Player", "Microsoft.Media.Player.exe", "") == 0); /* no games, so only in the mix */
     CHECK(cb_config_route(&c, pools, "Firefox", "firefox-bin", "") == 0);
     CHECK(cb_config_route(&c, pools, "Discord", "", "") == 4);
+    CHECK(cb_config_route(&c, pools, "Adobe After Effects 2023", "AfterFX.exe", "") == 0);
+    /* with games in the pool, only those that are known besides */
+    cb_pool some[CB_MAX_TRACKS] = { 0 };
+    CHECK(cb_pool_add(&some[1], "MyGame", err, sizeof err) == 1 && cb_pool_add(&some[1], "krita", err, sizeof err) == 1);
+    CHECK(cb_config_route(&c, some, "SomeGame", "game.exe", "") == 0);
+    CHECK(cb_config_route(&c, some, "Call of Duty", "cod.exe", "") == 1);
+    CHECK(cb_config_route(&c, some, "r5apex.exe", "wine64-preloader", "") == 1);
+    CHECK(cb_config_route(&c, some, "Apex Legends", "wine64-preloader", "") == 1);
+    CHECK(cb_config_route(&c, some, "Krita", "krita", "") == 1); /* somebody wants it there */
+    CHECK(cb_config_route(&c, some, "Firefox", "firefox", "") == 0);
+    cb_pool_free(&some[1]);
     c.single = 1;
     CHECK(cb_config_resolve(&c, err, sizeof err) == 0 && c.n_tracks == 1);
     CHECK(c.tracks[0].source == CB_SRC_ALL);
@@ -680,7 +729,8 @@ static void test_name(void)
     check_game("hl_linux", "Counter-Strike", true, "Counter-Strike"); /* from Steam */
     check_game("hl.exe", "Half-Life", true, "Half-Life");
     check_game("hl.exe", "Counter-Strike 1.6", true, "Counter-Strike 1.6");
-    check_game("hl.exe", "Half-Life", false, ""); /* neither in the pool nor full screen */
+    check_game("hl.exe", "Half-Life", false, "Half-Life"); /* known, so also in a window */
+    check_game("x.exe", "Some Game", false, "");           /* neither known, nor in the pool, nor full screen */
     check_game("javaw.exe", "Minecraft* 1.21.4 - Singleplayer", false, "Minecraft");
     check_game("javaw.exe", "Minecraft Dungeons", false, "Minecraft Dungeons");
     check_game("x.exe", "Some Game v0.9.1", true, "Some Game");
@@ -1131,6 +1181,7 @@ int main(int argc, char **argv)
     test_name();
     test_ring();
     test_ring_memory();
+    test_programs();
     test_park();
     test_holes();
     test_config();

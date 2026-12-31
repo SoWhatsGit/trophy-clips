@@ -1,0 +1,170 @@
+# Programs that Trophy knows: which are games, and which are not.
+#
+# One name in each line, as the logs show it, without ".exe". Capitals do not matter. What follows a # is only for people.
+# Add what turns up in new logs, below the right heading. If in doubt, leave it out.
+#
+# It is built into Trophy. Games go to the game track without being added, and clips are named after them. The others never do, unless
+# somebody adds them in the settings. What is not in here is a game if it fills the screen.
+# For the others, "obs" also means "obs64", "obs-bin" and "obs-1.2".
+
+[games]
+
+r5apex                        # Apex Legends, R5 Reloaded
+r5apex_dx12                   # Apex Legends
+Apex Legends                  # Apex Legends, under Proton
+RainbowSix                    # Rainbow Six
+cod                           # Call of Duty
+Client-Win64-Shipping         # Wuthering Waves; other Unreal games may use this name, too
+UE4-Win64-Shipping            # Unreal Tournament; other Unreal games may use this name, too
+UE4Game                       # the same under Proton: whatever Unreal game it is
+Quake Champions               # Quake Champions, under Proton
+cs2                           # Counter-Strike 2
+hl                            # Counter-Strike 1.6 and other games made from Half-Life
+hl_linux                      # the same on Linux
+hl2                           # Team Fortress 2 and other Source games
+
+[not games]
+
+# Browsers, players, chats and shops
+firefox                       # Firefox
+Discord                       # Discord
+WEBRTC VoiceEngine            # a call in Discord, on Linux
+DiscordHookHelper             # Discord's helper for games
+DiscordHookHelper64           # the same
+steam                         # Steam
+steamwebhelper                # Steam's windows; calls itself Chromium on Linux
+EADesktop                     # the EA app
+Spotify                       # Spotify
+vlc                           # VLC media player
+haruna                        # Haruna
+Microsoft.Media.Player        # Media Player of Windows 11
+Video.UI                      # Films & TV of Windows
+
+# Recorders, editors and screenshots
+obs64                         # OBS Studio
+Captail                       # Captail
+AfterFX                       # Adobe After Effects
+spectacle                     # KDE's screenshots
+ShareX                        # ShareX
+trophy-clips                  # Trophy itself
+trophy-clips-gui              # Trophy itself
+trophy-clips-share            # Trophy itself
+
+# Parts of the system
+svchost                       # Windows services
+ShellExperienceHost           # Windows' own surfaces
+kded6                         # KDE's background service
+winepulse device refresh      # Wine looking for sound devices
+LEDKeeper2                    # MSI's lights
+
+# Others, not from a log
+acrobat
+aimp
+alacritty
+amberol
+applemusic
+applicationframehost
+audacious
+blender
+brave
+celluloid
+chrome
+chromium
+cider
+code
+codium
+deezer
+discordcanary
+discordptb
+element
+elisa
+eog
+epiphany
+evince
+excel
+explorer
+falkon
+flameshot
+floorp
+foobar2000
+foot
+ghostty
+gimp
+gnome-screenshot
+gnome-shell
+gnome-terminal-server
+greenshot
+gwenview
+helium
+iexplore
+itunes
+jellyfin
+kitty
+kodi
+konqueror
+konsole
+krita
+ksnip
+legcord
+librewolf
+lightshot
+lockapp
+loupe
+mpc-be
+mpc-hc
+mplayer
+mpv
+mpvnet
+ms-teams
+msedge
+mstsc
+mumble
+musicbee
+obs
+okular
+opera
+photoshop
+plasmashell
+plex
+potplayer
+powerpnt
+qutebrowser
+rhythmbox
+screenclippinghost
+screensketch
+searchhost
+showtime
+signal
+skype
+slack
+smplayer
+snippingtool
+soffice
+strawberry
+stremio
+teams
+teamspeak
+teamspeak3
+telegram-desktop
+thorium
+tidal
+tidal-hifi
+totem
+ts3client_linux
+ts3client_linux_amd64
+ts3client_win64
+vencorddesktop
+vesktop
+virt-manager
+vivaldi
+waterfox
+webcord
+wezterm-gui
+whatsapp
+winamp
+windowsterminal
+winword
+wmplayer
+youtube music
+zen
+zoom

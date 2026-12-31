@@ -14,6 +14,8 @@ major.minor.patch; the ones here are tags in the repository and
 
 ### Changed
 
+* Trophy knows some games by name now, such as Apex Legends, Counter-Strike and Call of Duty. They are on the game track, and clips are
+  named after them, even if your list of games has only others. It grows with each version.
 * If the graphics card cannot keep up with recording, clips that are being compressed leave it alone and use only the processor
   for some minutes. The clips are the same.
 
@@ -23,7 +25,8 @@ major.minor.patch; the ones here are tags in the repository and
   clips you saved are finished in the background. After a crash it is still started again.
 * On Linux, Trophy kept memory it no longer needed, up to several gigabytes after a long game, until it was closed. It gives it back
   at once now.
-* Screenshot tools such as Spectacle and the Snipping Tool are no longer taken for games.
+* Screenshot tools such as Spectacle and the Snipping Tool are no longer taken for games. Nor are After Effects,
+  the programs for the lights of MSI's hardware, and Discord's helper.
 
 ## 0.2.0 (2026-12-30)
 

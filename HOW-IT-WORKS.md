@@ -81,7 +81,8 @@ of its own for encoding video.
 * **Peaks.** The encoder may take half more than its aim for a while, but only as much as the memory can hold for a whole clip.
 * **With an NVIDIA card on Windows**, frames reach the encoder through CUDA. An experiment in the settings uses Direct3D 11, which starts no
   CUDA, and may cost games less. Trophy decodes some of its own video after 10 seconds, and goes back if that is damaged.
-* **The game track** takes the programs on your list. While that is empty, it is everything but chats, browsers and players.
+* **The game track** takes the programs on your list and the games that Trophy [knows](data/programs.txt). While your list is empty, it is everything but
+  chats, browsers, players and the like.
 * **The mix** is track 1, since most players only play the first one. It is everything you hear
   and the microphone.
 * **When the graphics card is busy**, frames wait for the encoder: half a second of them, and at most 256 MB, or less

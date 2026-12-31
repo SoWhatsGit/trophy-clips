@@ -65,6 +65,12 @@ foreach(SOUND saved leaner failed)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS data/sounds/${SOUND}.wav)
 endforeach()
 file(CONFIGURE OUTPUT sounds.h CONTENT "${SOUNDS}" @ONLY)
+# Which programs are games and which are not, for name.c; the same way.
+file(READ data/programs.txt HEX HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," HEX "${HEX}")
+string(REGEX REPLACE "(0x0a,)" "\\1\n" HEX "${HEX}")
+file(CONFIGURE OUTPUT programs.h CONTENT "static const unsigned char programs_txt[] = {\n${HEX}0};\n" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS data/programs.txt)
 
 add_library(clipcore STATIC
   ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/name.c src/core/park.c src/core/pool.c src/core/ring.c src/core/trial.c src/core/usage.c src/core/venc.c
@@ -141,7 +147,7 @@ if(TROPHY_GUI)
       src/gui/window.cpp src/gui/window.h src/gui/settings.cpp src/gui/settings.h
       src/gui/link.cpp src/gui/link.h src/gui/login.cpp src/gui/report.cpp src/gui/folder.cpp src/gui/core.h src/gui/copies.cpp src/gui/copies.h
       src/core/config.c src/core/hotkey.c src/core/name.c src/core/pool.c src/core/trial.c ${OS_SOURCES})
-    target_include_directories(clipgui PUBLIC src)
+    target_include_directories(clipgui PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     target_compile_definitions(clipgui PUBLIC ${OS_DEFS} TROPHY_VERSION="${PROJECT_VERSION}")
     target_link_libraries(clipgui PUBLIC Qt6::Widgets ${OS_LIBS})
     if(WIN32)

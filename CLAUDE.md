@@ -134,6 +134,9 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
 * Updates (Windows, `gui/update.cpp`) are automatic, but **never installed while something is recorded** or clips are being finished: only when Trophy
   opens, before it records, or with "Update now", which is off meanwhile. The installer looks once more (`--idle`) and gives up rather than stop
   anything. Nothing is downloaded while a game is in front. Linux has packages.
+* `data/programs.txt` says which programs are games and which are not (the user, 31 December 2026). It is built in, so no names in the code: add what turns up in
+  logs, but never whose. Known games are on the game track whatever is in the pool. They are never put into the pool: that would no longer be empty, and
+  games nobody knows would lose their track.
 * While the pool `games` is empty, the game track takes everything but chats, browsers and players (`cb_name_no_game`): a call must not end up in it.
 * Clips are compressed right when they are saved, never put off until the game ends.
 * The recording never takes more than an eighth of the computer's memory (a quarter for Instant with a number), and a 32nd without a number. The bitrate for almost
@@ -157,7 +160,7 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
 * Clips are H.265 by default, both ways: Premiere Pro cannot open AV1, and H.264 is
   larger. AV1 is a choice.
 * Clips are named after games only, never a browser or other programs. A game is what
-  is in the pool `games` or fills the screen and is not in `no_game` (`name.c`). Its
+  is in the pool `games`, is known as one, or fills the screen and is not known as something else (`data/programs.txt`). Its
   name is the window's title: `hl.exe` and `hl2.exe` are many games.
 * Clips saved in a row have no seam: saving makes the encoder start afresh with the
   next frame (`cut` in `recorder.c`), and sound is cut to the sample (`mux.c`). If

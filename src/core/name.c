@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "core/name.h"
 #include "core/os.h"
+#include "programs.h" /* made from data/programs.txt */
 
 #include <stdio.h>
 #include <string.h>
@@ -162,42 +163,48 @@ static void without_exe(char *out, size_t n, const char *name)
         out[k - 4] = 0;
 }
 
-/* The pool overrules this. */
-bool cb_name_no_game(const char *program)
+/* Whether the list has it, among the games or below them. */
+static bool listed(const char *program, bool games)
 {
     char app[CB_APP_NAME];
+    bool in_games = false;
     without_exe(app, sizeof app, program ? program : "");
-    /* clang-format off */
-    static const char *const others[] = {
-        "firefox", "chrome", "chromium", "brave", "msedge", "opera", "vivaldi", "librewolf",
-        "waterfox", "zen", "floorp", "thorium", "helium", "epiphany", "falkon", "konqueror",
-        "qutebrowser", "iexplore", "vlc", "mpv", "mpvnet", "mplayer", "smplayer", "celluloid",
-        "haruna", "totem", "showtime", "kodi", "plex", "jellyfin", "stremio", "mpc-hc", "mpc-be",
-        "potplayer", "wmplayer", "discord", "vesktop", "slack", "teams", "ms-teams", "zoom",
-        "telegram-desktop", "spotify", "obs", "gwenview", "eog", "loupe", "okular", "evince",
-        "soffice", "powerpnt", "winword", "excel", "acrobat", "code", "codium", "konsole",
-        "kitty", "alacritty", "foot", "ghostty", "wezterm-gui", "gnome-terminal-server",
-        "windowsterminal", "explorer", "plasmashell", "gnome-shell", "lockapp", "searchhost",
-        "applicationframehost", "mstsc", "virt-manager", "steam", "steamwebhelper", "krita",
-        "gimp", "blender", "photoshop", "video.ui", "microsoft.media.player", "vencorddesktop", "webcord",
-        "legcord", "discordcanary", "discordptb", "webrtc voiceengine", "mumble", "teamspeak", "teamspeak3",
-        "ts3client_win64", "ts3client_linux_amd64", "ts3client_linux", "signal", "element", "skype", "whatsapp",
-        "tidal", "tidal-hifi", "deezer", "itunes", "applemusic", "foobar2000", "musicbee", "aimp", "winamp",
-        "audacious", "rhythmbox", "elisa", "strawberry", "amberol", "youtube music", "cider", "svchost",
-        "spectacle", "flameshot", "ksnip", "gnome-screenshot", "snippingtool", "screenclippinghost", "screensketch",
-        "sharex", "greenshot", "lightshot",
-    };
-    /* clang-format on */
-    for (size_t i = 0; i < sizeof others / sizeof *others; i++)
+    if (!*app)
+        return false;
+    for (const char *s = (const char *)programs_txt, *next; *s; s = next)
     {
-        size_t k = strlen(others[i]);
+        const size_t line = strcspn(s, "\n");
+        next = s + line + (s[line] == '\n');
+        size_t k = strcspn(s, "#\r\n");
+        while (k && (s[k - 1] == ' ' || s[k - 1] == '\t'))
+            k--;
+        if (!k)
+            continue;
+        if (*s == '[')
+        {
+            in_games = !strncmp(s, "[games]", 7);
+            continue;
+        }
+        if (in_games != games || strncasecmp(app, s, k))
+            continue;
         /* also "firefox-bin", "obs64", "mpc-hc64", "gimp-3.0" */
-        if (!strncasecmp(app, others[i], k) &&
-            (!app[k] || !strcasecmp(app + k, "64") || !strcasecmp(app + k, "-bin") ||
-             (app[k] == '-' && app[k + 1] >= '0' && app[k + 1] <= '9')))
+        const char *rest = app + k;
+        if (!*rest || (!games && (!strcasecmp(rest, "64") || !strcasecmp(rest, "-bin") ||
+                                  (*rest == '-' && rest[1] >= '0' && rest[1] <= '9'))))
             return true;
     }
     return false;
+}
+
+/* The pool overrules both. */
+bool cb_name_no_game(const char *program)
+{
+    return listed(program, false);
+}
+
+bool cb_name_game(const char *program)
+{
+    return listed(program, true);
 }
 
 /* Takes off what changes from one time to the next: "Team Fortress 2 - Direct3D 9
@@ -249,7 +256,7 @@ void cb_focus_set(cb_focus *f, const cb_pool *games, const char *const *names, i
     {
         if (!*f->app)
             without_exe(f->app, sizeof f->app, names[i]);
-        game |= cb_pool_has(games, names[i]);
+        game |= cb_pool_has(games, names[i]) || cb_name_game(names[i]);
     }
     if (!game && !(fullscreen && *f->app && !cb_name_no_game(f->app)))
     {

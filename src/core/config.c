@@ -589,5 +589,10 @@ int cb_config_route(const cb_config *c, const cb_pool *pools, const char *app, c
                                          cb_pool_has(&pools[i], node)))
             return i;
     }
+    /* A game that nobody had to add. */
+    if (!other && (cb_name_game(app) || cb_name_game(bin)))
+        for (int i = 0; i < c->n_tracks; i++)
+            if (c->tracks[i].source == CB_SRC_POOL && !strcmp(c->tracks[i].match, CB_GAME_POOL))
+                return i;
     return rest;
 }

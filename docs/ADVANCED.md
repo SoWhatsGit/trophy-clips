@@ -77,7 +77,7 @@ program, as many games share one. Counter-Strike 1.6, for example, runs as `hl.e
 If you want the program's name, there is `{app}` (`hl` here, or `hl_linux` on Linux). The rest are `{year}`, `{month}`, `{day}`, `{hour}`, `{minute}`
 and `{second}`.
 
-The game is what is in front when you save, or was up to 30 seconds before. Something is a game if it is in your list of games, or fills the
+The game is what is in front when you save, or was up to 30 seconds before. Something is a game if it is in your list of games, if Trophy knows it as one, or if it fills the
 screen and is not a browser, a player or the like. With anything else in front, the clip is called `Trophy Clip …`.
 
 Windows, KDE and X11 tell which window is in front. On other Wayland desktops that works for games that use X11, as most do. For the rest, a game
@@ -95,7 +95,8 @@ The list of games is a *pool*, a saved list of programs that share a track. Star
 
     trophy-clips pool games add factorio "Hades II.exe"
 
-While the pool is empty, the game track takes every program that no other track claims, except chats, browsers, players and the like, which are only in the mix.
+Games that Trophy knows are on the game track without being in there. While the pool is empty, so is every other program that no other track claims, except
+chats, browsers, players and the like, which are only in the mix. Which programs Trophy knows is in [programs.txt](../data/programs.txt), which grows with each version.
 
 ## Trimming and sharing
 
