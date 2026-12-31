@@ -3,6 +3,7 @@
  * different numbers of passes, and at the bitrate that instant saving picks. */
 #include "core/compress.h"
 #include "core/config.h"
+#include "core/decoder.h"
 #include "core/mux.h"
 #include "core/os.h"
 #include "core/venc.h"
@@ -99,6 +100,23 @@ static AVFrame *first_frame(const cb_snapshot *s, const AVCodecContext *from)
     avcodec_free_context(&x);
     avcodec_parameters_free(&par);
     return f;
+}
+
+#ifdef _WIN32
+#define setenv(name, value, over) _putenv_s(name, value)
+#endif
+
+static atomic_int spared_at;
+
+/* The recording falls behind when a third of the clip is done. */
+static void *spare_later(void *arg)
+{
+    atomic_int *progress = arg;
+    while (*progress < 30)
+        cb_sleep_ms(1);
+    spared_at = (int)*progress;
+    CHECK(cb_decoder_spare() && !cb_decoder_spare());
+    return NULL;
 }
 
 int main(void)
@@ -221,6 +239,65 @@ int main(void)
         }
         printf("high, medium and low: %lld, %lld and %lld bytes\n", (long long)bytes[0], (long long)bytes[1], (long long)bytes[2]);
         CHECK(bytes[1] > bytes[0] * 3 / 4 && bytes[1] < bytes[0] * 3 / 2 && bytes[2] > bytes[0] * 3 / 4 && bytes[2] < bytes[0] * 3 / 2);
+    }
+
+    /* The recording needs the graphics card while a clip is being compressed: the processor goes on from the next keyframe, and
+     * nothing shows it. Without a graphics card that is what "pretend" is for. */
+    {
+        cb_venc *v = NULL;
+        cb_snapshot rec = { 0 }; /* once: x264 does not always make the same of the same frames when recording */
+        cb_config l = c;
+        uint8_t *whole = NULL;
+        int size = 0;
+        l.seconds = 12;
+        CHECK(record(&l, 0, &v, &rec) >= 0);
+        setenv("TROPHY_DECODER", "pretend", 1);
+        for (int k = 0; k < 2; k++)
+        {
+            cb_snapshot s = rec;
+            cb_thread helper;
+            s.pkts = malloc((size_t)rec.n * sizeof *s.pkts);
+            for (int i = 0; i < rec.n; i++)
+                s.pkts[i] = av_packet_clone(rec.pkts[i]);
+            cb_mux_stream st = { cb_venc_ctx(v), "video" };
+            cb_compress_opts o = { "h264", "high", "fast", 0, 0 };
+            int keys = 0;
+            for (int i = 0; i < s.n; i++)
+                keys += !!(s.pkts[i]->flags & AV_PKT_FLAG_KEY);
+            CHECK(keys > 3 && !cb_decoder_spared());
+            atomic_int progress = 0;
+            if (k)
+                CHECK(!cb_thread_start(&helper, spare_later, &progress, "spare"));
+            CHECK(cb_compress(&s, &st, 1, &o, &progress, err, sizeof err) >= 0);
+            if (k)
+            {
+                cb_thread_join(helper);
+                CHECK(cb_decoder_spared() && spared_at > 0 && spared_at < 90);
+            }
+            printf("%s: %d frames, %lld bytes, at %d%%\n", k ? "spared" : "not spared", s.n, (long long)cb_snapshot_size(&s), k ? (int)spared_at : 0);
+            CHECK(s.n == FPS * l.seconds);
+            /* The same frames went in, so the same comes out. */
+            for (int i = 0, at = 0; i < s.n; at += s.pkts[i++]->size)
+                if (!k)
+                {
+                    whole = realloc(whole, (size_t)at + (size_t)s.pkts[i]->size);
+                    memcpy(whole + at, s.pkts[i]->data, (size_t)s.pkts[i]->size);
+                    size = at + s.pkts[i]->size;
+                }
+                else if (at + s.pkts[i]->size > size || memcmp(whole + at, s.pkts[i]->data, (size_t)s.pkts[i]->size))
+                {
+                    fprintf(stderr, "frame %d is another one\n", i);
+                    failures++;
+                    break;
+                }
+            if (st.enc != cb_venc_ctx(v))
+                avcodec_free_context((AVCodecContext **)&st.enc);
+            cb_snapshot_free(&s);
+        }
+        cb_snapshot_free(&rec);
+        cb_venc_free(&v);
+        free(whole);
+        setenv("TROPHY_DECODER", "cuda", 1);
     }
 
     /* Some AMD cards make AV1 frames larger, at the bottom and on the right: that is cut off, not squeezed in. */

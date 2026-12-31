@@ -187,6 +187,26 @@ static int drain_decoder(job *j)
     return r == AVERROR(EAGAIN) || r == AVERROR_EOF ? 0 : r;
 }
 
+/* The recording needs the graphics card now, so the processor decodes from here on, which has to be a keyframe. `scale`, the
+ * first in the graph, takes frames of another format as they come. */
+static int spare_card(job *j, int percent)
+{
+    AVCodecParameters *par = avcodec_parameters_alloc();
+    int r = par ? avcodec_send_packet(j->dec, NULL) : AVERROR(ENOMEM);
+    if (r >= 0 && (r = drain_decoder(j)) >= 0 && (r = avcodec_parameters_from_context(par, j->from)) >= 0)
+    {
+        avcodec_free_context(&j->dec);
+        j->gpu = false;
+        cb_background_workers(true);
+        j->dec = cb_decoder_open(par, j->from->time_base, 4, &j->gpu);
+        cb_background_workers(false);
+        r = j->dec ? 0 : AVERROR_DECODER_NOT_FOUND;
+        LOGN("the recording needs the graphics card, so the processor decodes from %d%% of it on", percent);
+    }
+    avcodec_parameters_free(&par);
+    return r;
+}
+
 static int run(job *j, const cb_snapshot *in)
 {
     int r = 0;
@@ -194,6 +214,8 @@ static int run(job *j, const cb_snapshot *in)
     {
         if (in->pkts[i]->stream_index != j->stream)
             continue;
+        if (j->gpu && in->pkts[i]->flags & AV_PKT_FLAG_KEY && cb_decoder_spared() && (r = spare_card(j, (int)(i * 100LL / in->n))) < 0)
+            break;
         if ((r = avcodec_send_packet(j->dec, in->pkts[i])) >= 0)
             r = drain_decoder(j);
         if (i == 30)
@@ -515,6 +537,7 @@ static int try_video(const cb_snapshot *in, const AVCodecContext *from, const vc
                      int crf, int preset, int64_t limit, int64_t until, pace *pace, atomic_int *progress, plist *out,
                      AVCodecContext **enc, bool *gpu)
 {
+    *gpu = *gpu && !cb_decoder_spared();
     job j = { .out = out, .limit = limit, .until = until, .pace = pace, .progress = progress, .gpu = *gpu, .sample = !enc };
     char args[256], desc[160];
     cb_background_workers(true);
@@ -539,6 +562,8 @@ static int try_video(const cb_snapshot *in, const AVCodecContext *from, const vc
         r = run(&j, in);
     if (r >= 0 && j.gpu && !j.decoded)
         r = AVERROR_EXTERNAL;
+    if (r >= 0)
+        *gpu = j.gpu;
     if (enc && r >= 0 && (r = close_encoder(&j.enc)) >= 0)
     {
         *enc = j.enc;
@@ -673,7 +698,7 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compres
     AVCodecContext *enc[MAX_STREAMS] = { 0 }, *best = NULL;
     plist audio = { 0 }, video = { 0 };
     int64_t abytes = 0, vbytes = 0, last = snap->start;
-    bool gpu = true;
+    bool gpu = !cb_decoder_spared();
     int apkts = 0, vpkts = 0, r = 0;
 
     for (int i = 0; i < snap->n; i++)

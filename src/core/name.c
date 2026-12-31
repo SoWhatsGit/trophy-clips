@@ -184,6 +184,8 @@ bool cb_name_no_game(const char *program)
         "ts3client_win64", "ts3client_linux_amd64", "ts3client_linux", "signal", "element", "skype", "whatsapp",
         "tidal", "tidal-hifi", "deezer", "itunes", "applemusic", "foobar2000", "musicbee", "aimp", "winamp",
         "audacious", "rhythmbox", "elisa", "strawberry", "amberol", "youtube music", "cider", "svchost",
+        "spectacle", "flameshot", "ksnip", "gnome-screenshot", "snippingtool", "screenclippinghost", "screensketch",
+        "sharex", "greenshot", "lightshot",
     };
     /* clang-format on */
     for (size_t i = 0; i < sizeof others / sizeof *others; i++)

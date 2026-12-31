@@ -462,6 +462,19 @@ void Window::onStatus(const Status &s)
             say(tr("The clip could be written after all."));
         m_known = false; // the tray says it too
     }
+    if (s.other != m_status.other)
+    {
+        auto text = [](const QString &name)
+        {
+            return tr("Another program is recording or streaming, too: %1. Your graphics card has one part for video, which both share, "
+                      "so games and clips may stutter. If you do not need both, close one.")
+                .arg(name);
+        };
+        if (!s.other.isEmpty() && s.trouble.isEmpty())
+            say(text(s.other));
+        else if (s.other.isEmpty() && m_message->text() == text(m_status.other))
+            say(QString());
+    }
     if (s.left == 1)
         m_old->setText(tr("Finishing a clip you saved: %1%").arg(s.percent));
     else if (s.left)

@@ -13,6 +13,7 @@ struct Status
     int seconds = 0, width = 0, height = 0;
     QString encoder, shortcut;
     QString trouble; // what keeps a clip from being written
+    QString other;   // another program that records or streams the screen
     // Clips from a recording that has ended, which a program without a window goes on with.
     int left = 0, percent = 0, failed = 0;
     bool finished = false; // all of them, just now

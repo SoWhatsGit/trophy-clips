@@ -16,6 +16,11 @@ AVCodecContext *cb_decoder_open(const AVCodecParameters *par, AVRational time_ba
  * has), with its time and colours. `to` must be blank. */
 int cb_decoder_fetch(AVFrame *to, const AVFrame *from, enum AVPixelFormat format);
 
+/* The recording needs the graphics card's part for video for itself: for the next minutes, better decode on the processor.
+ * It does not matter to cb_decoder_open, only to those who ask. True if that is news. */
+bool cb_decoder_spare(void);
+bool cb_decoder_spared(void);
+
 /* For tests: the GPU fails after so many pictures; 0: never. */
 extern int cb_decoder_break_after;
 

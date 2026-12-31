@@ -27,7 +27,18 @@ Take out what is done.
    The evening of 29 December with `07071e4` (AV1 at 40 Mbit/s kept as it is, 4 hours, mostly Apex Legends): 336 lost, none in a clip, and all of them
    within 26 s of switching to or from the game, or with no game in front. `ask_priority` was granted, and still single frames took up to
    985 ms. The card's memory was not it (Trophy had 0.3 GB, Windows would have given 16). Not comparable with the day before: another codec, a
-   lower bitrate and the priority at once. "Efficient", High and the leaner recording have still not run on Windows.
+   lower bitrate and the priority at once.
+   0.2.0 on Windows, 30 December 2026, 2 hours, Apex Legends at 1440p120, AMF: 397 lost, none in a clip. 6 of them with the game in front for longer (one
+   frame took 939 ms); the others before the game had started, 20 to 50 s after leaving it, with nothing in front, and as Call of Duty started. 200 Mbit/s
+   in AV1 for 25 minutes of it: none lost, the slowest 1 ms in a match, 0.19 of a thread. So the bitrate is not why it stalls. The card's memory is not either
+   (0.3 of 16 GB). All three clips were Instant: "Efficient", its queue on the drive, High and the leaner recording have still not run on Windows with 0.2.0.
+   The cut takes about 230 ms there, at times 620, and 26 to 100 on Linux; it was so before 0.2.0, and nothing is lost by it.
+   Linux, 30 December 2026, R5 Reloaded at 1440p120 with a Discord stream "felt like 30 fps": gpu-screen-recorder was running, too, started by the
+   desktop. One video engine (RX 9070 XT) for all: Trophy 66% of it, gpu-screen-recorder 27%, Discord 9%, and then a clip was decoded there as
+   well. 89 and 46 frames lost, and about 92 different frames a second in the clip instead of 110. Without that recorder, the same evening: 120 new
+   ones a second, none lost. Since then clips are decoded on the processor for 5 minutes when the encoder is behind (`cb_decoder_spare`), told to the program that
+   finishes older clips as well (`spare` in `ipc.h`'s other channel), and `usage.c` tells who uses that engine. Its Windows half (the Task Manager's counters)
+   never ran on real Windows: see in the next diary "the graphics card's part for video".
 2. The mouse felt off in Quake Champions with 7 or 8 clips waiting, not with 2 or 3. Clips that wait no longer fill
    the memory (`park.c`; it was 34 GB, and 21.5 on that evening), and `spare_part` came with 0.1.4. Not tried
    with a game yet: measure the worst 1% of a thread like a game's main one, as averages do not show it.
@@ -259,6 +270,9 @@ it would tear apart are between `clang-format off` and `on`.
   before closing (`reset` in `venc.c`), but not if the device is gone: that may never end.
 * Wine's own Direct3D cannot draw NV12 textures; `test_picture` needs DXVK's `d3d11.dll` and `dxgi.dll` next to it for that part.
   Desktop Duplication does not work in Wine at all.
+* The "video activity" in AMD's `gpu_metrics` is about 90% whatever the encoder does, as the card lowers its clock. The time for each program in
+  `/proc/PID/fdinfo` is right, but counts waiting too: together more than 100% means that they wait for each other.
+* `TROPHY_DECODER=pretend` decodes on the processor and hands the frames out as a GPU would, to test switching without one.
 * A GPU decoder may fail at any picture; every use must be able to go on with
   the processor without losing or repeating one (`src/core/decoder.h`).
 * On a busy NVIDIA GPU a program that uses CUDA, as NVENC does through FFmpeg, costs the

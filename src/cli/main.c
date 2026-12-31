@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "core/decoder.h"
 #include "core/diary.h"
 #include "core/health.h"
 #include "core/ipc.h"
@@ -230,6 +231,8 @@ typedef struct
     cb_recorder *rec;
     const cb_config *cfg;
     cb_capture *cap;
+    cb_health *health;
+    int64_t spared; /* when the program that finishes older clips was told to leave us the graphics card */
     cb_shortcut *keys;
     bool quit, leave;
     bool trouble; /* a clip cannot be written, and somebody was told */
@@ -269,6 +272,17 @@ static void tell_of_trouble(app *a)
         cb_sound_play(CB_SOUND_FAILED);
     a->trouble = *s.trouble;
     a->failed = s.failed;
+}
+
+/* Clips of an earlier recording are another program's, which cannot know that this one does not keep up. */
+static void spare_card(app *a)
+{
+    const int64_t now = cb_now_ns(), strained = cb_recorder_strained(a->rec);
+    char reply[64];
+    if (!strained || now - strained > 60 * CB_NS || (a->spared && now - a->spared < 30 * CB_NS))
+        return;
+    a->spared = now;
+    cb_ipc_request_finisher("spare", reply, sizeof reply); /* if there is one */
 }
 
 static void on_request(void *ud, const char *req, char *reply, size_t n)
@@ -329,6 +343,9 @@ static void on_request(void *ud, const char *req, char *reply, size_t n)
         int64_t ago;
         if (k < (int)n) /* so that updates are not fetched meanwhile */
             k += snprintf(reply + k, n - k, "\nplaying=%d", cb_capture_last_game(a->cap, &game, &ago) && ago < 5 * CB_NS);
+        cb_health_other(a->health, text, sizeof text);
+        if (k < (int)n)
+            k += snprintf(reply + k, n - k, "\nalso_recording=%s", text);
         if (k < (int)n)
             snprintf(reply + k, n - k, "\nmemory_mb=%.0f\nswapped_mb=%.0f\n", (double)l.mine / 1048576, (double)l.mine_swapped / 1048576);
     }
@@ -528,6 +545,12 @@ static void on_finisher_request(void *ud, const char *req, char *reply, size_t n
         f->asked = cb_now_ns();
         snprintf(reply, n, "ok\nleft=%d\ndone=%d\nfailed=%d\npercent=%d\ntrouble=%s\n", s.left, s.done, s.failed, s.percent, s.trouble);
     }
+    else if (!strcmp(req, "spare"))
+    {
+        if (cb_decoder_spare())
+            LOGN("another program records and is behind, so clips are decoded on the processor for now");
+        snprintf(reply, n, "ok\n");
+    }
     else if (!strcmp(req, "leave"))
     {
         LOGN("asked to leave the clips for the next time");
@@ -639,7 +662,7 @@ static int cmd_run(int argc, char **argv)
         return 1;
     }
     a.cap = cap;
-    cb_health *health = cb_health_start(a.rec, cfg.dir);
+    a.health = cb_health_start(a.rec, cfg.dir);
     cb_recorder_recover(a.rec);
     cb_events_init();
     a.keys = cb_shortcut_start(cfg.shortcut);
@@ -658,6 +681,7 @@ static int cmd_run(int argc, char **argv)
         if (ev & CB_EV_SAVE)
             save(&a, &(cb_save_opts){ 0 }, "the shortcut", out, sizeof out);
         tell_of_trouble(&a);
+        spare_card(&a);
 #ifdef _WIN32
         if (trying)
             trial_step(&t);
@@ -675,7 +699,7 @@ static int cmd_run(int argc, char **argv)
     cb_shortcut_stop(&a.keys);
     cb_sound_stop();
     cb_capture_stop(&cap);
-    cb_health_stop(&health);
+    cb_health_stop(&a.health);
     cb_recorder_close(a.rec);
     if (!failed)
         LOGI("stopped"); /* as wanted: the window looks for this, or starts us again */

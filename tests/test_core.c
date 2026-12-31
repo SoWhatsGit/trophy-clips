@@ -9,11 +9,13 @@
 #include "core/park.h"
 #include "core/ring.h"
 #include "core/trial.h"
+#include "core/usage.h"
 #include "core/venc.h"
 
 #include <libavutil/mathematics.h>
 #include <libavutil/avutil.h>
 #include <libavutil/error.h>
+#include <math.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -663,6 +665,8 @@ static void test_name(void)
     check_game("x.exe", "F.E.A.R. 3", true, "F.E.A.R. 3");
     check_game("x.exe", "Thief 2X v. 1", true, "Thief 2X v. 1");
     check_game("firefox", "Video - Mozilla Firefox", true, "");
+    check_game("spectacle", "Spectacle", true, "");
+    check_game("SnippingTool.exe", "Snipping Tool", true, "");
     check_game("firefox-bin", "Video", true, "");
     check_game("obs64.exe", "OBS", true, "");
     check_game("mpvenom.exe", "Venom", true, "Venom");
@@ -1006,6 +1010,83 @@ static void test_computer(void)
     CHECK(cb_disk_free(".") > 0 && cb_disk_free("no/such/folder") == -1);
 }
 
+#ifndef _WIN32
+/* A program in the made-up /proc: so many ms of encoding on card 3, through a file that is open twice. */
+static void use_card(int pid, const char *comm, const char *exe, const char *card, const char *engines)
+{
+    char path[128], file[160];
+    for (int fd = 5; fd < 7; fd++)
+    {
+        snprintf(path, sizeof path, "test_usage.tmp/%d/fd", pid);
+        CHECK(cb_mkdir_p(path) == 0);
+        snprintf(file, sizeof file, "%s/%d", path, fd);
+        unlink(file);
+        CHECK(symlink("/dev/dri/renderD128", file) == 0);
+        snprintf(path, sizeof path, "test_usage.tmp/%d/fdinfo", pid);
+        CHECK(cb_mkdir_p(path) == 0);
+        snprintf(file, sizeof file, "%s/%d", path, fd);
+        FILE *f = fopen(file, "w");
+        fprintf(f, "pos:\t0\ndrm-driver:\tamdgpu\ndrm-client-id:\t%d\ndrm-pdev:\t%s\n%s", pid, card, engines);
+        fclose(f);
+    }
+    snprintf(path, sizeof path, "test_usage.tmp/%d/comm", pid);
+    FILE *f = fopen(path, "w");
+    fprintf(f, "%s\n", comm);
+    fclose(f);
+    snprintf(path, sizeof path, "test_usage.tmp/%d/exe", pid);
+    unlink(path);
+    CHECK(symlink(exe, path) == 0);
+}
+
+static void use_cards(long long ms)
+{
+    char e[256];
+    const int me = (int)getpid();
+    snprintf(e, sizeof e, "drm-engine-gfx:\t%lld ns\ndrm-engine-enc:\t%lld ns\ndrm-engine-dec:\t%lld ns\n", ms * 9000000, ms * 600000, ms * 1000);
+    use_card(me, "trophy-clips", "/usr/bin/trophy-clips", "0000:03:00.0", e);
+    snprintf(e, sizeof e, "drm-engine-enc:\t%lld ns\n", 7000000000 + ms * 900000);
+    use_card(me + 1, "gpu-screen-reco", "/usr/bin/gpu-screen-recorder", "0000:03:00.0", e);
+    use_card(me + 2, "elsewhere", "/usr/bin/elsewhere", "0000:15:00.0", e);
+    snprintf(e, sizeof e, "drm-engine-gfx:\t%lld ns\n", ms * 900000);
+    use_card(me + 3, "game", "/usr/bin/wine", "0000:03:00.0", e);
+}
+#endif
+
+static void test_usage(void)
+{
+    CHECK(!strcmp(cb_usage_recorder("obs64"), "OBS") && !strcmp(cb_usage_recorder("AMDRSServ"), "AMD Software"));
+    CHECK(!cb_usage_recorder("Discord") && !cb_usage_recorder("trophy-clips") && !cb_usage_recorder(""));
+    cb_video_user u[4];
+    double all = -1;
+#ifndef _WIN32
+    use_cards(0);
+    cb_usage *f = cb_usage_new("test_usage.tmp");
+    CHECK(f && cb_usage_look(f, u, 4, &all) == 0 && all == 0);
+    int64_t t = cb_now_ns();
+    cb_sleep_ms(200);
+    use_cards(200); /* 120 ms of ours and 180 of theirs */
+    int n = cb_usage_look(f, u, 4, &all);
+    const double secs = (double)(cb_now_ns() - t) / 1e9;
+    printf("video part: %.0f%%, %d programs, %s %.0f%%, %s %.0f%%\n", all, n, u[0].name, u[0].percent, u[1].name, u[1].percent);
+    CHECK(n == 2 && !strcmp(u[0].name, "gpu-screen-recorder") && !strcmp(u[1].name, "trophy-clips"));
+    CHECK(u[1].percent > 11 / secs && u[1].percent < 65 && fabs(u[0].percent / u[1].percent - 1.5) < .01);
+    CHECK(fabs(all - u[0].percent - u[1].percent) < .01);
+    CHECK(cb_usage_look(f, u, 4, &all) == 0 && all == 0); /* nobody did anything */
+    cb_usage_free(&f);
+    CHECK(!f);
+    CHECK(system("rm -r test_usage.tmp") == 0);
+#endif
+    /* the real one: this program uses no graphics card */
+    cb_usage *r = cb_usage_new(NULL);
+    if (r)
+    {
+        cb_usage_look(r, u, 4, &all);
+        cb_sleep_ms(50);
+        CHECK(cb_usage_look(r, u, 4, &all) == 0 && all == 0);
+    }
+    cb_usage_free(&r);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "crash"))
@@ -1029,6 +1110,7 @@ int main(int argc, char **argv)
     test_config();
     test_pool();
     test_computer();
+    test_usage();
     test_diary(argv[0]);
     if (!failures)
         puts("ok");

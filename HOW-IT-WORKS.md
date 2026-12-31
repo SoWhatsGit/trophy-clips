@@ -88,7 +88,10 @@ of its own for encoding video.
   where they stay on a graphics card with little memory. Only
   what does not fit is left out. (With VAAPI, which AMD and Intel use on Linux, 6 frames.)
   When three quarters of that are taken, frames in which nothing changed are no longer encoded, until most are gone:
-  a gap shows the frame before for longer, which looks the same.
+  a gap shows the frame before for longer, which looks the same. And clips that are being compressed leave the card
+  alone for five minutes, see [below](#4-inside-efficient).
+* **Other recorders** and streams use the same part of the graphics card. Trophy looks every two minutes who does, and its window
+  says so if there is one.
 * **Another resolution.** If a game changes the screen's, an encoder for the new size takes over.
   A clip from around then becomes two files, with nothing lost in between.
 
@@ -255,6 +258,8 @@ lowered, and no frame is left out.
   a slower one if there is time and the limit costs quality.
 * **A game comes first.** This runs at the lowest priority, on a small part of the processor: one core of
   eight, or the half that games do not use where there are two with a cache each, or the small cores where there are some.
+* **Reading the recording** is the graphics card's work, if it can. While it does not keep up with the recording that goes on, the
+  processor does that too, from the next keyframe on. The frames are the same.
 * **Gaps** from recording are filled here, by repeating frames, so the frame rate is constant.
 * **Sound** stays as it was recorded, unless it would take more than a fifth of the size limit.
 * If compressing fails altogether, the clip is saved as it was recorded.

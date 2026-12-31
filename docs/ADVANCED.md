@@ -127,4 +127,4 @@ If Trophy was installed for everyone, Windows asks for an administrator, so it o
 
 "Share log" makes one `.log` file in your Documents folder. It has the computer and its drivers, what went wrong, every clip, memory and load over time,
 the settings, and Trophy's diary: what all its programs did, over restarts and crashes. **Nothing is sent by itself.** Your name and the folder for clips are left out.
-The names of clips and games are in it. The diary itself is `diary.log` in `~/.local/state/trophy-clips` or `%LOCALAPPDATA%\trophy-clips`, and takes 4 MB at most.
+The names of clips and games are in it, and those of programs that play sound or use the graphics card for video. The diary itself is `diary.log` in `~/.local/state/trophy-clips` or `%LOCALAPPDATA%\trophy-clips`, and takes 4 MB at most.

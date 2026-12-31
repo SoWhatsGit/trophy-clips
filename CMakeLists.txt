@@ -27,8 +27,8 @@ if(WIN32)
   set(OS_DEFS _WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A00000B __USE_MINGW_ANSI_STDIO=1)
   set(PLATFORM_SOURCES src/platform/windows/capture.c src/platform/windows/video.c src/platform/windows/picture.c
     src/platform/windows/audio.c src/platform/windows/shortcut.c src/platform/windows/focus.c
-    src/platform/windows/sound.c src/platform/windows/card.c)
-  set(PLATFORM_LIBS d3d11 d3dcompiler_47 dxgi dxguid ole32 uuid mmdevapi user32 gdi32 version dwmapi winmm)
+    src/platform/windows/sound.c src/platform/windows/card.c src/platform/windows/usage.c)
+  set(PLATFORM_LIBS d3d11 d3dcompiler_47 dxgi dxguid ole32 uuid mmdevapi user32 gdi32 version dwmapi winmm pdh)
 else()
   set(OS_SOURCES src/core/os_common.c src/core/diary.c src/core/os_posix.c src/core/ipc_posix.c)
   set(OS_LIBS Threads::Threads)
@@ -36,7 +36,7 @@ else()
   set(PLATFORM_SOURCES src/platform/linux/capture.c src/platform/linux/pw_audio.c
     src/platform/linux/pw_video.c src/platform/linux/portal.c src/platform/linux/shortcut.c
     src/platform/linux/kms.c src/platform/linux/nv12.c src/platform/linux/reader.c src/platform/linux/focus.c
-    src/platform/linux/white.c src/platform/linux/sound.c src/platform/linux/card.c)
+    src/platform/linux/white.c src/platform/linux/sound.c src/platform/linux/card.c src/platform/linux/usage.c)
   pkg_check_modules(PW REQUIRED IMPORTED_TARGET libpipewire-0.3)
   pkg_search_module(SDBUS REQUIRED IMPORTED_TARGET libsystemd libelogind basu)
   pkg_check_modules(GPU REQUIRED IMPORTED_TARGET libdrm gbm egl glesv2 xcb xcb-randr wayland-client)
@@ -67,7 +67,7 @@ endforeach()
 file(CONFIGURE OUTPUT sounds.h CONTENT "${SOUNDS}" @ONLY)
 
 add_library(clipcore STATIC
-  ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/name.c src/core/park.c src/core/pool.c src/core/ring.c src/core/trial.c src/core/venc.c
+  ${OS_SOURCES} src/core/config.c src/core/decoder.c src/core/gpu.c src/core/hotkey.c src/core/name.c src/core/park.c src/core/pool.c src/core/ring.c src/core/trial.c src/core/usage.c src/core/venc.c
   src/platform/sound.c src/core/atrack.c src/core/mux.c src/core/compress.c src/core/recorder.c src/core/health.c
   ${PLATFORM_SOURCES})
 target_include_directories(clipcore PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})

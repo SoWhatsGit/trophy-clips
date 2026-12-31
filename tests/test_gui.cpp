@@ -677,6 +677,42 @@ private slots:
         cb_ipc_close(fd);
     }
 
+    // Another recorder shares the graphics card.
+    void windowTellsOfAnotherRecorder()
+    {
+        char err[256];
+        intptr_t fd = cb_ipc_listen(err, sizeof err);
+        QVERIFY2(fd >= 0, err);
+        std::atomic_bool stop = false, there = false;
+        std::thread server([&]
+        {
+            cb_events_init();
+            while (!stop)
+                if (cb_events_wait(fd, 50) & CB_EV_CLIENT)
+                    cb_ipc_serve(fd, [](void *ud, const char *, char *reply, size_t n)
+                    {
+                        snprintf(reply, n, "ok\nbuffered_seconds=3.0\nbuffer_seconds=60\nbuffer_mb=9\n"
+                                           "encoder=x\nsize=640x360\ntrouble=\nshortcut=\nalso_recording=%s\n",
+                                 *static_cast<std::atomic_bool *>(ud) ? "gpu-screen-recorder" : "");
+                    }, &there);
+        });
+        {
+            Window w;
+            w.show();
+            auto *message = w.findChild<QLabel *>("message");
+            QTRY_VERIFY(w.findChild<QLabel *>("state")->text().startsWith("Recording"));
+            QCOMPARE(message->text(), "");
+            there = true;
+            QTRY_VERIFY(message->text().startsWith("Another program is recording or streaming, too: gpu-screen-recorder."));
+            shot(&w, "another");
+            there = false;
+            QTRY_COMPARE(message->text(), "");
+        }
+        stop = true;
+        server.join();
+        cb_ipc_close(fd);
+    }
+
 #ifdef Q_OS_WIN
     // From a server of its own, signed with a key that is only for this: packaging/windows/sign.sh made the line.
     void updates()

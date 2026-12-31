@@ -4,11 +4,27 @@
 #include "core/os.h"
 
 #include <libavutil/hwcontext.h>
+#include <libavutil/imgutils.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#define SPARE_NS (300 * CB_NS)
+
 int cb_decoder_break_after;
+static atomic_llong spare_until;
+
+bool cb_decoder_spare(void)
+{
+    const int64_t now = cb_now_ns();
+    return atomic_exchange(&spare_until, now + SPARE_NS) <= now;
+}
+
+bool cb_decoder_spared(void)
+{
+    return cb_now_ns() < atomic_load(&spare_until);
+}
 
 static const enum AVHWDeviceType types[] = {
 #ifdef _WIN32
@@ -79,8 +95,9 @@ fail:
 AVCodecContext *cb_decoder_open(const AVCodecParameters *par, AVRational time_base, int threads,
                                 bool *gpu)
 {
-    const char *only = getenv("TROPHY_DECODER"); /* for tests: cuda, vaapi, d3d11va, software */
+    const char *only = getenv("TROPHY_DECODER"); /* for tests: cuda, vaapi, d3d11va, software, pretend */
     AVCodecContext *d = NULL;
+    const bool pretend = *gpu && only && !strcmp(only, "pretend");
     /* Small pictures are no work, and not every GPU copes with them. */
     if (*gpu && par->codec_type == AVMEDIA_TYPE_VIDEO && par->width >= 640 && par->height >= 360)
     {
@@ -101,14 +118,31 @@ AVCodecContext *cb_decoder_open(const AVCodecParameters *par, AVRational time_ba
         }
         av_log_set_level(level);
     }
-    *gpu = d != NULL;
+    *gpu = d != NULL || pretend;
     return d ? d : open_with(avcodec_find_decoder(par->codec_id), par, time_base, threads, AV_HWDEVICE_TYPE_NONE);
+}
+
+/* For "pretend": the processor's 4:2:0 in the shape that a GPU gives. */
+static int rearrange(AVFrame *to, const AVFrame *from)
+{
+    to->format = AV_PIX_FMT_NV12;
+    to->width = from->width;
+    to->height = from->height;
+    int r = av_frame_get_buffer(to, 0);
+    if (r < 0)
+        return r;
+    av_image_copy_plane(to->data[0], to->linesize[0], from->data[0], from->linesize[0], from->width, from->height);
+    for (int y = 0; y < (from->height + 1) / 2; y++)
+        for (int x = 0; x < (from->width + 1) / 2; x++)
+            for (int k = 0; k < 2; k++)
+                to->data[1][y * to->linesize[1] + 2 * x + k] = from->data[1 + k][y * from->linesize[1 + k] + x];
+    return 0;
 }
 
 int cb_decoder_fetch(AVFrame *to, const AVFrame *from, enum AVPixelFormat format)
 {
     to->format = format;
-    int r = av_hwframe_transfer_data(to, from, 0);
+    int r = from->hw_frames_ctx ? av_hwframe_transfer_data(to, from, 0) : rearrange(to, from);
     if (r >= 0)
         r = av_frame_copy_props(to, from);
     if (r < 0)

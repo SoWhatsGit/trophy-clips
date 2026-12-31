@@ -69,6 +69,7 @@ decides how good it looks, and how long you wait.
 
 **Does it slow down my game?** It is made not to. Your graphics card has a separate part for recording video, and saving
 takes only a small part of your processor and gives way to the game. If you do notice it on an older computer, take Instant.
+Do not run a second recorder next to it, such as OBS or ShadowPlay: both would share that part of the graphics card.
 
 **Why does it use so much memory?** Because the last minute has to be somewhere, and memory does not wear out like a drive. Normally Trophy
 stays within a sixteenth of your computer's memory, plus 1 to 3 GB while it compresses a clip. At 1080p and 60 fps the

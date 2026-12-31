@@ -4,6 +4,23 @@ What changed for people who use Trophy, newest first. Versions are numbered
 major.minor.patch; the ones here are tags in the repository and
 [releases](https://github.com/SoWhatsGit/trophy-clips/releases).
 
+## Unreleased
+
+### Added
+
+* The window tells when another program records or streams as well, such as OBS or gpu-screen-recorder. Both share the one part of
+  the graphics card that is for video, and that can make games and clips stutter.
+* "Share log" has how busy that part of the graphics card is, and with which programs.
+
+### Changed
+
+* If the graphics card cannot keep up with recording, clips that are being compressed leave it alone and use only the processor
+  for some minutes. The clips are the same.
+
+### Fixed
+
+* Screenshot tools such as Spectacle and the Snipping Tool are no longer taken for games.
+
 ## 0.2.0 (2026-12-30)
 
 ### Added

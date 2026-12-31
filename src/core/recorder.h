@@ -78,6 +78,8 @@ int cb_recorder_saving(cb_recorder *r);
 void cb_recorder_status(cb_recorder *r, cb_status *s);
 /* The longest that encoding a frame took since this was asked before, in ms. */
 int cb_recorder_slowest(cb_recorder *r);
+/* When the encoder on the graphics card last did not keep up (cb_now_ns), or 0. */
+int64_t cb_recorder_strained(cb_recorder *r);
 /* For tests: the encoder stands still for so long, once. */
 extern atomic_int cb_recorder_hold_ms;
 extern atomic_int cb_recorder_percent; /* likewise: with how much of the bitrate to record from the next save on */

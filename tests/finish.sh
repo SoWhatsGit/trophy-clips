@@ -72,7 +72,7 @@ echo "- the terminal closes: the first one goes on"
 kill -HUP $A
 sleep 1
 gone $A && die "it ended"
-until_ok 1200 gone $A || die "it never ends"
+until_ok 2400 gone $A || die "it never ends"
 [ "$(clips) $(waiting) $(tries)" = "2 1 0" ] || die "clips, waiting, tries: $(clips) $(waiting) $(tries), not 2 1 0"
 
 echo "- finishing the rest, told to leave it, which does not count as a try"

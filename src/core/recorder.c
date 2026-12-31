@@ -2,6 +2,7 @@
 #include "core/recorder.h"
 #include "core/atrack.h"
 #include "core/compress.h"
+#include "core/decoder.h"
 #include "core/mux.h"
 #include "core/os.h"
 #include "core/park.h"
@@ -112,6 +113,7 @@ struct cb_recorder
     atomic_bool failed;
     atomic_llong frames, repeated, dropped;
     atomic_int slowest; /* ms */
+    atomic_llong strained;
 };
 
 atomic_int cb_recorder_hold_ms, cb_recorder_percent, cb_recorder_tight;
@@ -163,6 +165,11 @@ void cb_recorder_finish(cb_recorder *r)
     if (r->parker_started)
         cb_thread_join(r->parker);
     r->parker_started = false;
+}
+
+int64_t cb_recorder_strained(cb_recorder *r)
+{
+    return r->strained;
 }
 
 int cb_recorder_slowest(cb_recorder *r)
@@ -317,6 +324,17 @@ static void tell_behind(behind *b, bool at_once)
     *b = (behind){ .told = now, .hurry = b->hurry };
 }
 
+/* The encoder does not keep up. If it is the graphics card's, clips that are being compressed must not take its time by
+ * decoding there. With `lock` held. */
+static void strain(cb_recorder *r)
+{
+    if (!(cb_venc_ctx(r->venc)->codec->capabilities & (AV_CODEC_CAP_HARDWARE | AV_CODEC_CAP_HYBRID)))
+        return;
+    r->strained = cb_now_ns();
+    if (cb_decoder_spare())
+        LOGN("the graphics card is behind with encoding, so clips are decoded on the processor for now");
+}
+
 /* The frames waiting will soon not fit any more. Until most are gone, those in between that only repeat one are left
  * out: a gap shows the frame before for longer, which is the same. Not sooner, as "Instant" has to compress a clip
  * with gaps. */
@@ -324,6 +342,8 @@ static bool in_a_hurry(cb_recorder *r, behind *b)
 {
     cb_lock(&r->lock);
     b->hurry = r->q_n >= (b->hurry ? r->q_most / 4 : FFMAX(r->q_most * 3 / 4, QUEUE_LEAST));
+    if (b->hurry)
+        strain(r);
     cb_unlock(&r->lock);
     return b->hurry;
 }
@@ -527,6 +547,7 @@ void cb_recorder_video(cb_recorder *r, const AVFrame *in, int64_t ts)
         memmove(r->q, r->q + 1, --r->q_n * sizeof *r->q);
         r->dropped++;
         r->unwaited++;
+        strain(r);
     }
     int lost = 0;
     if (r->unwaited && !drop && (!r->unwaited_told || cb_now_ns() - r->unwaited_told > 10 * CB_NS))

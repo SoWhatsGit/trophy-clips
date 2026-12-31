@@ -58,6 +58,7 @@ void Link::poll()
         s.encoder = f["encoder"];
         s.shortcut = f["shortcut"];
         s.trouble = f["trouble"];
+        s.other = f["also_recording"];
         s.recording = s.width > 0;
         s.playing = f["playing"] == "1";
     }

@@ -2,9 +2,11 @@
 #include "core/health.h"
 #include "core/diary.h"
 #include "core/os.h"
+#include "core/usage.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define LOOK_NS (2 * CB_NS)
 #define GB 1e9
@@ -19,7 +21,65 @@ struct cb_health
     cb_mutex lock;
     cb_cond wake;
     bool stop;
+    char other[64]; /* also records */
 };
+
+#define RECORDS 3. /* percent: more than showing a video in its window takes */
+
+/* Who uses the graphics card's part for video. It takes two looks, LOOK_NS apart. */
+typedef struct
+{
+    cb_usage *usage;
+    bool halfway;
+    int64_t looked, told; /* when */
+    int64_t strained;     /* as of the last look */
+} video_part;
+
+static void look_at_video(cb_health *h, video_part *v)
+{
+    const int64_t now = cb_now_ns(), strained = cb_recorder_strained(h->rec);
+    cb_video_user u[6];
+    double all;
+    if (!v->usage)
+        return;
+    if (!v->halfway)
+    {
+        if (v->looked && now - v->looked < (strained != v->strained ? 20 : 120) * CB_NS) /* a look takes 56 ms of a core on a busy desktop */
+            return;
+        cb_usage_look(v->usage, u, 6, &all);
+        v->halfway = true;
+        return;
+    }
+    const int n = cb_usage_look(v->usage, u, 6, &all);
+    const bool behind = strained != v->strained;
+    char line[600] = "", other[sizeof h->other] = "";
+    int k = 0;
+    v->halfway = false;
+    v->looked = now;
+    v->strained = strained;
+    if (!n)
+        return; /* nobody can tell */
+    for (int i = 0; i < n; i++)
+    {
+        const char *recorder = u[i].percent > RECORDS ? cb_usage_recorder(u[i].name) : NULL;
+        if (recorder && !*other)
+            snprintf(other, sizeof other, "%s", recorder);
+        k += snprintf(line + k, sizeof line - (size_t)k, "%s%s %.0f%%", i ? ", " : "", u[i].name, u[i].percent);
+    }
+    cb_lock(&h->lock);
+    const bool news = strcmp(h->other, other) != 0;
+    strcpy(h->other, other);
+    cb_unlock(&h->lock);
+    if (news && *other)
+        LOGN("%s records or streams as well", other);
+    else if (news)
+        LOGN("no other program records or streams any more");
+    if (behind || news || !v->told || now - v->told > 600 * CB_NS)
+    { /* more than 100% if they wait for each other */
+        LOGN("the graphics card's part for video: %.0f%% asked of it%s: %s", all, behind ? ", and the encoder was behind" : "", line);
+        v->told = now;
+    }
+}
 
 typedef struct
 {
@@ -57,6 +117,9 @@ static void *watch(void *arg)
     int64_t frames = 0, moved = cb_now_ns(); /* when there were new ones */
     bool still = false;
     bool scarce = false, first = true, disk_low = false;
+    video_part video = { .usage = cb_usage_new(NULL) };
+    if (!video.usage)
+        LOGN("this system does not tell who uses the graphics card's part for video");
     cb_load_now(&then.load);
     cb_lock(&h->lock);
     while (!h->stop)
@@ -116,11 +179,24 @@ static void *watch(void *arg)
             then = now;
             first = false;
         }
+        if (now.s.encoder)
+            look_at_video(h, &video);
         cb_diary_sync();
         cb_lock(&h->lock);
     }
     cb_unlock(&h->lock);
+    cb_usage_free(&video.usage);
     return NULL;
+}
+
+void cb_health_other(cb_health *h, char *name, size_t n)
+{
+    *name = 0;
+    if (!h)
+        return;
+    cb_lock(&h->lock);
+    snprintf(name, n, "%s", h->other);
+    cb_unlock(&h->lock);
 }
 
 cb_health *cb_health_start(cb_recorder *r, const char *dir)
