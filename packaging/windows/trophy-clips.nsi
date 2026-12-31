@@ -47,6 +47,8 @@ Var Start    ; tray, window or empty
 !define MUI_UNICON "${ICON}"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${SIDE}"
 !define MUI_COMPONENTSPAGE_NODESC
+; Above the list, as a line in it would be cut off
+!define MUI_COMPONENTSPAGE_TEXT_TOP "Check what you want. If Trophy starts with Windows, make sure ShadowPlay or other instant replay software is turned off."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION StartTrophy
 !define MUI_FINISHPAGE_RUN_TEXT "Start Trophy"

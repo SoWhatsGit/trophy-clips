@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
-project(trophy-clips VERSION 0.2.0 LANGUAGES C)
+project(trophy-clips VERSION 0.2.1 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -230,7 +230,9 @@ set_tests_properties(pipeline PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
 if(NOT WIN32)
   add_test(NAME stall COMMAND test_pipeline ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software codec=h264
            save_codec=copy stall=1)
-  set_tests_properties(stall PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
+  add_test(NAME stall_compressed COMMAND test_pipeline ${CMAKE_CURRENT_BINARY_DIR}/clips encoder=software codec=h264
+           save_codec=h264 save_effort=fast stall=1)
+  set_tests_properties(stall stall_compressed PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
 endif()
 # Two clips in a row, put end to end.
 add_executable(test_seam tests/test_seam.c ${MANIFEST})

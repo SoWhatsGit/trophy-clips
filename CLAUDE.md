@@ -176,8 +176,9 @@ Numbers to compare with, all on the 7950X3D with an RX 9070:
   check only the plain one.
 
 * Clips have a constant frame rate, for video editors; no option for a variable one.
-  What the recorder had to skip is filled when compressing, so "Instant" clips with
-  holes are compressed too.
+  What the recorder had to skip is filled when compressing, so with "Efficient". "Instant" is instant (the user, 31 December 2026): it never compresses because of
+  gaps, however large, but shows the frame before for longer. Until 0.2.0 one missing frame sent the whole clip to the processor, for minutes. Only a size limit
+  still does. Who wants the most presentable footage takes "Efficient".
 * What somebody ends by force stays off until they start it or log in again (the user, 31 December 2026), and only saved clips are finished:
   `cb_ended_by_force`, by the exit code on Windows (1 is the Task Manager's, so a recorder that fails while recording returns 4). Not tried with the real Task Manager yet.
 * The window starts a recorder that crashed again (`recorderGone`), and tells by a dot on

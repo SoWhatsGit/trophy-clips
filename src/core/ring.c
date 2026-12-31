@@ -354,8 +354,9 @@ void cb_ring_discard(cb_ring *r, const cb_snapshot *s)
     cb_unlock(&r->lock);
 }
 
-bool cb_snapshot_has_holes(const cb_snapshot *s)
+int64_t cb_snapshot_missing_us(const cb_snapshot *s)
 {
+    AVRational tb = { 1, 1 };
     int64_t first = INT64_MAX, end = INT64_MIN, filled = 0;
     for (int i = 0; i < s->n; i++)
     {
@@ -365,8 +366,9 @@ bool cb_snapshot_has_holes(const cb_snapshot *s)
         first = FFMIN(first, p->pts);
         end = FFMAX(end, p->pts + p->duration);
         filled += p->duration;
+        tb = p->time_base;
     }
-    return filled && filled < end - first;
+    return filled && filled < end - first ? av_rescale_q(end - first - filled, tb, AV_TIME_BASE_Q) : 0;
 }
 
 const AVCodecContext *cb_packet_enc(const AVPacket *p)

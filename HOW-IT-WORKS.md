@@ -70,7 +70,8 @@ of its own for encoding video.
 <details>
 <summary><b>For the curious</b></summary>
 
-* **Places in time.** Clips have a constant frame rate, because video editors expect one. Each
+* **Places in time.** Clips have a constant frame rate, because video editors expect one. (An Instant clip in which
+  frames are missing keeps the gaps: the frame before is shown for longer.) Each
   frame goes to the slot its time belongs to. If two fall into one slot, one is enough.
 * **Keyframes.** Most encoded frames only say what changed since the one before. Every two
   seconds there is a *keyframe*, which is complete on its own. A clip can only start at one, so
@@ -166,7 +167,7 @@ The difference is **who does the final compressing, and when**.
 flowchart TD
     A["A clip from the line"] --> B{"Your setting"}
 
-    B -->|"Instant"| C{"Any gaps, or over<br/>the size limit?"}
+    B -->|"Instant"| C{"Over the<br/>size limit?"}
     C -->|"no, as usual"| D["Take the recording as it is"]
     C -->|"yes"| E
 

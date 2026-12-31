@@ -453,15 +453,16 @@ static void test_holes(void)
         p[i] = av_packet_alloc();
         p[i]->pts = i;
         p[i]->duration = 1;
+        p[i]->time_base = (AVRational){ 1, 120 };
     }
     cb_snapshot s = { .pkts = p, .n = 3 };
-    CHECK(!cb_snapshot_has_holes(&s));
+    CHECK(cb_snapshot_missing_us(&s) == 0);
     p[2]->pts = 3;
-    CHECK(cb_snapshot_has_holes(&s));
+    CHECK(cb_snapshot_missing_us(&s) == 8333);
     p[2]->stream_index = 1; /* sound does not count */
-    CHECK(!cb_snapshot_has_holes(&s));
+    CHECK(cb_snapshot_missing_us(&s) == 0);
     s.n = 0;
-    CHECK(!cb_snapshot_has_holes(&s));
+    CHECK(cb_snapshot_missing_us(&s) == 0);
     for (int i = 0; i < 3; i++)
         av_packet_free(&p[i]);
 }

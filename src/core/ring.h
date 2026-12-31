@@ -47,8 +47,8 @@ int cb_ring_snapshot(cb_ring *r, int64_t dur_us, int64_t end_us, cb_snapshot *ou
  * If it had no end, clips overlap instead: the next one starts with the last
  * keyframe that every stream had got to, so that nothing is lost. */
 void cb_ring_discard(cb_ring *r, const cb_snapshot *s);
-/* Whether pictures are missing, where the recorder could not keep up. */
-bool cb_snapshot_has_holes(const cb_snapshot *s);
+/* For how long frames are missing in all, where the recorder could not keep up. */
+int64_t cb_snapshot_missing_us(const cb_snapshot *s);
 /* What made a picture: enough to write or decode it, not an encoder that works.
  * Valid as long as the packet. The screen's size may have changed in between. */
 const AVCodecContext *cb_packet_enc(const AVPacket *p);

@@ -4,7 +4,7 @@ What changed for people who use Trophy, newest first. Versions are numbered
 major.minor.patch; the ones here are tags in the repository and
 [releases](https://github.com/SoWhatsGit/trophy-clips/releases).
 
-## Unreleased
+## 0.2.1 (2026-12-31)
 
 ### Added
 
@@ -14,6 +14,7 @@ major.minor.patch; the ones here are tags in the repository and
 
 ### Changed
 
+* The installer for Windows reminds you to turn off ShadowPlay and the like if Trophy starts with Windows.
 * Trophy knows some games by name now, such as Apex Legends, Counter-Strike and Call of Duty. They are on the game track, and clips are
   named after them, even if your list of games has only others. It grows with each version.
 * If the graphics card cannot keep up with recording, clips that are being compressed leave it alone and use only the processor
@@ -21,6 +22,9 @@ major.minor.patch; the ones here are tags in the repository and
 
 ### Fixed
 
+* "Instant" clips could take minutes, because a single missing frame was enough to compress the whole clip. Now they are always saved at
+  once, unless you set a size limit that they do not fit. Where frames are missing, the one before is shown for longer, so such a clip has a
+  variable frame rate. "Efficient" still fills the gaps.
 * Ending the recorder with the Task Manager no longer brings it back: it stays off until you start it or log in again. Only
   clips you saved are finished in the background. After a crash it is still started again.
 * On Linux, Trophy kept memory it no longer needed, up to several gigabytes after a long game, until it was closed. It gives it back

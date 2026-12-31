@@ -7,8 +7,8 @@
  *   test_pipeline DIR [key=value ...]     settings as in the config file
  *
  * With stall=1 the whole process stands still for a while instead, so that the
- * recorder falls behind, and the clip must have a picture for every moment
- * nevertheless. */
+ * recorder falls behind. "Efficient" must have a frame for every moment nevertheless;
+ * "Instant" (save_codec=copy) is saved with the gap, and at once. */
 #include "core/atrack.h"
 #include "core/os.h"
 #include "core/diary.h"
@@ -288,7 +288,8 @@ int main(int argc, char **argv)
         int missing = 0, n = count(path, &missing);
         printf("dropped %lld while recording; the clip has %d pictures and lacks %d\n",
                (long long)st.dropped, n, missing);
-        bad = !st.dropped || n < 2 * FPS || missing;
+        const bool copy = !strcmp(c.save_codec, "copy");
+        bad = !st.dropped || n < 2 * FPS || (copy ? missing != st.dropped : missing);
         if (bad)
             printf("FAILED\n");
         return bad;

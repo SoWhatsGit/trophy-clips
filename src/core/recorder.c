@@ -336,8 +336,8 @@ static void strain(cb_recorder *r)
 }
 
 /* The frames waiting will soon not fit any more. Until most are gone, those in between that only repeat one are left
- * out: a gap shows the frame before for longer, which is the same. Not sooner, as "Instant" has to compress a clip
- * with gaps. */
+ * out: a gap shows the frame before for longer, which is the same. Not sooner, as clips should have
+ * a constant frame rate, and "Instant" leaves gaps as they are. */
 static bool in_a_hurry(cb_recorder *r, behind *b)
 {
     cb_lock(&r->lock);
@@ -696,13 +696,13 @@ static int write_part(cb_recorder *r, save_job *j)
 
     bool copy = !strcmp(a->codec, "copy");
     int64_t before = cb_snapshot_size(&j->snap);
-    /* Video editors want a constant frame rate, which compressing sees to. */
-    bool holes = copy && cb_snapshot_has_holes(&j->snap);
-    if (holes)
-        LOGI("the computer could not keep up while recording this clip; compressing it to fill the gaps");
+    /* "Instant" is instant: gaps are left as they are, with the frame before shown for longer. Only "Efficient" fills them. */
+    const int64_t missing = copy ? cb_snapshot_missing_us(&j->snap) : 0;
+    if (missing)
+        LOGN("clip %d: %.0f ms are missing in gaps, which stay, as it is saved the way it was recorded", j->id, (double)missing / 1e3);
     if (j->plain)
         LOGW("saving this clip as it was recorded, as Trophy ended twice while compressing it");
-    else if (!copy || holes || (j->about.max_bytes && before > j->about.max_bytes))
+    else if (!copy || (j->about.max_bytes && before > j->about.max_bytes))
     {
         const char *codec = !copy                                   ? a->codec
                           : st[0].enc->codec_id == AV_CODEC_ID_AV1  ? "av1"

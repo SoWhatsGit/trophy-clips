@@ -63,5 +63,5 @@ games showed either way.
 | **Subfolders** | Puts the clips of each game in a folder of their own. | one per game |
 | **Save with** | The keys that save a clip. | Alt+F10 |
 | **Play a sound when a clip is saved** | Two rising notes: you have the clip. The same, but out of tune: you have it, but with a little less quality, because so many clips are waiting. Two falling ones: that did not work, for example because the drive is full. | on |
-| **Start recording when I log in** | Trophy starts with your computer, so that you cannot forget it. | off |
+| **Start recording when I log in** | Trophy starts with your computer, so that you cannot forget it. Turn off ShadowPlay and other instant replay software then. | on Windows as you chose when installing, else off |
 | **Update Trophy automatically** (Windows) | Asks GitHub once a day for a new version, downloads it while you are not playing, and installs it the next time Trophy opens. Never while you record. | on |
