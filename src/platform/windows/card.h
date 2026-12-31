@@ -12,8 +12,10 @@
 typedef struct cb_card cb_card;
 
 /* w and h have to be even. NULL if this card or its driver cannot do it, with the reason in err.
- * From here on the device may be used by several threads; see cb_card_lock. */
-cb_card *cb_card_open(ID3D11Device *dev, int w, int h, char *err, size_t errn);
+ * From here on the device may be used by several threads; see cb_card_lock.
+ * keep_all: no texture is given back while an encoder may know it. FFmpeg's NVENC registers each and tells them apart
+ * by their address only, so a new one in the place of an old one would be taken for that. */
+cb_card *cb_card_open(ID3D11Device *dev, int w, int h, bool keep_all, char *err, size_t errn);
 /* Frames that are still in use stay valid, and the device with them. */
 void cb_card_close(cb_card **c);
 bool cb_card_fits(const cb_card *c, int w, int h);

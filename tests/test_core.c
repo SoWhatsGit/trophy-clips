@@ -892,7 +892,7 @@ static void test_headers(void)
     avcodec_parameters_free(&par);
 }
 
-static void play(const char *path, bool n, int minutes, int hz, double fps)
+static void play(const char *path, cb_trial_way n, int minutes, int hz, double fps)
 {
     cb_trial_start(path, n);
     if (n)
@@ -909,22 +909,30 @@ static void test_trial(void)
     cb_trial_report(path, text, sizeof text);
     CHECK(!*text && !cb_trial_is_broken(path, why, sizeof why));
     /* nobody who never turned it on hears of it */
-    play(path, false, 12, 144, 100);
+    play(path, CB_WAY_CUDA, 12, 144, 100);
     cb_trial_report(path, text, sizeof text);
     CHECK(!*text);
-    play(path, true, 1, 144, 107);
+    play(path, CB_WAY_D3D11, 1, 144, 107);
     cb_trial_report(path, text, sizeof text);
     CHECK(strstr(text, "Too early to tell"));
-    play(path, false, 24, 144, 100);
-    play(path, true, 12, 144, 107);
-    play(path, true, 12, 144, 107);
+    play(path, CB_WAY_CUDA, 24, 144, 100);
+    play(path, CB_WAY_D3D11, 12, 144, 107);
+    play(path, CB_WAY_D3D11, 12, 144, 107);
     cb_trial_report(path, text, sizeof text);
     CHECK(strstr(text, "games show 6.9% more frames (1 game)."));
-    CHECK(strstr(text, "Some Game: Part 2 (144 Hz): usual 101 fps in 36 min, new 108 fps in 25 min"));
+    CHECK(strstr(text, "Some Game: Part 2 (144 Hz): CUDA 101 fps in 36 min, Direct3D 11 108 fps in 25 min"));
+    CHECK(strstr(text, "going through memory"));
+    /* frames that stay on the card are another matter: only they count from then on */
+    play(path, CB_WAY_D3D11_DIRECT, 12, 144, 111);
+    cb_trial_report(path, text, sizeof text);
+    CHECK(strstr(text, "Too early to tell") && strstr(text, "12 min with Direct3D 11 and frames staying on the card (and 25 min through memory"));
+    play(path, CB_WAY_D3D11_DIRECT, 12, 144, 111);
+    cb_trial_report(path, text, sizeof text);
+    CHECK(strstr(text, "games show 10.9% more frames (1 game)."));
     /* a frame rate that the screen limits says nothing */
     remove(path);
     for (int i = 0; i < 4; i++)
-        play(path, i & 1, 12, 60, 59);
+        play(path, i & 1 ? CB_WAY_D3D11_DIRECT : CB_WAY_CUDA, 12, 60, 59);
     cb_trial_report(path, text, sizeof text);
     CHECK(strstr(text, "Nothing to see"));
     /* what does not work here is not tried again, unless somebody wants that */

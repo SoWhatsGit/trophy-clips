@@ -4,6 +4,19 @@ What changed for people who use Trophy, newest first. Versions are numbered
 major.minor.patch; the ones here are tags in the repository and
 [releases](https://github.com/SoWhatsGit/trophy-clips/releases).
 
+## 0.2.2 (2026-12-31)
+
+### Changed
+
+* **"Record without CUDA"**, the experiment for NVIDIA cards on Windows, now keeps frames on the card all the way to its encoder. Before,
+  they went through memory, only not with CUDA. If you have it on, you get this by itself. "Share log" tells how your games ran with
+  it and with CUDA, and which way frames went.
+
+### Fixed
+
+* On Linux with a scaled screen, such as 125%, the settings said that an almost lossless recording needs twice the memory that it does.
+  Only that text was wrong. If you set a larger limit because of it, you can go back.
+
 ## 0.2.1 (2026-12-31)
 
 ### Added

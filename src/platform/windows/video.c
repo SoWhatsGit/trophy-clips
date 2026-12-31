@@ -46,7 +46,9 @@ struct cb_win_video
     IDXGIOutputDuplication *dup;
     cb_picture *picture; /* NULL until the first one has come */
     cb_card *card;       /* where frames stay on the graphics card; NULL: they go through memory */
-    bool amd, no_card;   /* whose card it is; it was tried */
+    bool amd, nvidia;    /* whose card it is */
+    bool no_card;        /* it was tried */
+    bool told_memory;    /* why frames do not stay on it */
     LUID gpu;
     int refused; /* times in a row that the screen could not be had */
     DXGI_MODE_ROTATION rotation;
@@ -258,6 +260,12 @@ static void tell_card_memory(cb_win_video *v)
     RELEASE(d);
 }
 
+/* Whether the encoder may read textures of this device: AMD's does, and NVIDIA's if it is to do without CUDA. */
+static bool may_share(const cb_win_video *v)
+{
+    return v->cfg->direct && (v->amd || (v->nvidia && !strcmp(v->cfg->nvidia, "d3d11")));
+}
+
 static HRESULT dup_open(cb_win_video *v)
 {
     IDXGIAdapter1 *adapter = NULL;
@@ -273,11 +281,12 @@ static HRESULT dup_open(cb_win_video *v)
             device_close(v);
         v->gpu = a.AdapterLuid;
         v->amd = a.VendorId == 0x1002;
+        v->nvidia = a.VendorId == 0x10de;
         cb_recorder_card_memory(v->rec, (int64_t)a.DedicatedVideoMemory);
     }
     /* It must be the GPU that drives the monitor, not merely the fastest. If the encoder is to use the device too, it
      * has to be one for video, which not every driver has. */
-    for (int video = v->amd && v->cfg->direct; SUCCEEDED(r) && !v->dev && video >= 0; video--)
+    for (int video = may_share(v); SUCCEEDED(r) && !v->dev && video >= 0; video--)
     {
         r = D3D11CreateDevice((IDXGIAdapter *)adapter, D3D_DRIVER_TYPE_UNKNOWN, NULL,
                               video ? D3D11_CREATE_DEVICE_VIDEO_SUPPORT : 0, NULL, 0, D3D11_SDK_VERSION, &v->dev, NULL, &v->ctx);
@@ -364,7 +373,6 @@ static void update_cursor(cb_win_video *v, const DXGI_OUTDUPL_FRAME_INFO *info)
                                                                          &got, &v->shape_info));
 }
 
-/* AMD's encoder reads textures of this device. Others would need something else each. */
 static void card_open(cb_win_video *v)
 {
     char err[200];
@@ -373,9 +381,16 @@ static void card_open(cb_win_video *v)
     if (v->card && cb_card_fits(v->card, w, h))
         return;
     cb_card_close(&v->card);
-    if (v->no_card || !v->cfg->direct || !v->amd)
+    if (v->no_card)
         return;
-    if (!(v->card = cb_card_open(v->dev, w, h, err, sizeof err)))
+    if (!may_share(v))
+    {
+        if (!strcmp(v->cfg->nvidia, "d3d11") && !v->told_memory) /* people chose that, and will ask */
+            LOGN("frames go through memory: %s", v->cfg->direct ? "the screen is not on the NVIDIA card" : "as set (direct = 0)");
+        v->told_memory = true;
+        return;
+    }
+    if (!(v->card = cb_card_open(v->dev, w, h, v->nvidia, err, sizeof err)))
     {
         LOGN("frames go through memory: %s", err);
         v->no_card = true;

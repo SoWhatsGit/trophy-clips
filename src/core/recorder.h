@@ -17,7 +17,7 @@ typedef struct
 {
     cb_ring_stats ring;
     const char *encoder; /* NULL until the first frame arrived */
-    bool d3d11;          /* it is NVENC, without CUDA */
+    bool d3d11;          /* it is NVENC, without CUDA; `direct` tells whether through memory */
     bool direct;         /* frames never leave the graphics card */
     int width, height;
     int64_t frames, repeated, dropped;

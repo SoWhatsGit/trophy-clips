@@ -24,12 +24,12 @@ typedef struct
 {
     char name[128];
     int hz;
-    side way[2]; /* the usual one, the new one */
+    side way[3]; /* see cb_trial_way */
 } game;
 
 typedef struct
 {
-    int starts, fresh, minutes[2], unfinished;
+    int starts, fresh, minutes[3], unfinished;
     char broken[200];
     int n_games;
     game *games;
@@ -102,7 +102,7 @@ static bool read_all(const char *path, trial *t)
         else if (!strncmp(line, "broken ", 7))
             snprintf(t->broken, sizeof t->broken, "%.*s", (int)sizeof t->broken - 1, line + 7);
         else if (sscanf(line, "minute %d %dx%d %d %lf %lf %n", &fresh, &w, &h, &hz, &fps, &worst, &at) == 6 &&
-                 at && line[at] && (fresh == 0 || fresh == 1) && fps > 0)
+                 at && line[at] && fresh >= CB_WAY_CUDA && fresh <= CB_WAY_D3D11_DIRECT && fps > 0)
         {
             t->minutes[fresh]++;
             game *g = find(t, line + at, hz);
@@ -155,10 +155,10 @@ void cb_trial_broken(const char *path, const char *why)
     add(path, "broken %s\n", why);
 }
 
-void cb_trial_minute(const char *path, bool fresh, const char *name, int w, int h, int hz, double fps, double worst)
+void cb_trial_minute(const char *path, cb_trial_way way, const char *name, int w, int h, int hz, double fps, double worst)
 {
     if (*name && !strpbrk(name, "\r\n"))
-        add(path, "minute %d %dx%d %d %.1f %.1f %.120s\n", fresh, w, h, hz, fps, worst, name);
+        add(path, "minute %d %dx%d %d %.1f %.1f %.120s\n", way, w, h, hz, fps, worst, name);
 }
 
 static int by_size(const void *a, const void *b)
@@ -188,10 +188,12 @@ void cb_trial_report(const char *path, char *out, size_t n)
     size_t k = 0;
     double gain = 0, weight = 0;
     int counted = 0, limited = 0;
+    /* What people measured through memory says nothing about frames that stay on the card. */
+    const cb_trial_way way = t.minutes[CB_WAY_D3D11_DIRECT] || !t.minutes[CB_WAY_D3D11] ? CB_WAY_D3D11_DIRECT : CB_WAY_D3D11;
     for (int i = 0; i < t.n_games; i++)
     {
         game *g = &t.games[i];
-        side *a = &g->way[0], *b = &g->way[1];
+        side *a = &g->way[CB_WAY_CUDA], *b = &g->way[way];
         double x = middle(a), y = middle(b);
         const char *note = "";
         if (a->n < ENOUGH_MINUTES || b->n < ENOUGH_MINUTES || a->starts < ENOUGH_STARTS || b->starts < ENOUGH_STARTS)
@@ -211,16 +213,16 @@ void cb_trial_report(const char *path, char *out, size_t n)
             counted++;
         }
         if (k < sizeof list)
-            k += (size_t)snprintf(list + k, sizeof list - k, "  %s (%d Hz): usual %.0f fps in %d min, new %.0f fps in %d min%s\n",
+            k += (size_t)snprintf(list + k, sizeof list - k, "  %s (%d Hz): CUDA %.0f fps in %d min, Direct3D 11 %.0f fps in %d min%s\n",
                                   g->name, g->hz, x, a->n, y, b->n, note);
     }
     char verdict[320];
     if (*t.broken)
-        snprintf(verdict, sizeof verdict, "The new way does not work here (%s). Trophy uses the usual one.", t.broken);
+        snprintf(verdict, sizeof verdict, "Direct3D 11 does not work here (%s). Trophy uses CUDA.", t.broken);
     else if (counted)
     {
         gain = gain / weight * 100;
-        snprintf(verdict, sizeof verdict, "With the new way games show %.1f%% %s frames (%d game%s)%s.",
+        snprintf(verdict, sizeof verdict, "With Direct3D 11 games show %.1f%% %s frames (%d game%s)%s.",
                  gain < 0 ? -gain : gain, gain < 0 ? "fewer" : "more", counted, counted == 1 ? "" : "s",
                  gain < 3 && gain > -3 ? ", which may be chance" : "");
     }
@@ -229,7 +231,10 @@ void cb_trial_report(const char *path, char *out, size_t n)
     else
         snprintf(verdict, sizeof verdict, "Too early to tell. It needs %d minutes of the same game in each way, on %d occasions each.",
                  ENOUGH_MINUTES, ENOUGH_STARTS);
-    snprintf(out, n, "NVIDIA without CUDA: %s\n%d starts, %d min in games the usual way, %d min the new way\n%s",
-             verdict, t.starts, t.minutes[0], t.minutes[1], list);
+    char before[80] = "";
+    if (way == CB_WAY_D3D11_DIRECT && t.minutes[CB_WAY_D3D11])
+        snprintf(before, sizeof before, " (and %d min through memory, not counted)", t.minutes[CB_WAY_D3D11]);
+    snprintf(out, n, "NVIDIA without CUDA: %s\n%d starts, %d min in games with CUDA, %d min with Direct3D 11 and frames %s%s\n%s",
+             verdict, t.starts, t.minutes[CB_WAY_CUDA], t.minutes[way], way == CB_WAY_D3D11 ? "going through memory" : "staying on the card", before, list);
     free(t.games);
 }

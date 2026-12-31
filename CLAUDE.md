@@ -47,7 +47,13 @@ Take out what is done.
    way for the report (section "NVIDIA WITHOUT CUDA"). First report, 0.1.5 on an RTX 5070 Ti at 3440x1440 and 120 fps, 30 December 2026: 4 of 4 starts
    worked, H.264 and H.265, 0 frames lost, the slowest 24 ms; 3 minutes of games, so nothing about their frame rate yet. If more reports say
    the same and nobody complains, it becomes the normal way, with CUDA to fall back on. Linux stays with CUDA: Vulkan would be another
-   encoder, with a quality of its own, and was never tried. Frames still go through memory with it: see 4.
+   encoder, with a quality of its own, and was never tried.
+   Up to 0.2.1 frames went through memory with it, and that is what the report above is about. Since then they stay on the card, as AMD's do
+   (`may_share` in `video.c`, `reads` in `venc.c`; the user, 31 December 2026: one checkbox, CUDA or this, and no test version). It falls back to memory
+   (a screen on another card, or a first frame that is off), then to CUDA. **Never ran on an NVIDIA card before it was released**, only its pool of
+   textures in Wine. See in the logs of people with one: "NVENC gets its frames ...", what the first frame was off by, frames lost, and the section
+   "NVIDIA WITHOUT CUDA", which counts minutes the old way apart. Above all when a leaner recording takes over (`standby`): two NVENC sessions know the
+   same textures then, which nobody has tried.
    The same report: an i7-12700K (4 small cores) needed about 40 times the length of a clip for AV1 with preset 6 and 2 threads, the first sample
    alone took the whole time limit, and five clips were lost as Trophy was ended (0.1.5 did not keep them). Hence `ETIMEDOUT` in `sample`
    (`compress.c`) and `cb_saving_threads`. What 4 threads on small cores cost a game was not measured. And NVENC's H.265 took 61 Mbit/s where 40 were
@@ -63,8 +69,7 @@ Take out what is done.
      AV1: every frame right, and at 1440p120 on the 9070 1.9% of a core, not 8.5. The user has recorded Apex Legends
      that way, and it looked good. On 29 December Windows used it on the real 9070, too. Never on Intel. See in the next diary, of Windows above all:
      "reads frames in the graphics card's memory", what the first frame was off by, and frames lost. Then measure
-     again, also a game's average and worst 1% of frames with Trophy off and on. NVIDIA (with the device that
-     captures, no upload) is left.
+     again, also a game's average and worst 1% of frames with Trophy off and on. NVIDIA: see 3.
 5. Later, wished for by the user:
    * macOS, perhaps v0.3.0, rather sooner than later: ScreenCaptureKit for the screen and the sound of
      programs, VideoToolbox to encode. Building it needs a Mac or a cloud one.
@@ -277,7 +282,10 @@ it would tear apart are between `clang-format off` and `on`.
   AMD's encoder gets a frame of another pool, hence `cb_venc_fits`, and `video.c` keeps the device when the screen is
   lost for a moment, as a new encoder cuts a clip in two. It frees a frame only when its packet has come out, so drain
   before closing (`reset` in `venc.c`), but not if the device is gone: that may never end.
-* Wine's own Direct3D cannot draw NV12 textures; `test_picture` needs DXVK's `d3d11.dll` and `dxgi.dll` next to it for that part.
+* FFmpeg's NVENC registers every texture and knows it by its address only, until the encoder is closed. A texture given back and another made in its place
+  would be taken for the old one, without an error. So for NVIDIA `card.c` keeps all of them as long as anybody has the frames' context (`keep_all`).
+* Wine's own Direct3D cannot draw NV12 textures; `test_picture` needs DXVK's `d3d11.dll` and `dxgi.dll` next to it for that part, and `.win/ffmpeg/bin`
+  before Qt's folder in `WINEPATH`: Qt's FFmpeg has no encoders.
   Desktop Duplication does not work in Wine at all.
 * The "video activity" in AMD's `gpu_metrics` is about 90% whatever the encoder does, as the card lowers its clock. The time for each program in
   `/proc/PID/fdinfo` is right, but counts waiting too: together more than 100% means that they wait for each other.
@@ -288,7 +296,7 @@ it would tear apart are between `clang-format off` and `on`.
   game 6 to 10% of its frames (RTX 3060 Laptop at its power limit), whatever the preset,
   AQ, picture size or frame rate, and even without encoding. So cheaper encoder settings
   gain nothing there; a way to NVENC without CUDA might.
-* The setting `nvidia` says how NVENC gets its frames. `d3d11` starts no CUDA (FFmpeg only loads its library).
+* The setting `nvidia` says how NVENC gets its frames. `d3d11` starts no CUDA (FFmpeg only loads its library), and with `direct = 0` frames go through memory.
 * `QCoreApplication::quit()` asks every window to close, and ours only hides: `exit()` ends the program.
 * Updates are signed with a key outside the repository (`packaging/windows/sign.sh`). Without it, nobody who has Trophy ever gets an update again.
   To rehearse one: `TROPHY_UPDATE_URL` leads to a file like GitHub's answer, on a server of one's own; `TROPHY_HOME`, `TROPHY_SOCKET`, a new
@@ -308,6 +316,7 @@ it would tear apart are between `clang-format off` and `on`.
   --quit` asks it to, and clips wait on the drive for the new version, which has to be able to read them (`park.c`). Wine is always
   administrator, so what happens without those rights shows only on Windows.
   For a release, raise the version in `CMakeLists.txt`; the installer takes it.
+* On Wayland `QScreen::devicePixelRatio` is a whole number: 2 for 125%. Only a window that is shown has the real one (`screenPixels` in `settings.cpp`).
 * D-Bus tokens allow no hyphens: `trophy`, not `trophy-clips`.
 * A new config key goes into `config.c` (set, write, defaults), the CLI's help
   and option list, and `test_core.c`. The GUI shows only what people choose.

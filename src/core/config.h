@@ -41,7 +41,7 @@ typedef struct
     char codec[16];   /* auto | h264 | hevc | av1 */
     char encoder[32]; /* auto | nvenc | vaapi | software | FFmpeg encoder name */
     char nvidia[8];   /* Windows: cuda | d3d11, how frames get to NVENC; see trial.h */
-    int direct;       /* the encoder reads frames in the graphics card's memory, if it can: AMD, and Intel on Linux */
+    int direct;       /* the encoder reads frames in the graphics card's memory, if it can: AMD, Intel on Linux, and NVIDIA with nvidia = d3d11 */
     int fps;
     int bitrate_kbps;
     int light;  /* spend less of the processor where it has to record, for a worse picture */

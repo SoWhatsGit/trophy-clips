@@ -677,7 +677,8 @@ void Window::openSettings()
         open->activateWindow();
         return;
     }
-    auto *d = new SettingsDialog(this, m_status.recording ? m_status.encoder : QString(), m_updater);
+    auto *d = new SettingsDialog(this, m_status.recording ? m_status.encoder : QString(), m_updater,
+                                 m_status.recording ? QSize(m_status.width, m_status.height) : QSize());
     d->setAttribute(Qt::WA_DeleteOnClose);
     connect(d, &SettingsDialog::poolChanged, this, &Window::requestReloadPools);
     connect(d, &QDialog::accepted, this, &Window::readDefaults);

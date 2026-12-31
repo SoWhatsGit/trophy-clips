@@ -128,15 +128,21 @@ private:
 
 class Updater;
 
+// A screen's real size. Qt has only whole numbers for a screen's scale on Wayland, 2 for 125%; a window knows better.
+QSize screenPixels(QSize size, double screenScale, double windowScale);
+
 class SettingsDialog : public QDialog
 {
     Q_OBJECT
 public:
-    // encoder: what the recorder uses now, if it runs
-    explicit SettingsDialog(QWidget *parent = nullptr, const QString &encoder = QString(), Updater *updater = nullptr);
+    // encoder, recorded: what the recorder uses now, and the size of its frames, if it runs
+    explicit SettingsDialog(QWidget *parent = nullptr, const QString &encoder = QString(), Updater *updater = nullptr, QSize recorded = QSize());
     void accept() override;
 signals:
     void poolChanged();
+
+protected:
+    bool event(QEvent *e) override;
 
 private:
     QWidget *videoPage(const QString &encoder);
@@ -148,12 +154,13 @@ private:
     void showExample();
 
     cb_config m_cfg;
+    QSize m_recorded;
     RunningApps *m_running;
     QLabel *m_error;
     QComboBox *m_how, *m_buffer, *m_codec, *m_quality;
     QLineEdit *m_dir, *m_name;
     QComboBox *m_folders;
-    QLabel *m_example, *m_plenty;
+    QLabel *m_example, *m_plenty = nullptr;
     ShortcutEdit *m_keys;
     QCheckBox *m_login, *m_light, *m_sounds;
     QCheckBox *m_noCuda = nullptr, *m_updates = nullptr; // only on Windows, where they mean something

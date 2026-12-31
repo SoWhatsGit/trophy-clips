@@ -859,6 +859,23 @@ private slots:
     }
 #endif
 
+    void screenSize()
+    {
+        QCOMPARE(screenPixels(QSize(2048, 1152), 2, 1.25), QSize(2560, 1440)); // Wayland at 125%
+        QCOMPARE(screenPixels(QSize(1920, 1080), 2, 2), QSize(3840, 2160));
+        QCOMPARE(screenPixels(QSize(2560, 1440), 1, 1), QSize(2560, 1440));
+        QCOMPARE(screenPixels(QSize(2048, 1152), 1.25, 1.25), QSize(2560, 1440)); // Windows
+        QCOMPARE(screenPixels(QSize(1920, 1080), 2, 1), QSize(3840, 2160));       // a window on another screen
+        // What is recorded counts, whatever Qt says of the screen.
+        auto text = [](QSize recorded)
+        {
+            SettingsDialog d(nullptr, "x", nullptr, recorded);
+            d.findChild<QSpinBox *>("fps")->setValue(120);
+            return d.findChild<QLabel *>("plenty")->text();
+        };
+        QVERIFY(text(QSize(2560, 1440)) != text(QSize(4096, 2304)));
+    }
+
     void startsAgain()
     {
         qputenv("TROPHY_RECORDER", QCoreApplication::applicationFilePath().toUtf8());

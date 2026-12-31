@@ -393,7 +393,7 @@ static int try_open(cb_venc *v, const cb_config *cfg, const candidate *c, int w,
             return AVERROR(ENOMEM);
     }
 
-    if (v->d3d11 && (r = open_d3d11(v, x)) < 0)
+    if (v->d3d11 && !v->direct && (r = open_d3d11(v, x)) < 0)
         return r;
     if (v->direct && !(x->hw_frames_ctx = av_buffer_ref(v->like->hw_frames_ctx)))
         return AVERROR(ENOMEM);
@@ -605,15 +605,23 @@ static int prove(cb_venc *v)
     return r;
 }
 
-/* AMD's encoder on Windows reads textures, and VAAPI its own surfaces. If it does that well, once is enough to know in one run of the program. */
+/* What of the card's memory it reads: textures on Windows, and VAAPI its own surfaces. */
+static enum AVPixelFormat reads(const cb_config *cfg, const candidate *c)
+{
+    if (!strcmp(c->family, "amf") || (!strcmp(c->family, "nvenc") && !strcmp(cfg->nvidia, "d3d11")))
+        return AV_PIX_FMT_D3D11;
+    return c->input == IN_VAAPI ? AV_PIX_FMT_VAAPI : AV_PIX_FMT_NONE;
+}
+
+/* If it does that well, once is enough to know in one run of the program. */
 static int open_direct(cb_venc *v, const cb_config *cfg, const candidate *c, int w, int h)
 {
     static const candidate *good, *bad;
-    const enum AVPixelFormat takes = !strcmp(c->family, "amf") ? AV_PIX_FMT_D3D11 : c->input == IN_VAAPI ? AV_PIX_FMT_VAAPI
-                                                                                                         : AV_PIX_FMT_NONE;
-    if (!v->like || !v->like->hw_frames_ctx || v->like->format != takes || c == bad)
+    if (!v->like || !v->like->hw_frames_ctx || v->like->format != reads(cfg, c) || c == bad)
         return AVERROR(ENOSYS);
     int64_t t = cb_now_ns();
+    if (v->like->format == AV_PIX_FMT_D3D11 && av_log_get_level() < AV_LOG_ERROR)
+        av_log_set_level(AV_LOG_ERROR); /* why it fails is for the diary; the caller puts it back */
     v->direct = true;
     int r = try_with_less(v, cfg, c, w, h, 0);
     if (r >= 0 && c != good)
@@ -645,11 +653,13 @@ static int open_candidate(cb_venc *v, const cb_config *cfg, const candidate *c, 
     int level = av_log_get_level();
     if (cb_log_level < CB_DEBUG) /* failing is routine while looking around */
         av_log_set_level(AV_LOG_QUIET);
+    const int quiet = av_log_get_level();
     if (open_direct(v, cfg, c, w, h) >= 0)
     {
         av_log_set_level(level);
         return 0;
     }
+    av_log_set_level(quiet);
     for (int d = 0; d < devs; d++)
     {
         if ((r = try_with_less(v, cfg, c, w, h, gpu[d])) >= 0)
@@ -666,7 +676,7 @@ static int open_candidate(cb_venc *v, const cb_config *cfg, const candidate *c, 
         strcpy(usual.nvidia, "cuda");
         if (open_candidate(v, &usual, c, w, h) >= 0)
         {
-            LOGW("%s does not take pictures through Direct3D 11 here (%s); using CUDA", c->name, av_err2str(r));
+            LOGW("%s does not take frames through Direct3D 11 here (%s); using CUDA", c->name, av_err2str(r));
             return 0;
         }
     }

@@ -47,7 +47,7 @@ static bool same_on_card(cb_picture *p, bool cursor, int cx, int cy, const uint8
     char err[200];
     AVFrame *f = NULL, *got = av_frame_alloc();
     ID3D11RenderTargetView *y, *uv;
-    cb_card *c = cb_card_open(dev, w, h, err, sizeof err);
+    cb_card *c = cb_card_open(dev, w, h, false, err, sizeof err);
     if (!c)
         return printf("  on the card: %s\n", err), false;
     int e = cb_card_frame(c, &f, &y, &uv);
@@ -274,6 +274,55 @@ static void check_hdr(void)
     puts("");
 }
 
+static ULONG users(ID3D11Texture2D *t)
+{
+    ID3D11Texture2D_AddRef(t);
+    return ID3D11Texture2D_Release(t);
+}
+
+/* For NVENC every texture has to stay as long as the encoder, which holds on to the frames' context. */
+static void check_keep_all(void)
+{
+    enum
+    {
+        N = 40
+    };
+    char err[200];
+    int all, idle;
+    ID3D11RenderTargetView *y, *uv;
+    ID3D11Texture2D *t[N];
+    AVFrame *f[N];
+    cb_card *c = cb_card_open(dev, 640, 360, true, err, sizeof err);
+    if (!c)
+        return;
+    for (int i = 0; i < N; i++)
+        if (cb_card_frame(c, &f[i], &y, &uv) < 0)
+            exit((puts("no frame"), 1));
+    for (int i = 0; i < N; i++)
+    {
+        t[i] = (ID3D11Texture2D *)f[i]->data[0];
+        ID3D11Texture2D_AddRef(t[i]); /* only to look at it later */
+    }
+    AVBufferRef *encoder = av_buffer_ref(f[0]->hw_frames_ctx);
+    for (int i = 1; i < N; i++)
+        av_frame_free(&f[i]);
+    cb_card_count(c, &all, &idle);
+    bool bad = all != N || idle != N - 1;
+    cb_card_close(&c);
+    av_frame_free(&f[0]);
+    for (int i = 0; i < N; i++)
+        bad |= users(t[i]) < 2;
+    av_buffer_unref(&encoder);
+    int left = 0;
+    for (int i = 0; i < N; i++)
+        left += users(t[i]) != 1;
+    for (int i = 0; i < N; i++)
+        ID3D11Texture2D_Release(t[i]);
+    bad |= left > 0;
+    printf("for NVENC: %d of %d textures stay, and %d after the encoder%s\n", all, N, left, bad ? "  FAILED" : "");
+    failed += bad;
+}
+
 /* Memory comes back once no frame needs it, and a recorder that cannot read textures fetches them. */
 static void check_card(void)
 {
@@ -287,7 +336,7 @@ static void check_card(void)
     int all, idle;
     ID3D11RenderTargetView *y, *uv;
     AVFrame *f[N];
-    cb_card *c = cb_card_open(dev, W, H, err, sizeof err);
+    cb_card *c = cb_card_open(dev, W, H, false, err, sizeof err);
     if (!c)
     {
         printf("frames on the card cannot be tried: %s\n", err);
@@ -347,6 +396,7 @@ int main(void)
     if (!dev)
         return puts("no Direct3D 11 here"), 77;
     check_card();
+    check_keep_all();
     check(1920, 1080, 1);
     check(640, 360, 2);
     check(640, 360, 3);

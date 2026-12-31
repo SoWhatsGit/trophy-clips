@@ -37,8 +37,9 @@ Want it to take less? Choose a shorter clip or a smaller number.
 
 ### NVIDIA: record without CUDA
 
-An experiment. Normally Trophy hands frames to your NVIDIA card through CUDA, which can cost a game some of its frames when the card is
-busy. With this option it uses Direct3D 11 instead. After ten seconds Trophy checks its own video. If something is wrong with it, it starts again
+An experiment. Normally Trophy fetches each frame from your NVIDIA card into memory and hands it back through CUDA, which can cost a game
+some of its frames when the card is busy. With this option frames stay on the card all the way, with Direct3D 11. (If your screen is
+connected to another graphics card, as in many laptops, they still go through memory, but without CUDA.) After ten seconds Trophy checks its own video. If something is wrong with it, it starts again
 the usual way by itself, and the settings tell you.
 
 **If you try it, you can help:** play the same game for a while with the option on, and for a while with it off, on two days each if you can. Then

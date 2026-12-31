@@ -4,6 +4,7 @@
 #include "gui/update.h"
 #endif
 
+#include <cmath>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -462,7 +463,7 @@ static QSpinBox *number(const char *name, int lo, int hi, int step, int value, c
     return s;
 }
 
-SettingsDialog::SettingsDialog(QWidget *parent, const QString &encoder, Updater *updater) : QDialog(parent)
+SettingsDialog::SettingsDialog(QWidget *parent, const QString &encoder, Updater *updater, QSize recorded) : QDialog(parent), m_recorded(recorded)
 {
     char err[768] = "";
     setWindowTitle(tr("Trophy settings"));
@@ -559,8 +560,8 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
         m_noCuda = new QCheckBox(tr("Record without CUDA (experimental)"));
         m_noCuda->setObjectName("noCuda");
         m_noCuda->setChecked(!strcmp(m_cfg.nvidia, "d3d11") && !broken);
-        m_noCuda->setToolTip(tr("A new way to hand frames to your NVIDIA card, which may cost games less. Trophy checks its own video "
-                                "after ten seconds, and goes back to the usual way if something is wrong with it.\n"
+        m_noCuda->setToolTip(tr("Frames stay on your NVIDIA card (with Direct3D 11) instead of going through memory and CUDA, which may cost games less. "
+                                "Trophy checks its own video after ten seconds, and goes back to CUDA if something is wrong with it.\n"
                                 "If you try it, \"Share log\" tells how your games ran either way."));
         f->addRow(tr("NVIDIA:"), m_noCuda);
         if (broken)
@@ -603,6 +604,19 @@ QWidget *SettingsDialog::videoPage(const QString &encoder)
     return w;
 }
 
+QSize screenPixels(QSize size, double screenScale, double windowScale)
+{
+    return size * (windowScale < screenScale && std::ceil(windowScale) == screenScale ? windowScale : screenScale);
+}
+
+bool SettingsDialog::event(QEvent *e)
+{
+    const bool done = QDialog::event(e);
+    if (e->type() == QEvent::DevicePixelRatioChange && m_plenty)
+        explain();
+    return done;
+}
+
 // What it takes: people see it in their system, or on their drive, and wonder.
 void SettingsDialog::explain()
 {
@@ -619,7 +633,10 @@ void SettingsDialog::explain()
     cb_load_now(&l);
     cb_config_auto_memory(&c, l.total);
     const QScreen *s = QGuiApplication::primaryScreen();
-    const QSize px = s ? s->size() * s->devicePixelRatio() : QSize(1920, 1080);
+    // Our window may not have been shown yet, but the one before it has.
+    const double scale = parentWidget() ? qMin(devicePixelRatioF(), parentWidget()->devicePixelRatioF()) : devicePixelRatioF();
+    const QSize px = !m_recorded.isEmpty() ? m_recorded : s ? screenPixels(s->size(), s->devicePixelRatio(), scale)
+                                                            : QSize(1920, 1080);
     const int enough = cb_config_plenty_kbps(px.width(), px.height(), c.fps);
     int kbps = cb_config_ring_mb(&c) ? qMin(cb_config_video_kbps(&c), enough) : cb_config_video_kbps(&c);
     kbps = qMin(kbps, cb_config_most_kbps(px.width(), px.height()));

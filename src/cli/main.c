@@ -59,8 +59,9 @@ static const char usage[] =
     "  --encoder NAME            auto, nvenc, vaapi, software or an FFmpeg name (auto)\n"
     "  --nvidia cuda|d3d11       Windows, with an NVIDIA card: how it gets the frames. The\n"
     "                            second is an experiment and may cost games less (cuda)\n"
-    "  --direct 0|1              with an AMD card, or Intel's on Linux: frames stay in its\n"
-    "                            memory on the way to the encoder, if that works (1)\n"
+    "  --direct 0|1              with an AMD card, Intel's on Linux, or NVIDIA's with\n"
+    "                            d3d11: frames stay in its memory on the way to the\n"
+    "                            encoder, if that works (1)\n"
     "  --fps N                   frame rate (60)\n"
     "  --bitrate KBPS            video bitrate in memory (40000), for clips that are kept\n"
     "                            as they are if no memory is set, and without a GPU that can record.\n"
@@ -443,7 +444,9 @@ static void trial_measure(trial *t, const cb_status *s, int64_t now)
     if (now - t->since < 60 * CB_NS)
         return;
     if (!t->spoiled && *t->game.game)
-        cb_trial_minute(t->path, s->d3d11, t->game.game, s->width, s->height, hz,
+        cb_trial_minute(t->path, !s->d3d11 ? CB_WAY_CUDA : s->direct ? CB_WAY_D3D11_DIRECT
+                                                                     : CB_WAY_D3D11,
+                        t->game.game, s->width, s->height, hz,
                         (double)(t->shown - t->shown_then) * CB_NS / (double)(now - t->since), t->worst);
     t->since = 0;
 }
@@ -460,6 +463,8 @@ static void trial_step(trial *t)
         t->begun = now;
         if (t->fresh && !s.d3d11)
             cb_trial_broken(t->path, "NVENC does not take the frames");
+        LOGN("NVENC gets its frames %s", !s.d3d11 ? "through CUDA" : s.direct ? "through Direct3D 11, and they stay on the card"
+                                                                              : "through Direct3D 11, by way of memory");
     }
     if (s.d3d11 && t->checked != 2)
     {
@@ -648,7 +653,7 @@ static int cmd_run(int argc, char **argv)
             t.fresh = false;
         }
         cb_trial_start(t.path, t.fresh);
-        LOGN("NVENC gets its frames through %s", cfg.nvidia);
+        LOGN("NVENC is to get its frames through %s", cfg.nvidia);
     }
 #endif
     a.rec = cb_recorder_new(&cfg);

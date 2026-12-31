@@ -80,8 +80,9 @@ of its own for encoding video.
   For "Efficient" it is AV1 where the card has it, else H.265, else H.264: nobody sees that format, so the one that looks best
   at its size wins. For "Instant" it is H.265 first, because then the recording is the clip, and some editors cannot open AV1.
 * **Peaks.** The encoder may take half more than its aim for a while, but only as much as the memory can hold for a whole clip.
-* **With an NVIDIA card on Windows**, frames reach the encoder through CUDA. An experiment in the settings uses Direct3D 11, which starts no
-  CUDA, and may cost games less. Trophy decodes some of its own video after 10 seconds, and goes back if that is damaged.
+* **With an NVIDIA card on Windows**, frames go through memory and reach the encoder through CUDA. An experiment in the settings leaves them
+  on the card, with Direct3D 11 and without CUDA, which may cost games less. Trophy checks the first frame, decodes some of its own video
+  after 10 seconds, and goes back if something is wrong.
 * **The game track** takes the programs on your list and the games that Trophy [knows](data/programs.txt). While your list is empty, it is everything but
   chats, browsers, players and the like.
 * **The mix** is track 1, since most players only play the first one. It is everything you hear

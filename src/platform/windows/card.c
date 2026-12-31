@@ -26,18 +26,19 @@
 
 typedef struct pool pool;
 
-typedef struct
+typedef struct slot
 {
     AVD3D11FrameDescriptor about; /* what FFmpeg expects behind a frame's buffer */
     ID3D11RenderTargetView *luma, *chroma;
+    struct slot *next; /* idle */
 } slot;
 
 struct pool
 {
     cb_mutex lock;
-    slot *idle[KEEP];
+    slot *idle;
     int n_idle, all;
-    bool closed;
+    bool keep_all, closed;
 };
 
 struct cb_card
@@ -71,9 +72,13 @@ static void give_back(void *opaque, uint8_t *data)
     slot *s = (slot *)data;
     pool *p = opaque;
     cb_lock(&p->lock);
-    bool keep = !p->closed && p->n_idle < KEEP;
+    bool keep = !p->closed && (p->keep_all || p->n_idle < KEEP);
     if (keep)
-        p->idle[p->n_idle++] = s;
+    {
+        s->next = p->idle;
+        p->idle = s;
+        p->n_idle++;
+    }
     else
         p->all--;
     bool last = p->closed && !p->all;
@@ -82,6 +87,33 @@ static void give_back(void *opaque, uint8_t *data)
         slot_free(s);
     if (last)
         pool_free(p);
+}
+
+/* No more frames come from it. */
+static void pool_close(pool *p)
+{
+    cb_lock(&p->lock);
+    p->closed = true;
+    slot *idle = p->idle;
+    p->idle = NULL;
+    p->all -= p->n_idle;
+    p->n_idle = 0;
+    bool last = !p->all;
+    cb_unlock(&p->lock);
+    while (idle)
+    {
+        slot *next = idle->next;
+        slot_free(idle);
+        idle = next;
+    }
+    if (last)
+        pool_free(p);
+}
+
+/* Neither a frame nor an encoder knows it any more. */
+static void frames_gone(AVHWFramesContext *f)
+{
+    pool_close(f->user_opaque);
 }
 
 static slot *slot_new(cb_card *c, HRESULT *r)
@@ -108,8 +140,11 @@ int cb_card_frame(cb_card *c, AVFrame **out, ID3D11RenderTargetView **luma, ID3D
     pool *p = c->pool;
     slot *s = NULL;
     cb_lock(&p->lock);
-    if (p->n_idle)
-        s = p->idle[--p->n_idle];
+    if ((s = p->idle))
+    {
+        p->idle = s->next;
+        p->n_idle--;
+    }
     else
         p->all++;
     cb_unlock(&p->lock);
@@ -167,10 +202,15 @@ static int describe(cb_card *c)
     f->sw_format = AV_PIX_FMT_NV12;
     f->width = c->w;
     f->height = c->h;
+    if (c->pool->keep_all)
+    {
+        f->user_opaque = c->pool;
+        f->free = frames_gone;
+    }
     return av_hwframe_ctx_init(c->frames);
 }
 
-cb_card *cb_card_open(ID3D11Device *dev, int w, int h, char *err, size_t errn)
+cb_card *cb_card_open(ID3D11Device *dev, int w, int h, bool keep_all, char *err, size_t errn)
 {
     cb_card *c = calloc(1, sizeof *c);
     pool *p = calloc(1, sizeof *p);
@@ -182,6 +222,7 @@ cb_card *cb_card_open(ID3D11Device *dev, int w, int h, char *err, size_t errn)
         return NULL;
     }
     cb_mutex_init(&p->lock);
+    p->keep_all = keep_all;
     c->pool = p;
     c->dev = dev;
     ID3D11Device_AddRef(dev);
@@ -217,22 +258,9 @@ void cb_card_close(cb_card **pc)
     cb_card *c = *pc;
     if (!c)
         return;
-    pool *p = c->pool;
-    cb_lock(&p->lock);
-    p->closed = true;
-    slot *idle[KEEP];
-    int n = p->n_idle;
-    for (int i = 0; i < n; i++)
-        idle[i] = p->idle[i];
-    p->n_idle = 0;
-    p->all -= n;
-    bool last = !p->all;
-    cb_unlock(&p->lock);
-    for (int i = 0; i < n; i++)
-        slot_free(idle[i]);
-    if (last)
-        pool_free(p);
-    av_buffer_unref(&c->frames);
+    if (!c->pool->keep_all || !c->frames)
+        pool_close(c->pool);
+    av_buffer_unref(&c->frames); /* else with the last one who has this */
     RELEASE(c->threads);
     RELEASE(c->dev);
     free(c);
