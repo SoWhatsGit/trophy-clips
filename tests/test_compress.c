@@ -128,13 +128,34 @@ static void *spare_later(void *arg)
     return NULL;
 }
 
+/* Makes a packet larger with what means nothing: zeros after a unit of H.264 or H.265, and for AV1, which Fedora has
+ * instead, a unit for padding. */
+static void pad(AVPacket *p, int size, enum AVCodecID id)
+{
+    const int had = p->size, more = size - had;
+    CHECK(av_grow_packet(p, more) >= 0);
+    uint8_t *d = p->data + had;
+    memset(d, 0, (size_t)more);
+    if (id != AV_CODEC_ID_AV1)
+        return;
+    d[0] = 15 << 3 | 2; /* padding, and its size follows: seven bits in each byte */
+    for (int i = 0; i < 4; i++)
+        d[1 + i] = (uint8_t)((more - 5) >> 7 * i & 127) | (i < 3 ? 128 : 0);
+    d[more - 1] = 128; /* ends with a one */
+}
+
 /* A clip that is calm and ends in a fight, out of a recording whose bitrate is the same throughout, as those of graphics
- * cards are: two tries at most. It took up to eight, as each planned like the one before. */
-static void fights(const cb_config *c)
+ * cards are: two tries at most, or three with AV1. It took up to eight, as each planned like the one before. */
+static void fights(const cb_config *c, int only)
 {
     char err[256] = "";
+    const bool h264 = avcodec_find_encoder_by_name("libx264");
+    /* AV1 would need less than half of 8 MB at its best. */
+    const int64_t limit = (int64_t)(h264 ? 8 : 2) << 20;
     for (int k = 0; k < 3; k++)
     {
+        if (only >= 0 && k != only)
+            continue;
         static const int from[] = { 48, 52, 20 }, to[] = { 59, 60, 31 };
         cb_venc *v = NULL;
         cb_snapshot s = { 0 };
@@ -148,20 +169,15 @@ static void fights(const cb_config *c)
         for (int i = 0; i < s.n; i++)
             most = FFMAX(most, s.pkts[i]->size);
         for (int i = 0; i < s.n; i++)
-        { /* zeros between two units of H.264 mean nothing */
-            const int had = s.pkts[i]->size;
-            CHECK(av_grow_packet(s.pkts[i], most - had) >= 0);
-            memset(s.pkts[i]->data + had, 0, (size_t)(most - had));
-        }
+            pad(s.pkts[i], most + 16, cb_venc_ctx(v)->codec_id);
         cb_mux_stream st = { cb_venc_ctx(v), "video" };
-        const int64_t limit = (int64_t)8 << 20;
         cb_compress_opts o = { "h264", "high", "fast", 0, limit };
         cb_compress_tries = 0;
         CHECK(cb_compress(&s, &st, 1, &o, NULL, err, sizeof err) >= 0);
         printf("a fight from %d to %d s: %lld of %lld bytes, %d tries\n", from[k], to[k], (long long)cb_snapshot_size(&s), (long long)limit,
                cb_compress_tries);
         CHECK(cb_snapshot_size(&s) <= limit && cb_snapshot_size(&s) > limit * 3 / 4);
-        CHECK(cb_compress_tries <= 2 && s.n == FPS * l.seconds);
+        CHECK(cb_compress_tries <= (h264 ? 2 : 3) && s.n == FPS * l.seconds);
         if (st.enc != cb_venc_ctx(v))
             avcodec_free_context((AVCodecContext **)&st.enc);
         cb_snapshot_free(&s);
@@ -185,7 +201,7 @@ int main(int argc, char **argv)
 
     if (argc > 1 && !strcmp(argv[1], "fights")) /* takes as long as the rest */
     {
-        fights(&c);
+        fights(&c, argc > 2 ? atoi(argv[2]) : -1);
         return failures != 0;
     }
 
