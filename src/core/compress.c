@@ -15,6 +15,7 @@
 
 #define MAX_STREAMS 16
 #define ATTEMPTS 9
+int cb_compress_tries;
 #define PRESETS 7
 
 typedef struct
@@ -427,9 +428,23 @@ static int close_encoder(AVCodecContext **enc)
  * No look at a few pieces tells the size of all of it better than to 10 or 15%, and a second try takes minutes. So the
  * video is made in legs of a few seconds, each by an encoder of its own, and the CRF of the next one makes up for what
  * the ones before took too much or too little. A step is about 7% of the size, which nobody sees, and it takes one at a
- * time. Every leg starts with a keyframe, which would be there anyway. */
+ * time. Every leg starts with a keyframe, which would be there anyway.
+ *
+ * For that it has to know what is still to come. The recording does not tell: its bitrate is the same for a menu and for a
+ * fight. So the samples say where the clip is hard, and after a try that did not fit, what every leg took. Without, a clip that
+ * began calmly and ended in a fight spent too much at first, and the next try did the same, up to eight times. */
 
 #define LEGS 400
+#define PIECES 8 /* of a sample: at most, and a sixth of the video */
+#define PIECE 96 /* frames: three of SVT-AV1's groups */
+
+/* How much more or less than the recording the frames around there take. */
+typedef struct
+{
+    int n;
+    int64_t at[PIECES]; /* pts */
+    double ratio[PIECES];
+} relief;
 
 struct pace
 {
@@ -438,16 +453,29 @@ struct pace
     double step;           /* a CRF step that halves the size */
     double target, most_bytes;
     double guessed;        /* what all would take with the first leg's CRF; 0: not known */
+    double trust;          /* as if so much of the video had been seen for that */
     int first;             /* CRF */
     int64_t start, length; /* pts */
     int leg, legs;
-    double weight[LEGS], all; /* what each leg took in the recording */
+    double weight[LEGS], all; /* what each leg should take, next to the others */
+    double took[LEGS];        /* what those that are done would have taken with the first CRF */
     int64_t before;           /* bytes of the legs that are done */
     double seen, seen_weight; /* what they would have taken with the first CRF */
     int least, most;          /* CRF, for the log */
 };
 
-static void pace_set(pace *p, const cb_snapshot *in, const AVCodecContext *from, double secs)
+static double ratio_at(const relief *h, int64_t pts)
+{
+    int i = 0;
+    while (i < h->n && h->at[i] < pts)
+        i++;
+    if (!i || i == h->n)
+        return h->n ? h->ratio[i ? i - 1 : 0] : 1;
+    const double way = (double)(pts - h->at[i - 1]) / (double)FFMAX(h->at[i] - h->at[i - 1], 1);
+    return h->ratio[i - 1] + (h->ratio[i] - h->ratio[i - 1]) * way;
+}
+
+static void pace_set(pace *p, const cb_snapshot *in, const AVCodecContext *from, double secs, const relief *h)
 {
     const double fps = av_q2d(from->framerate);
     /* Whole groups of 5 seconds, see open_video_encoder. */
@@ -466,25 +494,47 @@ static void pace_set(pace *p, const cb_snapshot *in, const AVCodecContext *from,
         if (in->pkts[i]->stream_index)
             continue;
         int64_t k = av_clip64((in->pkts[i]->pts - p->start) / p->length, 0, LEGS - 1);
-        p->weight[k] += in->pkts[i]->size;
-        p->all += in->pkts[i]->size;
+        const double w = in->pkts[i]->size * ratio_at(h, in->pkts[i]->pts);
+        p->weight[k] += w;
+        p->all += w;
         p->legs = FFMAX(p->legs, (int)k + 1);
     }
+}
+
+/* It did not fit: what all of it would take with the first CRF, and in `weight` what each leg would. `n` frames came out, and `bytes`. */
+static double pace_learn(pace *p, int64_t bytes, int n)
+{
+    /* The leg it ended in, as far as it got. */
+    const double part = (double)(n - p->leg * p->length) / (double)p->length;
+    int known = p->leg;
+    if (part > .2 && known < LEGS)
+        p->took[known++] = (double)(bytes - p->before) * exp2((p->crf - p->first) / p->step) / FFMIN(part, 1);
+    /* The rest is like the last ones were, next to what was expected of them. */
+    double more = 0, than = 0;
+    for (int i = FFMAX(known - 2, 0); i < known; i++)
+    {
+        more += p->took[i];
+        than += p->weight[i];
+    }
+    p->all = 0;
+    for (int i = 0; i < p->legs; i++)
+        p->all += p->weight[i] = i < known ? p->took[i] : p->weight[i] * (than > 0 ? more / than : 1);
+    return p->all;
 }
 
 /* The CRF for the next leg, now that `bytes` are there. */
 static int pace_crf(pace *p, int64_t bytes)
 {
     const double w = p->weight[p->leg];
-    p->seen += (double)(bytes - p->before) * exp2((p->crf - p->first) / p->step);
+    p->took[p->leg] = (double)(bytes - p->before) * exp2((p->crf - p->first) / p->step);
+    p->seen += p->took[p->leg];
     p->seen_weight += w;
     p->before = bytes;
     double left = p->all;
     for (int i = 0; i <= p->leg; i++)
         left -= p->weight[i];
-    /* The guess counts like a tenth of the video. */
-    double trust = p->guessed ? p->all * .1 : 0;
-    double each = (p->seen + p->guessed * .1) / FFMAX(p->seen_weight + trust, 1);
+    const double trust = p->guessed ? p->trust : 0;
+    double each = (p->seen + p->guessed * trust) / FFMAX(p->seen_weight + p->all * trust, 1);
     double need = each * left, have = p->target - (double)bytes, last = p->most_bytes - (double)bytes;
     int crf = have > 0 && need > 0 ? p->first + (int)ceil(p->step * log2(need / have) - .3) : p->vc->crf_max;
     crf = av_clip(crf, p->crf - 1, p->crf + 1);
@@ -596,12 +646,10 @@ static int compress_video(const cb_snapshot *in, const AVCodecContext *from, con
 
 /* ---- a look at a few short pieces, before minutes go into a try ---- */
 
-#define PIECES 8 /* at most, and a sixth of the video */
-#define PIECE 96 /* pictures: three of SVT-AV1's groups */
-
 typedef struct
 {
     double bytes, secs; /* what the whole video would take */
+    relief where;       /* and where it is hard */
 } guess;
 
 /* 1 if there is a guess, 0 if the video is too short to be worth it. ETIMEDOUT if it took more than `most_secs` (0: whatever it
@@ -611,6 +659,8 @@ static int sample(const cb_snapshot *in, const AVCodecContext *from, const vcode
 {
     int n = 0, k = 0, pieces = 0, r = 0;
     int64_t all = 0, taken = 0;
+    relief where = { 0 };
+    double was[PIECES] = { 0 };
     plist l = { 0 };
     AVPacket **v = malloc((size_t)in->n * sizeof *v), **sub = malloc(PIECES * PIECE * sizeof *sub);
     if (!v || !sub)
@@ -634,9 +684,11 @@ static int sample(const cb_snapshot *in, const AVCodecContext *from, const vcode
             at++;
         if (at + PIECE > n)
             break;
+        where.at[pieces] = v[at + PIECE / 2]->pts;
         for (next = at + PIECE; at < next; at++)
         {
             taken += v[at]->size;
+            was[pieces] += v[at]->size;
             sub[k++] = v[at];
         }
     }
@@ -655,8 +707,16 @@ static int sample(const cb_snapshot *in, const AVCodecContext *from, const vcode
         goto done;
     /* Each piece starts with a whole picture, but in the clip there is one in five seconds. */
     double whole = 0, rest = 0, wholes = (double)pictures / (av_q2d(from->framerate) * 5) + 1;
+    const double apart = av_q2d(from->framerate) * 5;
     for (int i = 0; i < l.n; i++)
-        *(l.p[i]->pts % PIECE ? &rest : &whole) += l.p[i]->size;
+    {
+        const int64_t at = l.p[i]->pts;
+        *(at % PIECE ? &rest : &whole) += l.p[i]->size;
+        if (at >= 0 && at < (int64_t)pieces * PIECE)
+            where.ratio[at / PIECE] += l.p[i]->size * (at % PIECE ? 1 : FFMIN(PIECE / apart, 1)) / FFMAX(was[at / PIECE], 1);
+    }
+    where.n = pieces;
+    g->where = where;
     /* What was hard to record is hard to compress, so the recording tells how the pieces
      * compare to all of it. */
     g->bytes = (whole / pieces * wholes + rest / (k - pieces) * ((double)pictures - wholes)) *
@@ -805,27 +865,39 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compres
         snprintf(err, errn, "could not compress the video: %s", av_err2str(r));
         goto fail;
     }
+    struct pace learned = { 0 }; /* from a try that did not fit */
     for (int i = 0; i < ATTEMPTS && too_big + 1 < fits; i++)
     {
         plist l = { 0 };
         AVCodecContext *x = NULL;
         int64_t t = cb_now_ns();
+        cb_compress_tries++;
         /* The worst quality is the last resort: take it even if it is over.
          * Always stop if this would only make the recording larger. */
         bool last_resort = crf == vc->crf_max;
         int64_t limit = room && !last_resort ? FFMIN(room, vbytes) : vbytes;
         LOGN("try %d: %s, crf %d, preset %s, at most %.1f MB, decoding on the %s; %.0f s left of %.0f", i + 1, vc->name, crf, vc->preset[preset],
              (double)limit / 1e6, gpu ? "graphics card if it can" : "processor", o->passes ? 0. : LEFT, o->passes ? 0. : budget);
-        struct pace p = { .vc = vc, .preset = preset, .crf = crf, .best = vc->crf, .step = step, .target = room * FILL, .most_bytes = room * .985 };
+        struct pace p = { .vc = vc, .preset = preset, .crf = crf, .best = vc->crf, .step = step, .target = room * FILL, .trust = .1, .most_bytes = room * .985 };
         if (guess_crf >= 0)
             p.guessed = g.bytes * exp2((guess_crf - crf) / step);
-        pace_set(&p, snap, st[0].enc, secs);
+        pace_set(&p, snap, st[0].enc, secs, &g.where);
+        if (learned.all > 0)
+        {
+            memcpy(p.weight, learned.weight, sizeof p.weight);
+            p.all = learned.all;
+            p.guessed = learned.all * exp2((learned.first - crf) / step);
+            /* Calm legs say nothing about the fight that was measured. */
+            p.trust = 2;
+        }
         r = compress_video(snap, st[0].enc, vc, crf, preset, limit, 0, room && p.legs > 1 ? &p : NULL, progress, &l, &x, &gpu);
         double took = (cb_now_ns() - t) / 1e9;
         if (r == AVERROR(EFBIG))
         {
             /* It stopped part way, so how far it got says how far off it is. */
-            double done = (double)FFMAX(l.n, 1) / vpkts;
+            const int out = l.n;
+            const int64_t gone = l.bytes;
+            double done = (double)FFMAX(out, 1) / vpkts;
             plist_free(&l);
             if (limit == vbytes)
             {
@@ -835,7 +907,16 @@ int cb_compress(cb_snapshot *snap, cb_mux_stream *st, int n_st, const cb_compres
             }
             LOGI("crf %d does not fit (%.1f s)", crf, took);
             too_big = crf;
-            crf += FFMAX(1, (int)ceil(vc->halving * log2(1 / done)));
+            int more = (int)ceil(vc->halving * log2(1 / done));
+            if (room && p.legs > 1)
+            {
+                const double all = pace_learn(&p, gone, out);
+                more = (int)ceil(step * log2(all / (room * FILL)) - .3);
+                LOGN("it came to leg %d of %d, with crf %d to %d; now that it is known where the clip is hard, crf %d should do", p.leg + 1, p.legs,
+                     p.least, p.most, av_clip(crf + FFMAX(more, 1), 0, vc->crf_max));
+                learned = p;
+            }
+            crf += FFMAX(1, more);
             crf = best ? narrow(crf, too_big, fits) : FFMIN(crf, fits - 1);
             continue;
         }

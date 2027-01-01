@@ -701,7 +701,7 @@ static int write_part(cb_recorder *r, save_job *j)
     if (missing)
         LOGN("clip %d: %.0f ms are missing in gaps, which stay, as it is saved the way it was recorded", j->id, (double)missing / 1e3);
     if (j->plain)
-        LOGW("saving this clip as it was recorded, as Trophy ended twice while compressing it");
+        LOGW("saving this clip as it was recorded, as Trophy ended several times while compressing it");
     else if (!copy || (j->about.max_bytes && before > j->about.max_bytes))
     {
         const char *codec = !copy                                   ? a->codec
@@ -859,14 +859,17 @@ static int fetch(cb_recorder *r, save_job *j)
 {
     if (j->before)
     {
-        int tries = cb_park_try(j->park);
-        if (tries >= 4)
+        /* Only what crashed Trophy is likely to do so again. Somebody who ends it in the Task Manager still wants a clip that fits. */
+        const int tries = cb_park_try(j->park), crashes = cb_park_crashes(j->park);
+        if (tries)
+            LOGN("clip %d: Trophy was ended while finishing it, tries so far: %d, by a crash of its own: %d", j->id, tries, crashes);
+        if (tries >= 6)
         {
             snprintf(j->text, sizeof j->text, "Trophy ended %d times while it was finishing this clip, and leaves it now", tries);
             LOGE("%s", j->text);
             return AVERROR_EXIT;
         }
-        j->plain = tries >= 2;
+        j->plain = crashes >= 2 || tries >= 4;
     }
     if (!j->let_go)
         return 0;

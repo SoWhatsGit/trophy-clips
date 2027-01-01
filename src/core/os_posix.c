@@ -504,6 +504,9 @@ void cb_append_close(intptr_t f)
 #if !defined __SANITIZE_ADDRESS__ /* which reports crashes itself, and better */
 static volatile int crash_file = -1;
 static char crash_who[16];
+static volatile int mark_file = -1;
+static volatile int64_t mark_at;
+static volatile char mark;
 
 /* Not everything in here is allowed in a signal handler, but there is nothing left to
  * lose: the alarm ends a program that hangs in it. */
@@ -512,6 +515,11 @@ static void crashed(int sig, siginfo_t *info, void *context)
     int f = crash_file;
     crash_file = -1;
     alarm(5);
+    if (mark_file >= 0)
+    {
+        cb_big_write_at(mark_file, mark_at, (const char *)&mark, 1);
+        fdatasync(mark_file);
+    }
     if (f >= 0)
     {
         char when[32], line[200], name[17] = "";
@@ -555,6 +563,20 @@ void cb_crash_log(intptr_t f, const char *who)
 #else
     (void)f;
     (void)who;
+#endif
+}
+
+void cb_crash_mark(intptr_t f, int64_t at, char value)
+{
+#if !defined __SANITIZE_ADDRESS__
+    mark_file = -1;
+    mark_at = at;
+    mark = value;
+    mark_file = (int)f;
+#else
+    (void)f;
+    (void)at;
+    (void)value;
 #endif
 }
 

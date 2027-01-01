@@ -25,6 +25,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -178,10 +179,38 @@ static void test_park(void)
     if (f)
         fclose(f);
     CHECK(cb_park_open(path[0], &back, &b, &park) == 0);
-    CHECK(cb_park_try(park) == 1 && cb_park_read(&back, park) == 0);
+    CHECK(cb_park_try(park) == 1 && cb_park_crashes(park) == 0 && cb_park_read(&back, park) == 0);
     CHECK(back.n > s.n / 3 && back.n < s.n * 2 / 3 && wrong_bytes(&back) == 0);
     cb_snapshot_free(&back);
     cb_park_leave(&park);
+#if !defined _WIN32 && !defined __SANITIZE_ADDRESS__
+    /* a crash counts as one, being killed does not, nor does one when that clip is done with */
+    static const int how[] = { SIGKILL, SIGSEGV, SIGKILL, SIGABRT, 0 };
+    for (int i = 0, crashes = 0; i < 5; i++)
+    {
+        fflush(NULL);
+        const pid_t child = fork();
+        if (!child)
+        {
+            const intptr_t log = cb_append_open("/dev/null");
+            cb_crash_log(log, "test");
+            if (cb_park_open(path[0], &back, &b, &park) < 0 || cb_park_try(park) != 2 + i || cb_park_crashes(park) != crashes)
+                _exit(9);
+            if (!how[i])
+                cb_park_leave(&park);
+            if (how[i] == SIGABRT)
+                abort();
+            raise(how[i] ? how[i] : SIGSEGV);
+            _exit(8);
+        }
+        int status = 0;
+        CHECK(child > 0 && waitpid(child, &status, 0) == child && WIFSIGNALED(status));
+        crashes += how[i] == SIGSEGV || how[i] == SIGABRT;
+        CHECK(cb_park_open(path[0], &back, &b, &park) == 0 && cb_park_crashes(park) == crashes);
+        cb_snapshot_free(&back);
+        cb_park_leave(&park);
+    }
+#endif
     /* or right at the beginning: gone */
     CHECK((f = fopen(path[0], "wb")) && fwrite(all, 1, 1000, f) == 1000);
     if (f)

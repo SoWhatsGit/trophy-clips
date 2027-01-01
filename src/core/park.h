@@ -40,6 +40,8 @@ void cb_park_let_go(cb_snapshot *s);
 int cb_park_read(cb_snapshot *s, cb_park *p);
 /* How often a clip has been begun, before this time. One that crashes Trophy must not do so for ever. */
 int cb_park_try(cb_park *p);
+/* In how many of those Trophy crashed. The others ended without a word: by force, without memory, or with the computer. */
+int cb_park_crashes(const cb_park *p);
 void cb_park_untry(cb_park *p); /* this time does not count; from any thread, but then the program has to end */
 /* The clip is done, or not needed: deletes the file. */
 void cb_park_done(cb_park **p);

@@ -545,6 +545,27 @@ void cb_append_close(intptr_t f)
 
 static volatile intptr_t crash_file = -1;
 static char crash_who[16];
+static volatile intptr_t mark_file = -1;
+static volatile int64_t mark_at;
+static volatile char mark;
+
+static void leave_mark(void)
+{
+    const intptr_t f = mark_file;
+    mark_file = -1;
+    if (f == -1)
+        return;
+    cb_big_write_at(f, mark_at, (const char *)&mark, 1);
+    FlushFileBuffers((HANDLE)f);
+}
+
+void cb_crash_mark(intptr_t f, int64_t at, char value)
+{
+    mark_file = -1;
+    mark_at = at;
+    mark = value;
+    mark_file = f;
+}
 
 /* "avcodec-63.dll+0x1234", which can be looked up in the same build. */
 static int place(char *out, size_t n, uintptr_t at)
@@ -571,6 +592,7 @@ static void crash_line(const char *what, uintptr_t at)
 static LONG WINAPI crashed(EXCEPTION_POINTERS *x)
 {
     char what[64];
+    leave_mark();
     if (crash_file < 0)
         return EXCEPTION_CONTINUE_SEARCH;
     snprintf(what, sizeof what, "error 0x%08lx in", x->ExceptionRecord->ExceptionCode);
@@ -608,6 +630,7 @@ static LONG WINAPI crashed(EXCEPTION_POINTERS *x)
 
 static void gave_up(int sig)
 {
+    leave_mark();
     if (crash_file >= 0)
         crash_line("gave up (abort)", 0);
     crash_file = -1;

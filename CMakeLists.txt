@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
-project(trophy-clips VERSION 0.2.2 LANGUAGES C)
+project(trophy-clips VERSION 0.2.3 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -204,7 +204,8 @@ add_test(NAME core COMMAND test_core)
 add_executable(test_compress tests/test_compress.c ${MANIFEST})
 target_link_libraries(test_compress PRIVATE clipcore)
 add_test(NAME compress COMMAND test_compress)
-set_tests_properties(compress PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
+add_test(NAME compress_fights COMMAND test_compress fights)
+set_tests_properties(compress compress_fights PROPERTIES ENVIRONMENT "TROPHY_DECODER=cuda")
 
 if(NOT WIN32)
   add_executable(test_nv12 tests/test_nv12.c)

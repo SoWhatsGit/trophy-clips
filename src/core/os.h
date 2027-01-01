@@ -103,6 +103,8 @@ int64_t cb_big_read(intptr_t f, char *data, size_t n);
 void cb_big_close(intptr_t f);
 /* If this program crashes, say so in that file, and where. */
 void cb_crash_log(intptr_t f, const char *who);
+/* And writes this byte into that one of our large files. -1: into none. */
+void cb_crash_mark(intptr_t f, int64_t at, char value);
 
 /* Keeps an eye on a program that we have just started, to know later how it ended. -1 if that is not possible. */
 intptr_t cb_watch(int64_t pid);

@@ -39,6 +39,10 @@ Take out what is done.
    ones a second, none lost. Since then clips are decoded on the processor for 5 minutes when the encoder is behind (`cb_decoder_spare`), told to the program that
    finishes older clips as well (`spare` in `ipc.h`'s other channel), and `usage.c` tells who uses that engine. Its Windows half (the Task Manager's counters)
    never ran on real Windows: see in the next diary "the graphics card's part for video".
+   0.2.2 on Windows, 31 December 2026, nearly 5 hours, Apex Legends at 1440p120, AV1 at 200 Mbit/s, 18 clips with Efficient and High: 14256 lost, about
+   14000 of them with no game in front (18:08 to 18:32, 21:21 to 21:24), when the encoder made 10 frames a second, each about 104 ms, with only 20% asked of the
+   card's part for video. 9 with the game in front for longer than a minute, and none in a clip. Why is not known; 104 ms each time looks like something waits, not
+   like work. A clip of 2 minutes took 10 to 11 minutes with High (preset 6), so a line of eight does not get shorter while somebody saves one every 6 minutes.
 2. The mouse felt off in Quake Champions with 7 or 8 clips waiting, not with 2 or 3. Clips that wait no longer fill
    the memory (`park.c`; it was 34 GB, and 21.5 on that evening), and `spare_part` came with 0.1.4. Not tried
    with a game yet: measure the worst 1% of a thread like a game's main one, as averages do not show it.
@@ -73,6 +77,11 @@ Take out what is done.
 5. Later, wished for by the user:
    * macOS, perhaps v0.3.0, rather sooner than later: ScreenCaptureKit for the screen and the sound of
      programs, VideoToolbox to encode. Building it needs a Mac or a cloud one.
+   * Perhaps: clips put on the drive back to front (the user, 1 January 2027: a good idea, but not needed for now). After a power cut soon after the
+     shortcut only the beginning of a clip is left, and the end is often why people clip. Not always, says the user: with a buffer of 5 minutes it may be
+     what happened at its beginning. What helps whichever part matters is to be done sooner, so begin with the wait (`SOON_NS`). A clip of 2 minutes at 200 Mbit/s took 25 to 30 s to get onto a hard
+     drive. So in `park.c`: the groups of frames from one keyframe to the next, last one first, and no `SOON_NS` with Efficient. Older versions
+     delete files they cannot read, and Windows and Linux may share the folder: give the new files another name than `.waiting-*`, and go on reading the old ones.
 6. Never seen on real hardware: a real desktop's shared screen (`capture = portal`), HDR, and the
    Windows code since 0.1.3. On other computers than the 7950X3D: how long saving takes.
 
@@ -264,6 +273,13 @@ it would tear apart are between `clang-format off` and `on`.
 * Packets in the ring live in blocks of 4 MB of their own (`room` in `ring.c`), given back with their last packet. With malloc, freed ones stayed between
   others: 4 GB with nothing recorded for two hours, on Linux on 30 December 2026 (3.15 GB in a replay of that, 0.08 since). `malloc_trim` helps too, but holds up
   the recorder meanwhile (up to 280 ms). Limiting it with `M_MMAP_THRESHOLD` could run out of mappings: one for each packet.
+* One PipeWire stream that is linked to two devices ties them together: one clock leads (the microphone's, by its priority) and the other
+  device follows, resampled, at the leader's rate. People hear that as a hitch and a change of pitch whenever a recording starts or stops (the user, 1
+  January 2027, with a Scarlett and a USB microphone). So the mix has two streams, and `on_timer` in `pw_audio.c` adds them up. To see who
+  leads: `pw-top`, where followers have a `+`. Programs on different devices on one track would still do it.
+* A graphics card's recording has the same bitrate for a menu and a fight, so the sizes of its packets do not say where a clip is hard. The samples do
+  (`relief` in `compress.c`), and after a try that did not fit, what each leg took (`pace_learn`). Until 0.2.2 eight tries in a row
+  failed in the same place (65 minutes for a clip of 2, on 31 December 2026). `test_compress fights` is that.
 * An encoder's `extradata` may be wrong: on an RX 9070 Mesa corrects FFmpeg's H.265 settings
   and says so only in the first picture, and MP4 (`hvc1`) drops that. `cb_venc_real_headers`
   takes them from there. No error shows while recording: decode a clip to know.

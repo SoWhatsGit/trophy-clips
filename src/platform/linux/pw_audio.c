@@ -2,16 +2,19 @@
 /* One PipeWire capture stream per track. Desktop and microphone tracks are
  * connected by the session manager. For application tracks we watch the graph
  * and link every matching application's output ports to the track's input
- * ports ourselves; PipeWire mixes them, and what the user hears is untouched. */
+ * ports ourselves; PipeWire mixes them, and what the user hears is untouched.
+ *
+ * The mix has two streams, one for the speakers and one for the microphone, and we add them up. Both in one stream would
+ * make PipeWire run the two devices in step: the microphone's clock then leads, and the speakers change their sample rate
+ * whenever a recording starts, which people hear. */
 #include "core/atrack.h"
 #include "core/os.h"
 #include "platform/linux/internal.h"
 
 #include <spa/param/audio/format-utils.h>
-#include <pipewire/extensions/metadata.h>
-#include <spa/utils/json.h>
 #include <spa/utils/result.h>
 #include <spa/utils/ringbuffer.h>
+#include <libavutil/mathematics.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -26,13 +29,6 @@ typedef struct
     int track; /* -1: not recorded */
     bool known;
 } app_node;
-
-typedef struct
-{ /* a microphone or other input */
-    struct spa_list link;
-    uint32_t id;
-    char name[256];
-} input_node;
 
 typedef struct
 {
@@ -53,6 +49,12 @@ typedef struct
 #define RING_BYTES (1u << 20) /* 2.7 seconds; must be a power of two */
 #define DRAIN_NS (20 * 1000000L)
 
+/* The mix: a ring of samples, by position on the timeline. */
+#define MIX (1 << 16)      /* 1.4 s; a power of two */
+#define LATE (CB_RATE / 5) /* how long to wait for both: PipeWire hands out up to 8192 samples at once */
+#define JITTER (CB_RATE * 4 / 100)
+#define BLOCK 480
+
 typedef struct
 { /* precedes its samples in the ring */
     int64_t ts, frames;
@@ -62,6 +64,8 @@ typedef struct
 {
     cb_pw_audio *a;
     int index;
+    bool mic;                   /* the microphone's half of a mix */
+    int64_t next;               /* of a mix: where its next sample belongs; -1: not known */
     struct spa_ringbuffer ring; /* realtime thread -> loop thread */
     void *mem;
     struct pw_stream *stream;
@@ -78,13 +82,11 @@ struct cb_pw_audio
     struct spa_source *timer;
     struct pw_registry *registry;
     struct spa_hook listener;
-    struct spa_list apps, inputs, ports, links;
-    struct pw_metadata *metadata; /* knows the default input */
-    struct spa_hook metadata_listener;
-    uint32_t metadata_id;
-    char default_input[256];
-    track tracks[CB_MAX_TRACKS];
-    cb_pool pools[CB_MAX_TRACKS]; /* loop thread only */
+    struct spa_list apps, ports, links;
+    track tracks[CB_MAX_TRACKS], mics[CB_MAX_TRACKS]; /* mics: for mixes only */
+    float (*mix[CB_MAX_TRACKS])[CB_CHANNELS];         /* NULL: the track has one stream */
+    int64_t base, sent;                               /* when the timeline of the mixes begins, and how far they were handed on */
+    cb_pool pools[CB_MAX_TRACKS];                     /* loop thread only */
 };
 
 static bool routed(cb_source s)
@@ -156,14 +158,12 @@ static void link_free(track_link *l)
     free(l);
 }
 
-/* `monitors`: also take monitor ports. On an input device those are not a copy
- * of something else: virtual microphones have no other outputs. */
-static void link_nodes(cb_pw_audio *a, uint32_t src, uint32_t dst, bool monitors)
+static void link_nodes(cb_pw_audio *a, uint32_t src, uint32_t dst)
 {
     port *o, *i;
     spa_list_for_each(o, &a->ports, link)
     {
-        if (o->node != src || !o->output || (o->monitor && !monitors))
+        if (o->node != src || !o->output || o->monitor)
             continue;
         spa_list_for_each(i, &a->ports, link)
             if (i->node == dst && !i->output && (sides(o->channel) & sides(i->channel)) &&
@@ -193,23 +193,11 @@ static uint32_t track_node(const track *t)
 static void relink(cb_pw_audio *a)
 {
     app_node *n;
-    input_node *in;
     uint32_t dst;
     spa_list_for_each(n, &a->apps, link)
         if (n->track >= 0 && routed(a->cfg->tracks[n->track].source) &&
             (dst = track_node(&a->tracks[n->track])) != SPA_ID_INVALID)
-            link_nodes(a, n->id, dst, false);
-    /* The session manager connects a mixed track to the output; adding the
-     * default input to it is up to us. */
-    for (int i = 0; i < a->cfg->n_tracks; i++)
-    {
-        if (a->cfg->tracks[i].source != CB_SRC_ALL ||
-            (dst = track_node(&a->tracks[i])) == SPA_ID_INVALID)
-            continue;
-        spa_list_for_each(in, &a->inputs, link)
-            if (!strcmp(in->name, a->default_input))
-                link_nodes(a, in->id, dst, true);
-    }
+            link_nodes(a, n->id, dst);
 }
 
 /* ---- graph ---- */
@@ -263,39 +251,6 @@ static const struct pw_node_events node_events = {
     .info = on_node_info,
 };
 
-static int on_metadata(void *ud, uint32_t subject, const char *key, const char *type,
-                       const char *value)
-{
-    cb_pw_audio *a = ud;
-    if (subject != PW_ID_CORE || (key && strcmp(key, "default.audio.source")))
-        return 0;
-    char name[sizeof a->default_input] = "";
-    if (key && value) /* {"name":"..."} */
-        spa_json_str_object_find(value, strlen(value), "name", name, sizeof name);
-    if (!strcmp(name, a->default_input))
-        return 0;
-    input_node *in;
-    spa_list_for_each(in, &a->inputs, link)
-        unlink_node(a, in->id);
-    strcpy(a->default_input, name);
-    relink(a);
-    return 0;
-}
-
-static const struct pw_metadata_events metadata_events = {
-    PW_VERSION_METADATA_EVENTS,
-    .property = on_metadata,
-};
-
-static void metadata_free(cb_pw_audio *a)
-{
-    if (!a->metadata)
-        return;
-    spa_hook_remove(&a->metadata_listener);
-    pw_proxy_destroy((struct pw_proxy *)a->metadata);
-    a->metadata = NULL;
-}
-
 static void on_global(void *ud, uint32_t id, uint32_t perm, const char *type, uint32_t version,
                       const struct spa_dict *props)
 {
@@ -305,17 +260,6 @@ static void on_global(void *ud, uint32_t id, uint32_t perm, const char *type, ui
     if (!strcmp(type, PW_TYPE_INTERFACE_Node))
     {
         const char *class = spa_dict_lookup(props, PW_KEY_MEDIA_CLASS);
-        if (class && !strncmp(class, "Audio/Source", 12))
-        {
-            input_node *in = calloc(1, sizeof *in);
-            if (!in)
-                return;
-            in->id = id;
-            copy_prop(in->name, sizeof in->name, props, PW_KEY_NODE_NAME);
-            spa_list_append(&a->inputs, &in->link);
-            relink(a);
-            return;
-        }
         if (!class || strcmp(class, "Stream/Output/Audio"))
             return;
         const char *name = spa_dict_lookup(props, PW_KEY_NODE_NAME);
@@ -335,16 +279,6 @@ static void on_global(void *ud, uint32_t id, uint32_t perm, const char *type, ui
         }
         spa_list_append(&a->apps, &n->link);
         pw_node_add_listener(n->proxy, &n->listener, &node_events, n);
-    }
-    else if (!strcmp(type, PW_TYPE_INTERFACE_Metadata))
-    {
-        const char *name = spa_dict_lookup(props, PW_KEY_METADATA_NAME);
-        if (a->metadata || !name || strcmp(name, "default"))
-            return;
-        a->metadata = pw_registry_bind(a->registry, id, type, PW_VERSION_METADATA, 0);
-        a->metadata_id = id;
-        if (a->metadata)
-            pw_metadata_add_listener(a->metadata, &a->metadata_listener, &metadata_events, a);
     }
     else if (!strcmp(type, PW_TYPE_INTERFACE_Port))
     {
@@ -378,15 +312,6 @@ static void on_global_remove(void *ud, uint32_t id)
     app_node *n, *nt;
     port *p, *pt;
     track_link *l, *lt;
-    input_node *in, *it;
-    if (a->metadata && a->metadata_id == id)
-        metadata_free(a);
-    spa_list_for_each_safe(in, it, &a->inputs, link)
-        if (in->id == id)
-        {
-            spa_list_remove(&in->link);
-            free(in);
-        }
     spa_list_for_each_safe(l, lt, &a->links, link)
         if (l->out == id || l->in == id)
             link_free(l);
@@ -414,11 +339,12 @@ static void on_state(void *ud, enum pw_stream_state old, enum pw_stream_state st
 {
     track *t = ud;
     const char *name = t->a->cfg->tracks[t->index].name;
-    LOGN("track %s: %s", name, pw_stream_state_as_string(state));
+    const char *half = t->mic ? "'s microphone" : "";
+    LOGN("track %s%s: %s", name, half, pw_stream_state_as_string(state));
     /* The track goes silent and the rest carries on. The session manager keeps
      * retrying, for instance until a microphone is plugged in. */
     if (state == PW_STREAM_STATE_ERROR && !t->warned)
-        LOGW("track %s is silent for now: %s", name, error ? error : "unknown error");
+        LOGW("track %s%s is silent for now: %s", name, half, error ? error : "unknown error");
     if (state == PW_STREAM_STATE_ERROR || state == PW_STREAM_STATE_STREAMING)
         t->warned = state == PW_STREAM_STATE_ERROR;
     relink(t->a); /* the stream's node id may have just become known */
@@ -461,32 +387,93 @@ static void on_process(void *ud)
     }
 }
 
+static int64_t position(const cb_pw_audio *a, int64_t ns)
+{
+    return av_rescale(ns - a->base, CB_RATE, CB_NS);
+}
+
+static void add_to_mix(track *t, const float *pcm, int n, int64_t ts)
+{
+    cb_pw_audio *a = t->a;
+    float (*mix)[CB_CHANNELS] = a->mix[t->index];
+    int64_t at = position(a, ts);
+    /* Timestamps wobble; samples follow each other. */
+    if (t->next < 0 || llabs(at - t->next) > JITTER)
+        t->next = at;
+    at = t->next;
+    t->next += n;
+    const int64_t from = SPA_MAX(at, a->sent), to = SPA_MIN(at + n, a->sent + MIX);
+    for (int64_t p = from; p < to; p++)
+        for (int c = 0; c < CB_CHANNELS; c++)
+            mix[p & (MIX - 1)][c] += pcm[(p - at) * CB_CHANNELS + c];
+}
+
+/* Takes what PipeWire's thread has put into the ring of a stream. */
+static void drain(track *t)
+{
+    cb_pw_audio *a = t->a;
+    uint32_t at;
+    while (spa_ringbuffer_get_read_index(&t->ring, &at) >= (int32_t)sizeof(chunk))
+    {
+        chunk c;
+        float pcm[1024 * CB_CHANNELS];
+        spa_ringbuffer_read_data(&t->ring, t->mem, RING_BYTES, at % RING_BYTES, &c, sizeof c);
+        at += sizeof c;
+        for (int64_t done = 0; done < c.frames;)
+        {
+            int n = (int)SPA_MIN(c.frames - done, 1024);
+            int64_t ts = c.ts + done * CB_NS / CB_RATE;
+            spa_ringbuffer_read_data(&t->ring, t->mem, RING_BYTES, at % RING_BYTES, pcm,
+                                     n * FRAME_BYTES);
+            if (a->mix[t->index])
+                add_to_mix(t, pcm, n, ts);
+            else
+                cb_recorder_audio(a->rec, t->index, pcm, n, ts);
+            at += n * FRAME_BYTES;
+            done += n;
+        }
+        spa_ringbuffer_read_update(&t->ring, at);
+    }
+}
+
 /* Runs on the ordinary loop thread, where encoding may take its time. */
 static void on_timer(void *ud, uint64_t expirations)
 {
     cb_pw_audio *a = ud;
     for (int i = 0; i < a->cfg->n_tracks; i++)
     {
-        track *t = &a->tracks[i];
-        uint32_t at;
-        while (spa_ringbuffer_get_read_index(&t->ring, &at) >= (int32_t)sizeof(chunk))
-        {
-            chunk c;
-            float pcm[1024 * CB_CHANNELS];
-            spa_ringbuffer_read_data(&t->ring, t->mem, RING_BYTES, at % RING_BYTES, &c, sizeof c);
-            at += sizeof c;
-            for (int64_t done = 0; done < c.frames;)
-            {
-                int n = (int)SPA_MIN(c.frames - done, 1024);
-                spa_ringbuffer_read_data(&t->ring, t->mem, RING_BYTES, at % RING_BYTES, pcm,
-                                         n * FRAME_BYTES);
-                cb_recorder_audio(a->rec, i, pcm, n, c.ts + done * CB_NS / CB_RATE);
-                at += n * FRAME_BYTES;
-                done += n;
-            }
-            spa_ringbuffer_read_update(&t->ring, at);
-        }
+        drain(&a->tracks[i]);
+        if (a->mix[i])
+            drain(&a->mics[i]);
     }
+
+    /* As soon as both halves of every mix are there. One that says nothing, such as speakers that sleep, is not waited for longer. */
+    const int64_t late = position(a, cb_now_ns()) - LATE;
+    int64_t upto = INT64_MAX;
+    for (int i = 0; i < a->cfg->n_tracks; i++)
+        if (a->mix[i])
+            upto = SPA_MIN(upto, SPA_MIN(a->tracks[i].next, a->mics[i].next));
+    upto = upto == INT64_MAX ? late : SPA_MAX(upto, late);
+    if (upto - a->sent > MIX)
+    { /* the computer slept; the recorder fills the hole */
+        for (int i = 0; i < a->cfg->n_tracks; i++)
+            if (a->mix[i])
+                memset(a->mix[i], 0, MIX * sizeof *a->mix[i]);
+        a->sent = upto;
+    }
+    for (; a->sent + BLOCK <= upto; a->sent += BLOCK)
+        for (int i = 0; i < a->cfg->n_tracks; i++)
+        {
+            if (!a->mix[i])
+                continue;
+            float out[BLOCK][CB_CHANNELS];
+            const int k = (int)(a->sent & (MIX - 1)), n = SPA_MIN(BLOCK, MIX - k);
+            memcpy(out, a->mix[i] + k, n * sizeof *out);
+            memcpy(out + n, a->mix[i], (BLOCK - n) * sizeof *out);
+            memset(a->mix[i] + k, 0, n * sizeof *out);
+            memset(a->mix[i], 0, (BLOCK - n) * sizeof *out);
+            cb_recorder_audio(a->rec, i, out[0], BLOCK, a->base + av_rescale(a->sent, CB_NS, CB_RATE));
+        }
 }
 
 static const struct pw_stream_events stream_events = {
@@ -495,12 +482,14 @@ static const struct pw_stream_events stream_events = {
     .process = on_process,
 };
 
-static int track_start(cb_pw_audio *a, int i)
+static int track_start(cb_pw_audio *a, int i, bool mic)
 {
     const cb_track_cfg *c = &a->cfg->tracks[i];
-    track *t = &a->tracks[i];
+    track *t = mic ? &a->mics[i] : &a->tracks[i];
     t->a = a;
     t->index = i;
+    t->mic = mic;
+    t->next = -1;
     spa_ringbuffer_init(&t->ring);
     if (!(t->mem = malloc(RING_BYTES)))
         return -1;
@@ -510,8 +499,8 @@ static int track_start(cb_pw_audio *a, int i)
     struct pw_properties *p = pw_properties_new(
         PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Capture",
         PW_KEY_MEDIA_ROLE, "Production", PW_KEY_NODE_LATENCY, "2048/48000", NULL);
-    pw_properties_setf(p, PW_KEY_NODE_NAME, "trophy-clips.%s", c->name);
-    pw_properties_setf(p, PW_KEY_NODE_DESCRIPTION, "Trophy: %s", c->name);
+    pw_properties_setf(p, PW_KEY_NODE_NAME, "trophy-clips.%s%s", c->name, mic ? ".mic" : "");
+    pw_properties_setf(p, PW_KEY_NODE_DESCRIPTION, "Trophy: %s%s", c->name, mic ? " (microphone)" : "");
     enum pw_stream_flags flags = PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_RT_PROCESS;
     if (routed(c->source))
     {
@@ -522,7 +511,7 @@ static int track_start(cb_pw_audio *a, int i)
     else
     {
         flags |= PW_STREAM_FLAG_AUTOCONNECT;
-        if (c->source == CB_SRC_DESKTOP || c->source == CB_SRC_ALL)
+        if (c->source == CB_SRC_DESKTOP || (c->source == CB_SRC_ALL && !mic))
             pw_properties_set(p, PW_KEY_STREAM_CAPTURE_SINK, "true");
         if (*c->match)
             pw_properties_set(p, PW_KEY_TARGET_OBJECT, c->match);
@@ -552,8 +541,8 @@ cb_pw_audio *cb_pw_audio_start(struct pw_core *core, const cb_config *cfg, cb_re
     spa_list_init(&a->apps);
     spa_list_init(&a->ports);
     spa_list_init(&a->links);
-    spa_list_init(&a->inputs);
     cb_config_load_pools(cfg, a->pools);
+    a->base = cb_now_ns();
 
     if (rec)
     {
@@ -572,7 +561,9 @@ cb_pw_audio *cb_pw_audio_start(struct pw_core *core, const cb_config *cfg, cb_re
     for (int i = 0; i < cfg->n_tracks && rec; i++)
     {
         any_routed |= routed(cfg->tracks[i].source) || cfg->tracks[i].source == CB_SRC_ALL;
-        if (track_start(a, i) < 0)
+        const bool mix = cfg->tracks[i].source == CB_SRC_ALL;
+        if ((mix && !(a->mix[i] = calloc(MIX, sizeof *a->mix[i]))) || track_start(a, i, false) < 0 ||
+            (mix && track_start(a, i, true) < 0))
         {
             LOGE("track %s: cannot create a PipeWire stream", cfg->tracks[i].name);
             cb_pw_audio_stop(&a);
@@ -606,10 +597,6 @@ void cb_pw_audio_stop(cb_pw_audio **pa)
         free(p);
     spa_list_for_each_safe(n, nt, &a->apps, link)
         app_free(n);
-    input_node *in, *it;
-    spa_list_for_each_safe(in, it, &a->inputs, link)
-        free(in);
-    metadata_free(a);
     if (a->registry)
     {
         spa_hook_remove(&a->listener);
@@ -619,12 +606,17 @@ void cb_pw_audio_stop(cb_pw_audio **pa)
         pw_loop_destroy_source(a->loop, a->timer);
     for (int i = 0; i < CB_MAX_TRACKS; i++)
     {
-        if (a->tracks[i].stream)
+        track *both[] = { &a->tracks[i], &a->mics[i] };
+        for (int k = 0; k < 2; k++)
         {
-            spa_hook_remove(&a->tracks[i].listener);
-            pw_stream_destroy(a->tracks[i].stream);
+            if (both[k]->stream)
+            {
+                spa_hook_remove(&both[k]->listener);
+                pw_stream_destroy(both[k]->stream);
+            }
+            free(both[k]->mem);
         }
-        free(a->tracks[i].mem);
+        free(a->mix[i]);
         cb_pool_free(&a->pools[i]);
     }
     free(a);

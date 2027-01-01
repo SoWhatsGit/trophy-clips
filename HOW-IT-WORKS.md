@@ -86,7 +86,7 @@ of its own for encoding video.
 * **The game track** takes the programs on your list and the games that Trophy [knows](data/programs.txt). While your list is empty, it is everything but
   chats, browsers, players and the like.
 * **The mix** is track 1, since most players only play the first one. It is everything you hear
-  and the microphone.
+  and the microphone, recorded apart and then added up, so that what you hear does not change when a recording starts.
 * **When the graphics card is busy**, frames wait for the encoder: half a second of them, and at most 256 MB, or less
   where they stay on a graphics card with little memory. Only
   what does not fit is left out. (With VAAPI, which AMD and Intel use on Linux, 6 frames.)
@@ -151,7 +151,8 @@ flowchart TD
   two clips. In a test with Apex Legends, 70% cost the finished clip half a point of 100 (VMAF). Such a clip has a sound of its own.
 * **Does that wear out an SSD?** Hardly: 16 clips of an evening at 1440p and 120 fps, almost lossless, were 59 GB, and
   common drives of 1 TB are made for 600,000 GB. At 1080p and 60 fps a clip of a minute is 0.4 GB.
-* A clip that made Trophy end twice while it was compressed is saved as it was recorded.
+* A clip that made Trophy crash twice while it was compressed is saved as it was recorded. So is one during which it ended four
+  times in another way, such as in the Task Manager or by a power cut.
 * With `discard = 0` nothing is taken out, so clips may show the same moment twice.
 
 </details>
@@ -250,11 +251,12 @@ lowered, and no frame is left out.
 * **Quality is a number**, the CRF: lower looks better and takes more space. Each format has its own
   scale. Every level begins at 19 for H.265, 18 for H.264 and 24 for AV1, and only goes up from there if
   the clip would not fit.
-* **The guess.** The recording already shows which parts of the clip are hard, by how much data they
-  took. So 8 pieces of 96 frames say a lot about the rest. Clips that are too short for this
+* **The guess.** 8 pieces of 96 frames, spread over the clip, tell how large it gets and which parts of it are hard: a fight takes
+  many times what a menu does. Clips that are too short for this
   go straight to the first try. On a slow computer a look stops as soon as it is clear that this way takes too long.
 * **Using the room.** A guess is never exact, so the clip is compressed in parts of 5 or 10 seconds. After each one,
   the next gets a little more or less quality, one step of the CRF at a time, so that the file comes out just under the limit.
+  If it does not fit after all, the next try knows what every part took, and plans with that.
 * **A faster way** is the encoder's preset: it tries fewer ideas for each frame. On a recording of
   Apex Legends, one step faster cost AV1 about 1 of 100 points of quality (VMAF) at the same size. High, Medium and Low begin with
   presets 6, 7 and 9 of AV1, and take faster ones where the time would not do. With High, AV1 also takes

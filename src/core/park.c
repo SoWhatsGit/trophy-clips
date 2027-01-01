@@ -20,7 +20,7 @@
 #define MOST_QUEUES 16
 #define MAX_ENCS 64 /* sizes that the screen had during a clip */
 
-/* The file: this, one byte that counts tries, the length and the checksum of the next part, that
+/* The file: this, one byte that counts tries (and, times 16, those that crashed), the length and the checksum of the next part, that
  * part, which tells all but the packets' payloads, and then those. */
 static const char magic[8] = { 'T', 'R', 'O', 'P', 'H', 'Y', 'Q', '1' };
 #define TRIES_AT 8
@@ -33,7 +33,8 @@ struct cb_park
     int64_t payload_at;
     uint32_t *sums; /* of the payloads */
     int n;
-    int tries;
+    int tries;                              /* that byte */
+    bool marks;                             /* a crash would be noted in it */
     AVCodecContext *own[CB_MAX_TRACKS + 1]; /* of a file from before */
     char titles[CB_MAX_TRACKS + 1][64];
 
@@ -349,6 +350,8 @@ static int get_about(text *t, cb_snapshot *s, cb_clip_about *a, cb_park *p)
 static void release(cb_park **pp)
 {
     cb_park *p = *pp;
+    if (p->marks)
+        cb_crash_mark(-1, 0, 0);
     if (p->file != -1)
         cb_big_close(p->file);
     for (int i = 0; i <= CB_MAX_TRACKS; i++)
@@ -676,12 +679,23 @@ static void set_tries(cb_park *p, int n)
 
 int cb_park_try(cb_park *p)
 {
-    set_tries(p, p->tries + 1);
-    return p->tries++;
+    const int before = p->tries & 15;
+    if (before < 15)
+        p->tries++;
+    set_tries(p, p->tries);
+    p->marks = true;
+    cb_crash_mark(p->file, TRIES_AT, (char)(p->tries < 240 ? p->tries + 16 : p->tries));
+    return before;
+}
+
+int cb_park_crashes(const cb_park *p)
+{
+    return p->tries >> 4;
 }
 
 void cb_park_untry(cb_park *p)
 {
+    cb_crash_mark(-1, 0, 0);
     set_tries(p, p->tries - 1);
 }
 

@@ -4,6 +4,17 @@ What changed for people who use Trophy, newest first. Versions are numbered
 major.minor.patch; the ones here are tags in the repository and
 [releases](https://github.com/SoWhatsGit/trophy-clips/releases).
 
+## 0.2.3 (2027-01-01)
+
+### Fixed
+
+* On Linux, what you hear no longer changes when a recording starts or stops. Trophy made your speakers follow the clock of your
+  microphone, which could be heard as a hitch and a change in pitch, and it could change the sample rate of your speakers.
+* "Efficient" clips with a size limit that begin calmly and end in a fight no longer take many times as long. Such a clip could be
+  compressed up to eight times, for over an hour, while the others waited.
+* A clip is no longer saved uncompressed, and larger than your limit, because Trophy was ended twice while compressing it, as with the Task
+  Manager or in a power cut. That takes two crashes now, or being ended four times.
+
 ## 0.2.2 (2026-12-31)
 
 ### Changed

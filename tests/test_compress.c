@@ -36,15 +36,24 @@ static int failures;
 
 /* A coarse pattern that slides, under noise that is new in every picture and
  * gets stronger to the right, so that less quality is always less data. */
+static int calm_until, busy_until; /* frames: much moves between them, and there is hardly any noise */
 static void draw(AVFrame *f, int n)
 {
     static unsigned seed = 1;
+    static int jump[H / 16 + 1][W / 16 + 1];
+    const bool fight = n >= calm_until && n < busy_until;
+    for (int y = 0; busy_until && y <= H / 16; y++)
+        for (int x = 0; x <= W / 16; x++)
+        {
+            seed = seed * 1664525 + 1013904223;
+            jump[y][x] = fight ? (int)(seed >> 26) - 32 : 0;
+        }
     for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++)
         {
             uint8_t *p = f->data[0] + y * f->linesize[0] + x * 4;
             seed = seed * 1664525 + 1013904223;
-            int noise = ((int)(seed >> 24) - 128) * x / (W * 2);
+            int noise = ((int)(seed >> 24) - 128) * x / (W * 2) / (busy_until ? 8 : 1) + jump[y / 16][x / 16];
             int v = 110 + (((x + n * 5) / 24 * 37 + (y + n * 2) / 24 * 91) & 63) + noise;
             p[0] = (uint8_t)v;
             p[1] = (uint8_t)(v + (x >> 4));
@@ -119,7 +128,48 @@ static void *spare_later(void *arg)
     return NULL;
 }
 
-int main(void)
+/* A clip that is calm and ends in a fight, out of a recording whose bitrate is the same throughout, as those of graphics
+ * cards are: two tries at most. It took up to eight, as each planned like the one before. */
+static void fights(const cb_config *c)
+{
+    char err[256] = "";
+    for (int k = 0; k < 3; k++)
+    {
+        static const int from[] = { 48, 52, 20 }, to[] = { 59, 60, 31 };
+        cb_venc *v = NULL;
+        cb_snapshot s = { 0 };
+        cb_config l = *c;
+        l.seconds = 60;
+        calm_until = from[k] * FPS;
+        busy_until = to[k] * FPS;
+        CHECK(record(&l, 0, &v, &s) >= 0);
+        busy_until = 0;
+        int most = 0;
+        for (int i = 0; i < s.n; i++)
+            most = FFMAX(most, s.pkts[i]->size);
+        for (int i = 0; i < s.n; i++)
+        { /* zeros between two units of H.264 mean nothing */
+            const int had = s.pkts[i]->size;
+            CHECK(av_grow_packet(s.pkts[i], most - had) >= 0);
+            memset(s.pkts[i]->data + had, 0, (size_t)(most - had));
+        }
+        cb_mux_stream st = { cb_venc_ctx(v), "video" };
+        const int64_t limit = (int64_t)8 << 20;
+        cb_compress_opts o = { "h264", "high", "fast", 0, limit };
+        cb_compress_tries = 0;
+        CHECK(cb_compress(&s, &st, 1, &o, NULL, err, sizeof err) >= 0);
+        printf("a fight from %d to %d s: %lld of %lld bytes, %d tries\n", from[k], to[k], (long long)cb_snapshot_size(&s), (long long)limit,
+               cb_compress_tries);
+        CHECK(cb_snapshot_size(&s) <= limit && cb_snapshot_size(&s) > limit * 3 / 4);
+        CHECK(cb_compress_tries <= 2 && s.n == FPS * l.seconds);
+        if (st.enc != cb_venc_ctx(v))
+            avcodec_free_context((AVCodecContext **)&st.enc);
+        cb_snapshot_free(&s);
+        cb_venc_free(&v);
+    }
+}
+
+int main(int argc, char **argv)
 {
     cb_config c;
     char err[256] = "";
@@ -132,6 +182,12 @@ int main(void)
     c.bitrate_kbps = 20000;
     strcpy(c.encoder, "software");
     CHECK(cb_config_resolve(&c, err, sizeof err) == 0);
+
+    if (argc > 1 && !strcmp(argv[1], "fights")) /* takes as long as the rest */
+    {
+        fights(&c);
+        return failures != 0;
+    }
 
     /* Compressing: always under the limit, and closer to it with more passes. */
     static const struct

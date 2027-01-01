@@ -29,4 +29,7 @@ int64_t cb_snapshot_size(const cb_snapshot *s);
 int cb_compress(cb_snapshot *snap, cb_mux_stream *streams, int n_streams,
                 const cb_compress_opts *o, atomic_int *progress, char *err, size_t errn);
 
+/* For tests: how often it compressed all of a clip so far. */
+extern int cb_compress_tries;
+
 #endif
